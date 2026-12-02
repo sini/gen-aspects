@@ -143,15 +143,6 @@
           # Unread too: only `graphFacts`' walk reads it.
           walker = null;
         };
-        # The identity module, for the guarded function-scan behind `guardKey`. That scan is reachable
-        # from the public surface only through a key, and a key is a string: out there, a body whose
-        # walk was REFUSED is indistinguishable from a body that merely carried a function, since both
-        # answer with the same source-position fallback. The cells that must tell those apart take the
-        # scan itself through this channel, and its refusal renderer with it.
-        identityInternals = import ../lib/identity.nix {
-          prelude = gen-prelude.lib;
-          inherit (genAlgebra) identityOf isExact;
-        };
         # The type module, for the one refusal no published route reaches: `unnamedSite` over a seed
         # handed no declaration address (`siteRefusal`). Every include member states `nests.declAt`,
         # so the cell calls the binding directly and asserts its text on the renderer.

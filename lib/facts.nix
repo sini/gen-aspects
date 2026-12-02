@@ -100,7 +100,7 @@ let
   # own `includes`, and inline content can be NON-WELL-FOUNDED (`let s = { includes = [ s ]; }`). Its
   # positions then grow without end, and a reader walking them (a delivery closure) runs until memory
   # is exhausted, killed with no message. The recursion therefore spends from a depth budget and
-  # refuses by name, catchably, past it: the `hasFnMaxDepth` pattern (`identity.nix`). The limit here
+  # refuses by name, catchably, past it: the `maxLiftDepth` pattern (`guard-term.nix`). The limit here
   # is memory, not the evaluator stack, so no moving ceiling sits under the constant; the budget only
   # has to be far above any include nesting written as configuration.
   includeSitesMaxDepth = 256;

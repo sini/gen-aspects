@@ -40,6 +40,7 @@ let
   # which is a different concern from the mint and now reads as one.
   aspectIdentity = import ./identity.nix {
     inherit prelude;
+    inherit (identity) hashIdentity;
     inherit (algebra) identityOf isExact;
   };
   childrenModule = import ./children.nix {

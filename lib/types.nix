@@ -29,7 +29,14 @@
   T,
 }:
 let
-  identity = import ./identity.nix { inherit prelude identityOf isExact; };
+  identity = import ./identity.nix {
+    inherit
+      prelude
+      hashIdentity
+      identityOf
+      isExact
+      ;
+  };
   canTake = import ./can-take.nix { inherit prelude; };
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting

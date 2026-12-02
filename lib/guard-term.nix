@@ -118,9 +118,8 @@ let
   #
   # EVERY DESCENT SPENDS FROM ONE DEPTH BUDGET, and exhaustion refuses by name: a cyclic body (a guard
   # whose body holds itself, a self-referential attrset) is unbounded depth by construction, and an
-  # unbounded walk over one overflows the stack uncatchably. 256 is base's own pair of budgets
-  # (`hasFnMaxDepth`, `guardChainMaxDepth`), so every chain base keyed still keys: a 248-guard chain
-  # and a 250-level body were measured to check, key and fire on nix, Determinate and Lix.
+  # unbounded walk over one overflows the stack uncatchably. At 256, a 248-guard chain and a
+  # 250-level body were measured to check, key and fire on nix, Determinate and Lix.
   maxLiftDepth = 256;
   # The aspect a nested guard sits in, without the trail of the guards above it (a refusal at depth 256
   # names the aspect and its own depth, never 256 repeated segments).

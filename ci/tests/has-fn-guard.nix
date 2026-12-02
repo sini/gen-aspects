@@ -1,21 +1,16 @@
-# The structural function-scan behind `guardKey` REFUSES a body it cannot finish walking, instead of
-# aborting inside it (lib/identity.nix, `hasFn`) — and so does the guard/body CHASE one level up, for
-# a guard record whose body recurses back to a guard already on the chain (`guardChainMaxDepth`).
-# A placed guard's own identity is the term mint (den-hoag-lwbb1): its lift refuses a cyclic or
-# over-deep body by name (`guard-depth`, `maxLiftDepth`), and the cells on that path say so.
+# A guard's identity refuses a body it cannot finish walking, instead of aborting inside it. A placed
+# guard's identity is the term mint (den-hoag-lwbb1): its lift refuses a cyclic or over-deep body by
+# name (`guard-depth`, `maxLiftDepth`). A guard carrier's identity is the same mint over its fragments
+# (den-hoag-47cn), so a cyclic plain fragment is refused by the mint's own bound.
 #
-# Measured on the shipped definition before the guard existed, each arm its own `nix eval` with the
+# Measured on the shipped definition before any guard existed, each arm its own `nix eval` with the
 # exit read unpiped: a cyclic attrset, a list containing itself, and a derivation value ALL reached
-# `stack overflow; max-call-depth exceeded` through `aspects.guardKey`, while in the same run a deep
-# finite body minted `guard:always:b75e2b04…` and a lambda-carrying body took the `guard-loc:` branch.
-# An abort is not a `tryEval` failure, so not one of the three was catchable: the library detonated at
-# a position whose whole job is to return a boolean.
+# `stack overflow; max-call-depth exceeded` through `aspects.guardKey`. An abort is not a `tryEval`
+# failure, so not one of the three was catchable: the library detonated at a position whose whole job
+# is to return a key.
 #
 # ★ EVERY REFUSAL CELL CARRIES ITS CONTROL IN THE SAME EXPRESSION, so no cell can go green by
-# refusing everything or by walking nothing. A scan that answered `true` unconditionally is caught by
-# the inert payload sitting beside the arm; one that answered `false` for everything is caught by the
-# lambda beside it; and a refusal blamed on depth is separated from one blamed on shape by walking the
-# SAME chain shape on both sides of the bound.
+# refusing everything: a body of the same shape that the walk can finish keys beside each refusal.
 #
 # ★ WHAT THESE CELLS DO NOT COVER, stated rather than left silent: a value whose own thunk is a black
 # hole (`l = [ 1 ] ++ l`) aborts when it is FORCED — a bare `builtins.isList l`, with no walk alive at
@@ -23,20 +18,12 @@
 # walk over it, and nothing below claims otherwise.
 {
   aspects,
-  identityInternals,
   guardTermInternals,
   mkSchemaEval,
   lib,
   ...
 }:
 let
-  inherit (identityInternals)
-    hasFn
-    hasFnMaxDepth
-    hasFnDepthRefusal
-    guardChainMaxDepth
-    guardChainDepthRefusal
-    ;
   inherit (guardTermInternals) maxLiftDepth;
   # A guard placed at an aspect position, where it meets its cnf and is checked.
   # `data` is a channel, the declared home of the first-order payloads below.
@@ -50,18 +37,6 @@ let
   # REFUSED = forcing it fails CATCHABLY. The distinction this whole file exists for is invisible to a
   # cell that only reads a value: an abort takes the runner with it, a refusal returns `false` here.
   refuses = e: !(builtins.tryEval (builtins.seq e null)).success;
-
-  # Substring test WITHOUT a regex. `lib.hasInfix` compiles to `builtins.match ".*<sub>.*"`, and a
-  # leading-`.*` match over a several-hundred-character subject is the shape that overflows the
-  # evaluator's stack under the test runner. Its own control is the last row of
-  # `test-refusal-names-itself`: a scan that can never match reads exactly like an absence.
-  containsSub =
-    sub: s:
-    let
-      n = builtins.stringLength sub;
-      m = builtins.stringLength s;
-    in
-    m >= n && builtins.any (i: builtins.substring i n s == sub) (builtins.genList (i: i) (m - n + 1));
 
   # `chainTo leaf n` = n nested attrsets over `leaf`. The only payload whose DEPTH is exactly known,
   # which is what a cell straddling a depth bound needs on both sides of it.
@@ -112,108 +87,6 @@ let
   selfLoopGuard = aspects.guard aspects.pred.always selfLoopGuard;
 in
 {
-  flake.tests.has-fn-guard.test-cyclic-attrset-refused-with-live-controls = {
-    expr = {
-      cyclicRefused = refuses (hasFn cyclic);
-      inertWalksClean = hasFn inertPayload;
-      lambdaIsFound = hasFn lambdaPayload;
-    };
-    expected = {
-      cyclicRefused = true;
-      inertWalksClean = false;
-      lambdaIsFound = true;
-    };
-  };
-
-  flake.tests.has-fn-guard.test-self-referential-list-refused = {
-    expr = {
-      selfRefRefused = refuses (hasFn selfRefList);
-      # Controls of the SAME shape — an int beside a nested list — so the refusal above is
-      # attributable to the cycle and not to lists as such.
-      finiteListWalksClean = hasFn [
-        1
-        [
-          2
-          [ 3 ]
-        ]
-      ];
-      lambdaInListIsFound = hasFn [
-        1
-        (x: x)
-      ];
-    };
-    expected = {
-      selfRefRefused = true;
-      finiteListWalksClean = false;
-      lambdaInListIsFound = true;
-    };
-  };
-
-  flake.tests.has-fn-guard.test-derivation-short-circuits-before-descent = {
-    # A derivation VALUE passes WITHOUT descent, and answering at all is what proves it: the `out`
-    # attribute is self-referential (`drv.out.out.out…`), so a scan that descended would abort rather
-    # than return anything. Nested inside an ordinary body it is reached BY the walk and short-
-    # circuits there, which is where a consumer's derivation actually sits.
-    expr = {
-      bareDrv = hasFn drv;
-      bareDrvNotRefused = refuses (hasFn drv);
-      nestedDrv = hasFn {
-        tag = "x";
-        pkg = drv;
-      };
-      # Control: the short-circuit is the DERIVATION's, not the whole body's — a function beside it is
-      # still reported.
-      lambdaBesideDrvIsFound = hasFn {
-        pkg = drv;
-        f = x: x;
-      };
-    };
-    expected = {
-      bareDrv = false;
-      bareDrvNotRefused = false;
-      nestedDrv = false;
-      lambdaBesideDrvIsFound = true;
-    };
-  };
-
-  flake.tests.has-fn-guard.test-depth-budget-refuses-at-its-bound = {
-    # The bound is READ from the library, never restated: a cell carrying its own copy of the number
-    # keeps passing after the budget moves, testing a bound that no longer exists.
-    expr = {
-      overBudget = refuses (hasFn (chain (hasFnMaxDepth + 8)));
-      # The same chain shape UNDER the bound walks clean — so `overBudget` is the depth being spent
-      # and not the chain being unwalkable.
-      withinBudget = hasFn (chain (hasFnMaxDepth - 8));
-      # …and the walk genuinely reaches the bottom of one, rather than answering `false` early: a
-      # lambda placed at the far end of a within-budget chain is still found.
-      withinBudgetReachesTheBottom = hasFn (chainTo (x: x) (hasFnMaxDepth - 8));
-    };
-    expected = {
-      overBudget = true;
-      withinBudget = false;
-      withinBudgetReachesTheBottom = true;
-    };
-  };
-
-  flake.tests.has-fn-guard.test-refusal-names-itself = {
-    # Nix cannot recover a thrown message through `tryEval`, so catchability is asserted on the real
-    # path (above) and message CONTENT here, on the renderer that path throws.
-    expr = {
-      namesTheLibrary = containsSub "gen-aspects" hasFnDepthRefusal;
-      namesWhatWasExhausted = containsSub "depth budget" hasFnDepthRefusal;
-      # Rendered FROM the constant, so the message cannot go stale against the bound it reports.
-      carriesTheBound = containsSub (toString hasFnMaxDepth) hasFnDepthRefusal;
-      saysWhatHappensInstead = containsSub "guard-loc:" hasFnDepthRefusal;
-      scanDiscriminates = containsSub "no-such-token-in-this-message" hasFnDepthRefusal;
-    };
-    expected = {
-      namesTheLibrary = true;
-      namesWhatWasExhausted = true;
-      carriesTheBound = true;
-      saysWhatHappensInstead = true;
-      scanDiscriminates = false;
-    };
-  };
 
   # den-hoag-lwbb1: a guard's identity is the mint over (condition, body), defined once the guard is
   # checked against its cnf, and the lift that builds its body term spends ONE depth budget
@@ -275,25 +148,6 @@ in
     };
   };
 
-  flake.tests.has-fn-guard.test-guard-chain-refusal-names-itself = {
-    # Same split as `test-refusal-names-itself` above: catchability on the real path, message
-    # CONTENT here on the renderer that path throws.
-    expr = {
-      namesTheLibrary = containsSub "gen-aspects" guardChainDepthRefusal;
-      namesWhatWasExhausted = containsSub "depth budget" guardChainDepthRefusal;
-      carriesTheBound = containsSub (toString guardChainMaxDepth) guardChainDepthRefusal;
-      saysWhatHappensInstead = containsSub "guard-loc:" guardChainDepthRefusal;
-      scanDiscriminates = containsSub "no-such-token-in-this-message" guardChainDepthRefusal;
-    };
-    expected = {
-      namesTheLibrary = true;
-      namesWhatWasExhausted = true;
-      carriesTheBound = true;
-      saysWhatHappensInstead = true;
-      scanDiscriminates = false;
-    };
-  };
-
   flake.tests.has-fn-guard.test-guard-key-survives-a-self-referential-guard = {
     # THE CONSUMER-VISIBLE PROPERTY in the same run: a guard whose body IS itself is refused by name,
     # catchably (it used to abort, then to fall back to a source position), beside a deep-but-finite
@@ -307,6 +161,46 @@ in
     expected = {
       selfLoopRefused = true;
       deepFiniteChainIsContentAddressed = true;
+    };
+  };
+
+  # den-hoag-47cn: a carrier's plain fragment that holds itself is refused by the mint's own bound,
+  # catchably, beside a finite list of the same nesting shape that keys. RED (gen-aspects 62d2f93): the
+  # structural scan refused it and the carrier keyed by source position, `guard-loc:n`.
+  flake.tests.has-fn-guard.test-carrier-self-referential-fragment-refused = {
+    expr =
+      let
+        cnf.keySemantics.classOne.category = "class";
+        carrier =
+          x:
+          (aspects.aspectType cnf).merge
+            [ "n" ]
+            [
+              {
+                file = "<a>";
+                value = x;
+              }
+              {
+                file = "<b>";
+                value = (aspects.mkGuardVocab { }).vocab.whenEq [ "host" ] "nope" { };
+              }
+            ];
+      in
+      {
+        selfRefRefused = refuses (aspects.guardKey (carrier selfRefList));
+        finiteListKeys = lib.hasPrefix "guard-carrier:" (
+          aspects.guardKey (carrier [
+            1
+            [
+              2
+              [ 3 ]
+            ]
+          ])
+        );
+      };
+    expected = {
+      selfRefRefused = true;
+      finiteListKeys = true;
     };
   };
 }

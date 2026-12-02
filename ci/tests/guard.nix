@@ -979,7 +979,7 @@ in
     {
       expr = {
         # GA4
-        qIncKey = lib.hasPrefix "guard:carrier:" (aspects.guardKey carrierQ);
+        qIncKey = lib.hasPrefix "guard-carrier:" (aspects.guardKey carrierQ);
         qIncFired = map (i: i.description) (gv.applyGuard { } carrierQ).includes;
         # GA5
         nestedFn = map (f: {
@@ -1000,8 +1000,11 @@ in
     };
 
   # GA6 (den-hoag-dmdou): a carrier carried by value to another aspect position passes through,
-  # re-stamped with the position it is placed at, so its key is that position's. RED (gen-aspects
-  # 36b3879): the carrier reached the guard-record arm, which read `condition`, and aborted uncatchably.
+  # re-stamped with the position it is placed at, so its declaration key is that position's. RED
+  # (gen-aspects 36b3879): the carrier reached the guard-record arm, which read `condition`, and aborted
+  # uncatchably. Its module function's fragment is sealed, so its TERM has no identity: `guardKey`
+  # refuses by name, catchably (den-hoag-47cn; the message is `ci/tests-error.nix`'s
+  # `guard-carrier-identity`), where it answered the source-position fallback `guard-loc:main`.
   flake.tests.guard.test-guard-carrier-carried-by-value-is-restamped =
     let
       gv = aspects.mkGuardVocab { };
@@ -1022,14 +1025,91 @@ in
     in
     {
       expr = {
-        key = aspects.guardKey r.main;
+        termKeyRefused = !(builtins.tryEval (aspects.guardKey r.main)).success;
+        key = aspects.key r.main;
         name = r.main.name;
         fired = (gv.applyGuard { } r.main).description;
       };
       expected = {
-        key = "guard-loc:main";
+        termKeyRefused = true;
+        key = "main";
         name = "main";
         fired = "G";
+      };
+    };
+
+  # den-hoag-47cn: a guard carrier's TERM identity is the one mint, `hashIdentity "guard-carrier"`,
+  # over its ordered fragment tokens: a record fragment's term identity, a plain fragment's definition
+  # as written. RED (gen-aspects 62d2f93, read on nix, Determinate and Lix): a `guard:carrier:` digest
+  # of the tokens' JSON outside the mint, so `{ outPath = "X"; }` and `"X"` keyed alike; a sealed
+  # fragment, a fragment holding a lambda and a bare `__guard` record keyed by source position
+  # (`guard-loc:…`) or by `guard:<p>:`, and a fragment holding a derivation keyed by its `outPath`.
+  # Each refusal's message is a cell of `ci/tests-error.nix`'s `guard-carrier-identity`.
+  flake.tests.guard.test-guard-carrier-term-identity-is-the-mint =
+    let
+      cnf.keySemantics.classOne.category = "class";
+      carrierAt =
+        loc: x:
+        (aspects.aspectType cnf).merge loc [
+          {
+            file = "<a>";
+            value = x;
+          }
+          {
+            file = "<b>";
+            value = v.vocab.whenEq [ "host" ] "nope" { description = "b"; };
+          }
+        ];
+      carrier = carrierAt [ "n" ];
+      key = x: aspects.guardKey (carrier x);
+      refuses = e: !(builtins.tryEval (builtins.deepSeq e e)).success;
+      drv = {
+        type = "derivation";
+        drvPath = "/nix/store/00000000000000000000000000000000-probe.drv";
+        outPath = "/nix/store/00000000000000000000000000000000-probe";
+      };
+    in
+    {
+      expr = {
+        minted = lib.hasPrefix "guard-carrier:" (key {
+          description = "a";
+        });
+        equalFragmentsOneKey = key { description = "a"; } == key { description = "a"; };
+        differingFragmentTwoKeys = key { description = "a"; } != key { description = "z"; };
+        # the mint type-tags the fragment, so a coercible set is not its string
+        coercibleSetIsNotItsString = key { outPath = "X"; } != key "X";
+        sealedFragmentRefused = refuses (key ({ config, ... }: { includes = [ { description = "y"; } ]; }));
+        bareRecordRefused = refuses (
+          aspects.guardKey {
+            __guard = true;
+            pred.p = "always";
+            body.x = 1;
+          }
+        );
+        # F5: a plain fragment the mint refuses refuses too, beside the same shape holding data
+        lambdaInListRefused = refuses (key [ (x: x) ]);
+        listOfDataKeys = lib.hasPrefix "guard-carrier:" (key [ "x" ]);
+        nestedDerivationRefused = refuses (key {
+          pkg = drv;
+        });
+        nestedDataKeys = lib.hasPrefix "guard-carrier:" (key {
+          pkg = "x";
+        });
+        # the declaration's key stays its declared path
+        placedKey = aspects.key (carrierAt [ "top" "n" ] { description = "a"; });
+      };
+      expected = {
+        minted = true;
+        equalFragmentsOneKey = true;
+        differingFragmentTwoKeys = true;
+        coercibleSetIsNotItsString = true;
+        sealedFragmentRefused = true;
+        bareRecordRefused = true;
+        lambdaInListRefused = true;
+        listOfDataKeys = true;
+        nestedDerivationRefused = true;
+        nestedDataKeys = true;
+        placedKey = "top/n";
       };
     };
 }

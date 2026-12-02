@@ -2277,4 +2277,50 @@ in
           exactly "gen-aspects.childBundle: the parent `g' is a guard leaf, whose content exists only once a context is supplied; name an aspect of this tree by its container-relative path (a list of segments)."
         );
   };
+
+  # den-hoag-47cn: a guard carrier's term identity is the one mint, so what it cannot take refuses by
+  # name, through the public `guardKey`. A sealed fragment (a module function's applied element) and a
+  # `__guard` record no constructor builds are this library's refusals; a plain fragment the mint
+  # refuses is the mint's own, naming its kind and label. RED (gen-aspects 62d2f93): each keyed, by
+  # source position (`guard-loc:n`), by `guard:always:…`, or by the derivation's `outPath`.
+  flake.testsError.guard-carrier-identity = {
+    test-sealed-fragment =
+      thrown
+        (aspects.guardKey (
+          carrier (
+            { config, ... }:
+            {
+              includes = [ { description = "y"; } ];
+            }
+          )
+        ))
+        (
+          exactly "gen-aspects: identity: the guard carrier at `n` holds a module function's applied element, which is sealed: it has no identity, so the carrier has none (ADR-0034). Its declaration keys by its declared path (`key`); to give the term an identity, write the module function's content as data or as a guard term."
+        );
+    test-bare-guard-record =
+      thrown
+        (aspects.guardKey {
+          __guard = true;
+          pred.p = "always";
+          body.x = 1;
+        })
+        (
+          exactly "gen-aspects: identity: a guard record with neither `condition` nor `fragments` has no identity. A guard record is built by `guard` (a term over `pred`) or by the aspect type's carrier."
+        );
+    test-lambda-in-a-plain-fragment = thrown (aspects.guardKey (carrier [ (x: x) ])) (
+      exactly "identity: a lambda in an identity position; kind \"guard-carrier\", label \"fragments\""
+    );
+    test-derivation-in-a-plain-fragment =
+      thrown
+        (aspects.guardKey (carrier {
+          pkg = {
+            type = "derivation";
+            drvPath = "/nix/store/00000000000000000000000000000000-probe.drv";
+            outPath = "/nix/store/00000000000000000000000000000000-probe";
+          };
+        }))
+        (
+          exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
+        );
+  };
 }
