@@ -18,6 +18,7 @@
   genIdentity,
   genAlgebra,
   prelude,
+  typesInternals,
   ...
 }:
 let
@@ -41,6 +42,23 @@ let
           value = gv.vocab.whenEq [ "host" ] "nope" { description = "b"; };
         }
       ];
+  # A value containing itself, a real derivation, and `n` nested aspect positions over an `includes` list:
+  # the guard carrier's positions walk (den-hoag-avtgy).
+  cyclic =
+    let
+      s = {
+        a = s;
+      };
+    in
+    s;
+  prim = builtins.derivation {
+    name = "probe";
+    system = "x86_64-linux";
+    builder = "/bin/sh";
+  };
+  chain =
+    n: builtins.foldl' (acc: _: { m = acc; }) { includes = [ "q" ]; } (builtins.genList (i: i) n);
+  positionsBudgetText = "gen-aspects: aspect `n`: a plain definition beside a guard nests aspect positions deeper than ${toString typesInternals.identityDepth} levels; a value that deep is almost always CYCLIC (an attrset containing itself). Pass a finite, acyclic value, or hold it under a declared key, which the carrier's positions walk does not enter.";
   thrown = expr: msg: {
     expr = builtins.deepSeq expr null;
     expectedError = {
@@ -2318,6 +2336,28 @@ in
             drvPath = "/nix/store/00000000000000000000000000000000-probe.drv";
             outPath = "/nix/store/00000000000000000000000000000000-probe";
           };
+        }))
+        (
+          exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
+        );
+  };
+
+  # den-hoag-avtgy: the guard carrier's positions walk refuses a value it cannot place by name, naming the
+  # carrier's own aspect and the budget, and a real derivation (whose `out` is itself) is carried whole, so
+  # the mint refuses it. RED (fc475f7): the cyclic and derivation cells abort `max-call-depth exceeded`,
+  # uncatchably, so the whole `--tests-error` run exits non-zero rather than reporting a cell; the chain
+  # cell's shape was served there, so its own RED is "did not throw".
+  flake.testsError.guard-carrier-walk = {
+    test-a-cyclic-value-is-refused-by-the-budget = thrown (aspects.guardKey (carrier {
+      k = cyclic;
+    })) (exactly positionsBudgetText);
+    test-a-chain-past-the-budget-is-refused-by-the-budget = thrown (builtins.length
+      (carrier (chain (typesInternals.identityDepth + 8))).fragments
+    ) (exactly positionsBudgetText);
+    test-a-real-derivation-in-a-plain-fragment =
+      thrown
+        (aspects.guardKey (carrier {
+          pkg = prim;
         }))
         (
           exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
