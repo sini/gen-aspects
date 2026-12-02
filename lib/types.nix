@@ -96,6 +96,16 @@ let
   siteRefusal =
     prefix:
     "gen-aspects: the include element at `${merge.showOption prefix}' was handed no declaration address (gen-merge's `nests.declAt`), so it has no declaring position to be keyed by; evaluate it through an include position of an aspect type.";
+  # The guard carrier's positions walk (`posVal`) spends one unit per descent, and exhaustion refuses by
+  # name (ADR-0025 item 1): a cyclic value is unbounded depth by construction, and an unbounded walk over
+  # one overflows the stack uncatchably. The bound is the mint's, so the carrier never refuses a
+  # definition the mint would key (a definition's positions depth never exceeds its mint depth).
+  identityDepth = 512; # gen-identity's `identityDepth` (lib/default.nix), restated: gen-identity does not export it
+  # The refusal the walk throws, a renderer so a ci-side import of this file asserts its text. It names
+  # the carrier's own aspect, never the descended path.
+  positionsDepthRefusal =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a plain definition beside a guard nests aspect positions deeper than ${toString identityDepth} levels; a value that deep is almost always CYCLIC (an attrset containing itself). Pass a finite, acyclic value, or hold it under a declared key, which the carrier's positions walk does not enter.";
   # A named value's §2 segment, `<name>@<line>:<column>:<file>` (identity design §2: the position of
   # its `name` and the name), or null where the name has no position (F14). The one writer: the type's
   # stamp and `facts.nix`' applied-body sightings both read it.
@@ -760,10 +770,10 @@ let
             value =
               if builtins.isFunction d.value then
                 { includes = [ d.value ]; }
-              else if isGuardRecordDef d || !(builtins.isAttrs d.value) then
+              else if isGuardRecordDef d || !(builtins.isAttrs d.value) || isDrv d.value then
                 { }
               else
-                positionsOf loc d.value;
+                positionsOf loc 0 loc d.value;
           }
         );
       # ROUTE (a) (den-hoag-3849t): of a plain definition beside a guard, only its `includes` lists are
@@ -779,8 +789,14 @@ let
       };
       # an undeclared key of an aspect: a nested aspect position (the freeform slot)
       isNestedKey = k: k != "includes" && !(declaredKeys ? ${k});
-      # a value the projection enters: a plain attrset, not a property, a guard record or a functor
-      isPlainNode = v: builtins.isAttrs v && !(v ? _type) && !(v.__guard or false) && !(v ? __functor);
+      # a derivation, by ADR-0034's term: `outPath` present, tested first so `type` is forced only there and
+      # `outPath` never is. Not an aspect position at any depth: it is carried whole, as nixpkgs'
+      # `anything` carries a string-coercible set (`mergeOneOption`), and its `out` is itself.
+      isDrv = v: v ? outPath && (v.type or null) == "derivation";
+      # a value the projection enters: a plain attrset, not a property, a guard record, a functor or a
+      # derivation
+      isPlainNode =
+        v: builtins.isAttrs v && !(v ? _type) && !(v.__guard or false) && !(v ? __functor) && !(isDrv v);
       # a functor the typed element refuses by name, as T4's does: a functor-form module function
       # (`functorModuleRefusal`) or a functor context closure (`functorClosureRefusal`); it is coerced as a
       # lambda is, so the refusal names it at its position. A functor with a malformed `__functionArgs` is
@@ -798,27 +814,31 @@ let
         ];
       isMergeV = v: builtins.isAttrs v && (v._type or null) == "merge";
       # a nested value's positions: a module function is coerced, a property is projected through
-      # keeping its wrapper, a plain node recurses, and anything else has none
+      # keeping its wrapper, a plain node recurses, and anything else has none. Every call spends one
+      # unit of `identityDepth`, property wrappers included (a wrapper holding itself is a cycle with no
+      # `positionsOf` frame); `root` is the carrier's aspect, which the refusal names.
       posVal =
-        loc: x:
-        if isCoercible x then
+        root: depth: loc: x:
+        if depth > identityDepth then
+          throw (positionsDepthRefusal root)
+        else if isCoercible x then
           { includes = [ x ]; }
         else if isContentV x then
           (
             let
-              c = posVal loc x.content;
+              c = posVal root (depth + 1) loc x.content;
             in
             if c == { } then { } else x // { content = c; }
           )
         else if isMergeV x then
           (
             let
-              cs = builtins.filter (c: c != { }) (map (posVal loc) x.contents);
+              cs = builtins.filter (c: c != { }) (map (posVal root (depth + 1) loc) x.contents);
             in
             if cs == [ ] then { } else x // { contents = cs; }
           )
         else if isPlainNode x then
-          positionsOf loc x
+          positionsOf root depth loc x
         else
           { };
       remVal =
@@ -835,10 +855,12 @@ let
           x;
       # the `includes` lists of a plain value's aspect positions, and its nested module functions coerced
       positionsOf =
-        loc: v:
+        root: depth: loc: v:
         prelude.optionalAttrs (v ? includes) { inherit (v) includes; }
         // prelude.filterAttrs (_: x: x != { }) (
-          prelude.mapAttrs (k: posVal (loc ++ [ k ])) (prelude.filterAttrs (k: _: isNestedKey k) v)
+          prelude.mapAttrs (k: posVal root (depth + 1) (loc ++ [ k ])) (
+            prelude.filterAttrs (k: _: isNestedKey k) v
+          )
         );
       # the rest of it, held raw: every declared key and every value that is not a position
       remainderOf =
@@ -913,9 +935,9 @@ let
               ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
               body = positionsData (fold (carrierCoerced loc) defs);
             };
-            isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value;
+            isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
             hasTyped = builtins.any (
-              d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc d.value != { })
+              d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
             ) defs;
           in
           (builtins.foldl'
@@ -1934,6 +1956,9 @@ in
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.
   inherit unnamedSite siteRefusal;
+  # For the ci-side cells straddling the guard carrier's positions budget and asserting its refusal's
+  # text, NOT re-exported from `lib/default.nix`: a consumer reads the refusal, never renders it.
+  inherit identityDepth positionsDepthRefusal;
   # the construction key, for `mkAspectModule` (lib/schema.nix)
   inherit keyedConstruction constructionKey;
   constructionPayload = name: cnf: (cnfFunctor name cnf { } null).payload;
