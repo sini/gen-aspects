@@ -147,10 +147,11 @@ in
         };
       };
 
-    # G9 · the clean kind's mark is the one it minted before the door existed.
+    # G9 · the clean kind's mark is the one pinned before the door existed, re-pinned when the mark
+    # came to tell `{ }` from `[ ]` (den-hoag-0pwbu).
     test-clean-kind-mark-unmoved = {
       expr = (evalWith [ ]).schema.aspect.__mint.minted;
-      expected = "schemakind:076e00e60a6ad55a288d5c067a560186877622488d5c40127bf98408638c9410";
+      expected = "schemakind:5927ee093b2a631fd780ef404141dc53329802df6a8c98cc39f19d6e29af49f9";
     };
 
     # ★ THE IMPORTS ROUTE IS REFUSED (den-hoag-8x97u). A formal at the top level of a module the entry
