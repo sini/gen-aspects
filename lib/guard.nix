@@ -26,9 +26,6 @@ let
       always
       not
       ;
-    custom =
-      _: _:
-      throw "gen-aspects.pred.custom was RETIRED by den-hoag-lwbb1: a custom condition is a term built from `pred.has`, `pred.eq`, `pred.all`, `pred.any` and `pred.not`; one no term can state is a context closure, which crosses the gen-rules door: declare the aspect through the framework's surface.";
   };
 
   # A guard is a condition term and a body (design Section 3). The body is a term or first-order data,

@@ -425,13 +425,6 @@ let
       ;
   };
 
-  # The retired closure wraps (den-hoag-lwbb1 stage 2b): refused-by-name aliases naming the door.
-  retiredWrap =
-    name:
-    throw "gen-aspects.${name} was RETIRED by den-hoag-lwbb1: gen-aspects holds first-order guards only, and a context closure crosses the gen-rules door. Declare the aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, or write it as a guard term (`guard (pred.has <coordinate>) <body>`).";
-  wrapFn = _: retiredWrap "wrapFn";
-  wrapGatedFn = _: retiredWrap "wrapGatedFn";
-
   # ── THE PORTS: gen-native types, stated in gen's vocabulary (den-hoag-n6dh7 item 5; gate C4) ──
   # `aspectType`, `gatedFreeformElem`, `includesElemType` and `aspectsRootWith` are built through
   # gen-merge's `defineType`, the library's one crossing site for a type stated in gen's words, and
@@ -1920,11 +1913,9 @@ in
   keyCategory = cnfDoor prelude "gen-aspects.keyCategory" keyCategory;
   # Not entry points, and the reason is structural rather than per-name: `canTake` carries no
   # configuration at all, `aspectId` takes an origin path, `hasClassContent`'s is a class value, and
-  # `structuralKeys` is a value. `wrapFn` and `wrapGatedFn` are retired aliases that refuse at once.
+  # `structuralKeys` is a value.
   inherit
     canTake
-    wrapFn
-    wrapGatedFn
     aspectId
     hasClassContent
     includesDefault

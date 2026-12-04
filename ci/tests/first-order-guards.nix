@@ -1216,22 +1216,36 @@ let
       expr = ok (place { } { x = { config, ... }: { includes = [ ({ host, ... }: { }) ]; }; }).x.includes;
       expected = false;
     };
-    # The retired forms (spec §2.10), each refused catchably at its first application; their text is
+    # The closure forms (spec §2.10), each refused catchably at its first application; their text is
     # pinned on the error plane.
     test-retired-forms-refuse = {
       expr = {
-        wrapFn = ok (a.wrapFn { } "w" ({ host, ... }: { }));
-        wrapGatedFn = ok (a.wrapGatedFn { functionArgs.host = false; });
         applyGuardClosure = ok (a.applyGuard { host = "h"; } ({ host, ... }: { }));
         deferIncludeResolution = ok (place { deferIncludeResolution = true; } { x.description = "d"; }).x;
         applyGuardControl = (a.applyGuard { } (a.guard a.pred.always { description = "g"; })).description;
       };
       expected = {
-        wrapFn = false;
-        wrapGatedFn = false;
         applyGuardClosure = false;
         deferIncludeResolution = false;
         applyGuardControl = "g";
+      };
+    };
+    # The retired closure wraps and `pred.custom` are no published names (den-hoag-ufv7b): the
+    # library publishes no closure entry at all, and `includeSitesOfInstance` alone reads include sites.
+    test-retired-names-are-absent = {
+      expr = {
+        wrapFn = a ? wrapFn;
+        wrapGatedFn = a ? wrapGatedFn;
+        includeSitesOfEntry = a ? includeSitesOfEntry;
+        custom = a.pred ? custom;
+        successor = a ? includeSitesOfInstance;
+      };
+      expected = {
+        wrapFn = false;
+        wrapGatedFn = false;
+        includeSitesOfEntry = false;
+        custom = false;
+        successor = true;
       };
     };
   };

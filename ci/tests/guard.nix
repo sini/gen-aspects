@@ -136,7 +136,7 @@ in
   # ADR-0035: the published predicate surface names no domain entity. A context path is the
   # caller's (`eq`), and a framework's named entity predicate is the framework's own declaration.
   # These two cells pin the surface EXACTLY, so re-adding an entity-named constructor or its
-  # `when…` sugar reds them. `custom` is the retired form's refused-by-name alias (den-hoag-lwbb1).
+  # `when…` sugar reds them.
   flake.tests.guard.test-pred-surface-names-no-entity = {
     expr = builtins.attrNames aspects.pred;
     expected = [
@@ -144,7 +144,6 @@ in
       "always"
       "any"
       "class"
-      "custom"
       "eq"
       "has"
       "not"

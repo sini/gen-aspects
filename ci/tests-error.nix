@@ -1362,9 +1362,6 @@ in
             "^"
             + lib.escapeRegex "gen-merge: module `<unknown-file>' is a function whose result is lambda, not an attribute set"
           );
-      test-pred-custom-retired = thrown (aspects.pred.custom "x" { }) (
-        exactly "gen-aspects.pred.custom was RETIRED by den-hoag-lwbb1: a custom condition is a term built from `pred.has`, `pred.eq`, `pred.all`, `pred.any` and `pred.not`; one no term can state is a context closure, which crosses the gen-rules door: declare the aspect through the framework's surface."
-      );
       test-closure-body-remedy =
         thrown (place { } { g = aspects.guard aspects.pred.always (ctx: { }); }).g
           (
@@ -1379,7 +1376,7 @@ in
     };
 
   # Stage 2b, the message (spec §2.10 [v1 G-C4], §3a): every site that refuses a context closure names
-  # the gen-rules door and the guard-term remedy, and the retired forms refuse by name. The structure
+  # the gen-rules door and the guard-term remedy. The structure
   # half (that each refusal is catchable, beside its admitted control) is `ci/tests` `closure-door`.
   flake.testsError.closure-door =
     let
@@ -1402,9 +1399,6 @@ in
           + "without that mount the closure arrives here unlowered. A closure that reads none of the module function's "
           + "arguments can also be written beside the function instead of inside it."
         );
-      retired =
-        name:
-        exactly "gen-aspects.${name} was RETIRED by den-hoag-lwbb1: gen-aspects holds first-order guards only, and a context closure crosses the gen-rules door. Declare the aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, or write it as a guard term (`guard (pred.has <coordinate>) <body>`).";
     in
     {
       test-bare-closure-at-aspect = thrown (place [ { x = { thimble, ... }: { }; } ]).x (bare "x");
@@ -1428,10 +1422,6 @@ in
           (
             exactly "gen-aspects.guard: aspect `g`: term-function: {\"remedy\":\"a closure is not a term\"}. A guard body is data: module content belongs under a class key. A context closure crosses the gen-rules door: declare the aspect through the framework's surface, or write the body as a guard term (`guard (pred.has <coordinate>) <body>`)."
           );
-      test-wrapfn-retired = thrown (aspects.wrapFn { } "w" ({ host, ... }: { })) (retired "wrapFn");
-      test-wrapgatedfn-retired = thrown (aspects.wrapGatedFn { functionArgs.host = false; }) (
-        retired "wrapGatedFn"
-      );
       test-applyguard-closure = thrown (aspects.applyGuard { host = "h"; } ({ host, ... }: { })) (
         exactly "gen-aspects.guard: applyGuard: a context closure was handed where a guard record belongs. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the framework's surface, or write it as a guard term (`guard (pred.has <coordinate>) <body>`)."
       );
