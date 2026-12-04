@@ -105,7 +105,7 @@ let
   };
 in
 {
-  # Legacy API preserved for backward compat
+  # The aspect types and the value-shape introspection (README, "Types").
   inherit (types)
     aspectType
     aspectSubmodule
