@@ -37,7 +37,7 @@
         # The hub roster: every gen library at the hub's pins, constructed once. `delivery` arrives
         # CONSTRUCTED (its algebra + aspects injected from the same roster), so the projection below
         # and the tree's constructor set share one gen-aspects instance by construction.
-        roster = inputs.gen.lib.mkGenLibs { inherit lib; };
+        roster = inputs.gen.lib.roster;
 
         # The constructor set a hub-fronted gen tree receives (the F1 constructor merge, performed by
         # the caller because the successor compose is caller-total). `lib` is the extra arg the
@@ -116,7 +116,7 @@
 
   inputs = {
     # The hub — the single sanctioned gen input (ADR-0031 F1). It carries the successor compose
-    # (`gen.lib.compose`), the roster (`gen.lib.mkGenLibs` — every gen library at the hub's pins,
+    # (`gen.lib.compose`), the roster (`gen.lib.roster` — every gen library at the hub's pins,
     # including the CONSTRUCTED gen-delivery), and the import-tree FORK pin
     # (`inputs.gen.inputs.import-tree`, nixpkgs-lib-free) the tree load uses.
     gen.url = "github:sini/gen";
