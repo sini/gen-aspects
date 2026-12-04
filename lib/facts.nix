@@ -590,7 +590,7 @@ rec {
           );
       declOf = builtins.mapAttrs declInfo (prelude.filterAttrs (_: isGuardLeaf) walkNodeData);
 
-      # A whole value's include sites: a node's, or an applied instance body's (`includeSitesOfEntry`).
+      # A whole value's include sites: a node's, or an applied instance body's (`includeSitesOfInstance`).
       # `id` names the value in a refusal only. A guard leaf's are its declaration's members.
       sitesOfEntry = id: v: sitesOfEntryAt id id v;
       sitesOfEntryAt =

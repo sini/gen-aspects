@@ -115,9 +115,6 @@ in
     mkIsModuleFn
     canTake
     ;
-  # `wrapFn` and `wrapGatedFn` are RETIRED (den-hoag-lwbb1 stage 2b): refused-by-name aliases naming
-  # the gen-rules door, which a context closure crosses. See lib/types.nix.
-  inherit (types) wrapFn wrapGatedFn;
   # THE canonical, uniform aspect content-address (all three kinds). den-hoag retired its
   # `sha256 "den-aspect:${key}"` hand-roll onto it. `aspectId origin aspect`. See lib/types.nix.
   inherit (types) aspectId;
@@ -178,10 +175,6 @@ in
   # joins, its content digest, or, where the mint refuses it, a class within its instance. See
   # lib/facts.nix.
   inherit (factsModule) includeSitesOfInstance;
-  # ── THE RETIRED NAME ── `includeSitesOfEntry` is a tombstone rather than a silent alias, as
-  # gen-product's `cell`: refused by name, naming its replacement. A published value, not a lambda, so
-  # reaching the name refuses as well as applying it; the message interpolates nothing.
-  includeSitesOfEntry = throw "gen-aspects: `includeSitesOfEntry` is renamed `includeSitesOfInstance`, which takes the instance relation and then the instance id, reading the vertex's entry itself: `includeSitesOfInstance cnf aspects instances iid`. Each anonymous content site's `target` is keyed under `iid` (`<iid>/includes/<i>`), and a named value's `target` is its class, keyed by its own sighting; a node's own sites are its `graphFacts` `includeSitesOf`.";
   inherit (guardModule)
     mkGuardVocab
     pred

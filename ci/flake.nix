@@ -201,14 +201,6 @@
       extraModules = [
         ./tests-error.nix
         ./tests-process.nix
-        # `includeSitesOfEntry` is a TOMBSTONE (lib/default.nix, `── THE RETIRED NAME ──`):
-        # `checks.root-surface` excludes it from the walk, and the generated
-        # `root-surface-retired.test-retired-includeSitesOfEntry` cell pins this exact message at the
-        # root seam, so a resurrected or reworded tombstone reds.
-        {
-          gen.ci.rootSurface.retired.includeSitesOfEntry =
-            "gen-aspects: `includeSitesOfEntry` is renamed `includeSitesOfInstance`, which takes the instance relation and then the instance id, reading the vertex's entry itself: `includeSitesOfInstance cnf aspects instances iid`. Each anonymous content site's `target` is keyed under `iid` (`<iid>/includes/<i>`), and a named value's `target` is its class, keyed by its own sighting; a node's own sites are its `graphFacts` `includeSitesOf`.";
-        }
       ];
     };
 }
