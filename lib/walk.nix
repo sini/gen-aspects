@@ -53,8 +53,8 @@
 # - Q7: an UNNAMED raw self-referential value injected at a tree position (`mkForce u`,
 #   `u = { self = u; }`). The type re-stamps it fresh at every level, so it has no §2 key (no `name`
 #   position) and a §1 key (`meta.loc`) that never repeats: no predicate the identity design admits
-#   identifies the revisit. Peak RSS of the abort, measured on the module route: 1.50 GB (nix
-#   2.36.0), 4.14 GB (Determinate 3.24.3), 1.34 GB (Lix 2.96.0).
+#   identifies the revisit. Peak RSS of the abort, measured on the module route: 1.56 GB (nix
+#   2.36.0), 4.31 GB (Determinate 3.24.3), 1.43 GB (Lix 2.96.0).
 # - F-DEEP: a well-founded tree past a context-dependent ceiling (about 3000-3500 levels at top
 #   level and default `max-call-depth`, lower under an already-deep caller). The ceiling is real,
 #   but no constant sits at it — ADR-0032 forbids a bound that refuses input which has a value in
