@@ -49,11 +49,14 @@
   namedSegment,
   keyCategory,
   hasClassContent,
-  algebra,
   hashIdentity,
+  # The walk `lib/default.nix` builds (`walk.nix` `walkWith`): its node and edge entries, and the
+  # rung both readers apply.
+  walker,
 }:
 let
-  inherit (import ./walk.nix) walk isGuardLeaf;
+  inherit (walker) walk;
+  inherit (import ./walk.nix) isGuardLeaf;
 
   inherit (import ./path.nix) render escape;
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise
@@ -175,12 +178,13 @@ rec {
 
   # `graphFacts cnf aspects` →
   #   { nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
-  #     nodeIdOf; nodeData; }
+  #     nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; rootTreeEdges; }
   #
   # `nodes` is the membership predicate's answer as a list of ids; the rest are attrsets keyed by
   # that same id, so `attrNames` over any of them IS the node set — totality, asserted in
-  # `ci/tests/graph-facts.nix`. The one exception is `nodeIdOf`, keyed by the LOCAL key a member is
-  # named by, whose values are those ids.
+  # `ci/tests/graph-facts.nix`. The exceptions are `nodeIdOf`, keyed by the LOCAL key a member is
+  # named by, whose values are those ids; and the two views (`deadNested`, a list of ids) and
+  # `rootTreeEdges`, the tree edges no node holds (a list).
   #
   # `graphCore` takes a constructed `cnf` (behind `checkedEntry`) and is shared with `instancesFor`
   # (lib/instance.nix), so the relation reads the one classification rather than a second one.
@@ -206,7 +210,33 @@ rec {
       # one segment would escape its own separators).
       qualify = key: if origin == [ ] then key else render origin + "/" + key;
 
-      entries = walk aspects;
+      walked = walk aspects;
+      # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
+      entries = builtins.filter (e: !(e ? edge)) walked;
+      edgeEntries = builtins.filter (e: e ? edge) walked;
+      # A tree position the walk classed as an edge (an alias, a back edge), by its container-relative
+      # key, to the path it targets: a reference naming the position resolves to that node, as the
+      # alias resolves to its identity (identity design §2).
+      edgeTargetOf = builtins.listToAttrs (
+        map (e: {
+          name = render e.path;
+          value = e.edge.target;
+        }) edgeEntries
+      );
+      # THE TREE EDGES (identity design §2, Q3 and Q5): `{ at; kind; target; }`, `at` the position's
+      # rendered id (no node), `target` the node id it names. Keyed by the node HOLDING the position
+      # (its walk parent, always a node), total over the node set with `[ ]`; an edge at a container
+      # root has no holder and is published in `rootTreeEdges`. Name and shape defaulted, reversible.
+      treeEdgeOf = e: {
+        at = idOf e.path;
+        inherit (e.edge) kind;
+        target = idOf e.edge.target;
+      };
+      edgesByHolder = builtins.groupBy (e: idOf (prelude.init e.path)) (
+        builtins.filter (e: builtins.length e.path > 1) edgeEntries
+      );
+      treeEdgesOf = builtins.mapAttrs (id: _: map treeEdgeOf (edgesByHolder.${id} or [ ])) nodeData;
+      rootTreeEdges = map treeEdgeOf (builtins.filter (e: builtins.length e.path <= 1) edgeEntries);
 
       walkNodes = map (e: idOf e.path) entries;
       nodes = builtins.attrNames nodeData;
@@ -249,7 +279,9 @@ rec {
       local =
         door: ref:
         let
-          k = resolveRef door ref;
+          k = resolveRef door (
+            if builtins.isString ref && edgeTargetOf ? ${ref} then render edgeTargetOf.${ref} else ref
+          );
         in
         builtins.seq k {
           kind = "local";
@@ -336,6 +368,11 @@ rec {
             {
               kind = "local";
               inherit target;
+            }
+          else if edgeTargetOf ? ${render elem.path} then
+            {
+              kind = "local";
+              target = idOf edgeTargetOf.${render elem.path};
             }
           else
             throw (danglingIncludeRefusal id i target)
@@ -694,26 +731,12 @@ rec {
       # one class, and that plus its least inclusion site (rendered as one segment) when it holds
       # several. Content inside a class is keyed under the class (F10), so two sightings share it.
       s2Of = elem: prelude.last (builtins.filter builtins.isString (builtins.split "/" elem.key));
-      exactNames = builtins.attrNames (
-        algebra.mkIntensional hashIdentity {
-          revision = 0;
-          members.x = _: null;
-        } "x" null
-      );
-      isExactCtor =
-        v: builtins.isAttrs v && algebra.hasDeclaredSubject v && builtins.attrNames v == exactNames;
-      # Rung 2 is sound under failure: a comparison that throws (a lazy leaf no graph reader demands,
-      # an unfree package's `outPath`) is NOT the same, so the two sightings stay two classes. `tryEval`
+      # The rung, held once in the walk (`walk.nix`, which applies it to the tree's back edges). Rung 2
+      # is sound under failure: a comparison that throws (a lazy leaf no graph reader demands, an
+      # unfree package's `outPath`) is NOT the same, so the two sightings stay two classes. `tryEval`
       # catches no `abort` and no stack overflow (identity design §4 row 4).
-      same =
-        a: b:
-        if a.nm.exact && b.nm.exact then
-          algebra.conservativeEq a.nm.val b.nm.val
-        else
-          let
-            eq = builtins.tryEval (a.nm.val == b.nm.val);
-          in
-          eq.success && eq.value;
+      inherit (walker) isExactCtor;
+      same = a: b: walker.same a.nm b.nm;
 
       # Every content sighting reached from a walk node, through content, by structure alone (no id):
       # `encl` is the nearest enclosing NAMED sighting and `rel` the index path below it. A named
@@ -1309,7 +1332,10 @@ rec {
       # THE KEY → ID RELATION: the local key a member is named by (what a bare-string include
       # spells) to its origin-qualified node id. A consumer resolving a member by name reads it here
       # instead of re-rendering `origin ++ [ key ]`, which would be a second source for the id.
-      nodeIdOf = builtins.mapAttrs (k: _: qualify k) localNodes;
+      # A tree edge's position is a key a member is named by too, and it names the edge's target.
+      nodeIdOf =
+        builtins.mapAttrs (k: _: qualify k) localNodes
+        // builtins.mapAttrs (_: t: qualify (render t)) edgeTargetOf;
 
       # THE DELIVERY RELATION (den-hoag-ouuwg): does a node's SUBTREE deliver? A node delivers when it
       # carries content on a DECLARED class key (`keyCategory` + `hasClassContent`, ADR-0028's Rider:
@@ -1345,6 +1371,8 @@ rec {
           nodeData
           deliversOf
           deadNested
+          treeEdgesOf
+          rootTreeEdges
           ;
       };
       inherit

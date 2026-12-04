@@ -2283,4 +2283,41 @@ in
           exactly "gen-aspects.childBundle: the parent `g' is a guard leaf, whose content exists only once a context is supplied; name an aspect of this tree by its container-relative path (a list of segments)."
         );
   };
+
+  # A second reach at a tree position is an edge (lib/walk.nix): an alias the walked container cannot
+  # resolve to its identity refuses by name, and so does a caller's write of the type's authored-value
+  # stamp, at a tree position and through a property wrapper.
+  flake.testsError.tree-edge-refusals =
+    let
+      loom =
+        (mkSchemaEval { modules = [ { config.aspects.loom.warp.classOne = { }; } ]; }).config.aspects.loom;
+      at =
+        v:
+        (mkSchemaEval {
+          modules = [ { config.aspects.parent.pos = v; } ];
+        }).config.aspects.parent.pos;
+    in
+    {
+      test-alias-off-its-container = thrown (aspects.flatten { x = loom; }) (
+        exactly "gen-aspects: the aspect reached at `x' is a typed aspect declared at `loom', and the container this walk reads holds no node there carrying its identity. A typed value at a second position is an edge to the node it was declared as, so that node must be in the walked tree: walk the container the aspect was declared in (a whole `aspects` root, never a sub-tree or a hand-built set), or declare the aspect at this position."
+      );
+      test-authored-write =
+        thrown
+          (at {
+            name = "w";
+            meta.authored = { };
+          }).name
+          (
+            exactly "gen-aspects: the option `parent.pos.meta.authored' is written by the aspect type (the authored value at a tree position); remove the definition."
+          );
+      test-authored-write-wrapped =
+        thrown
+          (at {
+            name = "w";
+            meta = genMerge.mkForce { authored = { }; };
+          }).name
+          (
+            exactly "gen-aspects: the option `parent.pos.meta.authored' is written by the aspect type (the authored value at a tree position); remove the definition."
+          );
+    };
 }

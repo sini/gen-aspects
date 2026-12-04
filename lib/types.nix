@@ -41,6 +41,93 @@ let
   # unmerged (`isTypedAspect`), so carriage never meets the refusal.
   isTypedAspect = v: builtins.isAttrs v && v ? id_hash && v ? key && !(v.__guard or false);
 
+  # A TREE position's declared path, or null: the container root declares nothing, and an element
+  # written in an `includes` list (an `includes` segment past the first) is declared by its include
+  # member's stamp. The one test `aspectSubmoduleAt`'s `meta.loc` stamp and the authored-value stamp
+  # below read.
+  treeLocOf =
+    prefix:
+    if prefix != [ ] && !(builtins.elem "includes" (builtins.tail prefix)) then prefix else null;
+
+  # ── THE AUTHORED VALUE AT A TREE POSITION (identity design §2, P2; den-hoag-vt1wn) ─────────────
+  # The walk's back edge (`walk.nix` case 3) compares a named value with its ancestors by the rung,
+  # whose operand is the AUTHORED definition value, and a tree child the type merged no longer is
+  # that value. So the type stamps it: `meta.authored` is the one definition written at a tree
+  # position, as written and unforced, where exactly one definition survives priority filtering and
+  # it is a plain raw attrset whose `name` has a position. A position merged from several definitions
+  # is a declaration, not a value, and gets no stamp; so does a module-shaped attrset (one writing
+  # `config`, `options`, `imports`, `_file`, `key`, `disabledModules`, `freeformType` or `_type`),
+  # which the submodule reads as a module rather than as config. The count is over the definitions
+  # gen-merge hands this type: a caller that pre-merges several declarations into one definition (den's
+  # one-config-def-per-freeform-child feed) hands one, and that one is stamped. An include element is
+  # never stamped here (`meta.sighting` carries its authored value), nor is content inside one.
+  # The stamp is a sibling definition of the value read as config (`{ config = v; }`, field for field
+  # the submodule's own reading of an attrset), so the value's own paths are unchanged.
+  isStampable =
+    v:
+    builtins.isAttrs v
+    && builtins.unsafeGetAttrPos "name" v != null
+    && !(builtins.any (k: v ? ${k}) [
+      "_type"
+      "config"
+      "options"
+      "imports"
+      "_file"
+      "key"
+      "disabledModules"
+      "freeformType"
+    ]);
+  stampAuthored =
+    d:
+    d
+    // {
+      value =
+        {
+          prefix ? [ ],
+          ...
+        }:
+        {
+          imports = [ { config = d.value; } ];
+          config.meta = prelude.optionalAttrs (treeLocOf prefix != null) { authored = d.value; };
+        };
+    };
+  # A caller's write of `meta.authored` refuses by name, as one of `meta.loc` does: tested for
+  # PRESENCE on each definition's raw `meta`, through property wrappers, and never compared with the
+  # stamp (an `==` against a cyclic authored value could itself overflow). A typed value carried by
+  # value keeps the stamp it was given and is passed through. A module function's write is not
+  # visible to this test.
+  metaWritesAuthored =
+    m:
+    builtins.isAttrs m
+    && (
+      m ? authored
+      || (m ? _type && m ? content && metaWritesAuthored m.content)
+      || (m ? _type && builtins.isList (m.contents or null) && builtins.any metaWritesAuthored m.contents)
+    );
+  writesAuthored =
+    v:
+    builtins.isAttrs v
+    && !(isTypedAspect v)
+    && !(v.__guard or false)
+    && (
+      if v ? _type then
+        (v ? content && writesAuthored v.content)
+        || (builtins.isList (v.contents or null) && builtins.any writesAuthored v.contents)
+      else
+        metaWritesAuthored (v.meta or null)
+    );
+  authoredRefusal =
+    loc:
+    "gen-aspects: the option `${
+      merge.showOption (
+        loc
+        ++ [
+          "meta"
+          "authored"
+        ]
+      )
+    }' is written by the aspect type (the authored value at a tree position); remove the definition.";
+
   # An inline element's declaring SITE (identity design §2, a raw named value: the position of its
   # `name` attribute and the name). A named attrset element is declared at
   # `<owner> includes <name>@<line>:<column>:<file>`, so two elements sharing a name at two positions
@@ -194,6 +281,7 @@ let
             "loc"
             "aspect-chain"
             "sighting"
+            "authored"
           ];
         };
     in
@@ -665,12 +753,16 @@ let
         else
           d
       ))
+      # the plain submodule with the authored-value stamp (`stampAuthored`, top of file)
+      (entryCoerced sub stampAuthored)
     ];
   aspectTypeOver =
     cnf: nesting: alternatives:
     let
       sub = builtins.elemAt alternatives 0;
       coerced = builtins.elemAt alternatives 1;
+      # A tree-capable union carries the stamping member third; an include element's carries none.
+      stamped = if builtins.length alternatives > 2 then builtins.elemAt alternatives 2 else sub;
       isModuleFn = mkIsModuleFn cnf;
       # Arm B (witness 2, den-hoag-sezf §2): a def at a multi-def key is guard-shaped as a guard
       # RECORD (guard.nix, `__guard`). A CONTEXT CLOSURE (a function that is not a module fn) is
@@ -999,6 +1091,8 @@ let
           { value = throw (functorClosureRefusal loc); }
         else if builtins.any isClosureDef defs then
           { value = throw (bareClosureRefusal loc); }
+        else if builtins.any (d: writesAuthored d.value) defs then
+          { value = throw (authoredRefusal loc); }
         else if builtins.any (d: refusalOf d.value != null) defs then
           {
             value = throw (
@@ -1048,6 +1142,8 @@ let
             { value = v; }
           else if builtins.isFunction v then
             { member = sub; }
+          else if isStampable v then
+            { member = stamped; }
           else if builtins.isAttrs v then
             { member = sub; }
           else
@@ -1581,8 +1677,7 @@ let
             # The type's identity values, computed once: the option's default and its write check share them.
             # A tree position's declared path is `prefix`; a `meta.loc` that says otherwise (an mkForce'd
             # write) is refused here, where key and id read it.
-            treeLoc =
-              if prefix != [ ] && !(builtins.elem "includes" (builtins.tail prefix)) then prefix else null;
+            treeLoc = treeLocOf prefix;
             locChecked =
               treeLoc == null
               || (config.meta.loc or null) == treeLoc
@@ -1929,9 +2024,12 @@ in
     hasClassContent
     includesDefault
     namedSegment
+    isTypedAspect
     GT
     ;
   structuralKeys = nativeStructuralKeys;
+  # For the ci-side cell on the authored-value refusal, NOT re-exported from `lib/default.nix`.
+  inherit authoredRefusal;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.
   inherit unnamedSite siteRefusal;

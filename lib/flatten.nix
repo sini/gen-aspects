@@ -7,16 +7,17 @@
 # node whose true parent is `top`. `facts.nix` publishes the edge relations the substrate holds;
 # read `graphFacts`, never this key.
 #
+# The registry holds NODES only. A position the walk classifies as an edge (an aliased typed value,
+# or a named value reached again on its own path) is no node, so it has no entry here; `graphFacts`
+# publishes it as a tree edge (`treeEdgesOf`, `rootTreeEdges`).
+#
 # The membership predicate and the descent live in `walk.nix` — the same walk `facts.nix` reads —
-# so this file states only the rendering. Dep-free (builtins only) → a bare value (gen convention:
-# no `{ }:` when argument-less).
-let
-  inherit (import ./walk.nix) walk;
-in
-aspects:
+# so this file states only the rendering. It takes the walk `lib/default.nix` builds (`walkWith`)
+# and is a plain function of the aspects at the surface.
+walk: aspects:
 builtins.listToAttrs (
   map (e: {
     name = (import ./path.nix).render e.path;
     inherit (e) value;
-  }) (walk aspects)
+  }) (builtins.filter (e: !(e ? edge)) (walk aspects))
 )

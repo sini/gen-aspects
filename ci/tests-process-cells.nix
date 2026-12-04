@@ -577,6 +577,25 @@ let
     # lib/children.nix's cost, against the framework-written twin of the same named value (den v1's
     # bundle shape, written by hand): one parent of 4 children, its bundle included at n sites. The value
     # is the number of bundle nodes: 1 at every n for both, 0 with no bundle anywhere.
+    # den-hoag-vt1wn (identity design Q7 "a"; lib/walk.nix header): the narrowed exception's witness. An
+    # UNNAMED raw self-referential value injected at a tree position has no §2 key and a §1 key fresh per
+    # level, so the walk still recurses without end; its NAMED twin closes as a back edge (2 nodes).
+    walk-q7 =
+      let
+        u = {
+          self = u;
+        };
+      in
+      namedNodes { parent.loop = spiedDoored.mkForce u; };
+    walk-q7-named =
+      let
+        l = {
+          name = "l";
+          self = l;
+        };
+      in
+      namedNodes { parent.loop = spiedDoored.mkForce l; };
+
     children-site-gen = childrenSites "gen";
     children-site-twin = childrenSites "twin";
     children-site-none = childrenSites "none";

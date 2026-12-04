@@ -342,6 +342,19 @@
           done
           echo "named-content-abort: named-cycle and named-unfolding die on the stack-overflow channel"
 
+          # den-hoag-vt1wn: the walk's narrowed exception (identity design Q7 "a"; lib/walk.nix header). The
+          # named injected cycle is a back edge and answers; the unnamed one, the Q7 shape, still dies on
+          # the stack-overflow channel, which tryEval cannot contain, so it is witnessed here, in its own
+          # process. A value, an exit 0 or a death on another channel fails the cell.
+          evalArm walk-q7-named
+          [ "$rc" -eq 0 ] && [ "$val" = "2" ] \
+            || die walk-q7-named "expected exit 0 and 2 nodes, got $rc and '$val'"
+          evalArm walk-q7
+          [ "$rc" -ne 0 ] || die walk-q7 "expected the declared abort, got exit 0 and '$val'"
+          grep -q 'stack overflow' "$TMPDIR/err" \
+            || die walk-q7 "expected a stack overflow (exit $rc), got: $(grep error "$TMPDIR/err" | head -2)"
+          echo "walk-q7: the named injected cycle answers 2 nodes; the unnamed one dies on the stack-overflow channel"
+
           # P1's residue at the static join (declared): beside a static class at its key, the join reads the
           # applied value's digest and every static member's, so an uncatchable leaf in either aborts it,
           # though the rung says apart on the attribute count; without the static class it reads `false`.
@@ -411,8 +424,8 @@
             || die children-site "the bundle costs more than 1.021 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "79" ] || die runner "expected 79 evaluations, ran $ran"
-          echo "tests-process: 23 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "81" ] || die runner "expected 81 evaluations, ran $ran"
+          echo "tests-process: 24 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

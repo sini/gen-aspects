@@ -49,13 +49,20 @@ let
   };
   cnfModule = import ./cnf.nix;
   canTakeModule = import ./can-take.nix { inherit prelude; };
-  flatten = import ./flatten.nix; # dep-free bare value
+  # THE WALK, built once (lib/walk.nix): the type's §2 segment writer and typed-value test, and the
+  # rung's gen-algebra half, so `flatten` and `graphFacts` read one classification (ADR-0013).
+  walker = (import ./walk.nix).walkWith {
+    inherit algebra;
+    inherit (identity) hashIdentity;
+    inherit (types) namedSegment isTypedAspect;
+  };
+  flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   factsModule = import ./facts.nix {
     inherit
       prelude
       T
       cnfDoor
-      algebra
+      walker
       ;
     inherit (identity) hashIdentity;
     inherit (types)
@@ -161,7 +168,7 @@ in
   inherit flatten;
   # `graphFacts cnf aspects` →
   # `{ nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
-  #   nodeIdOf; nodeData; }` —
+  #   nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; rootTreeEdges; }` —
   # THE aspect graph's facts as plain data. The node set, the edge relations and the node values,
   # published so a framework assembles the graph from them instead of parsing `flatten`'s key for
   # parenthood (ADR-0012: the flat registry is a projection, never a source). The id and the parent

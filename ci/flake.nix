@@ -137,9 +137,9 @@
           keyCategory = _: _: null;
           hasClassContent = _: false;
           # Unread too: only `graphFacts`' named-content rung and its applied sightings read them.
-          algebra = null;
           hashIdentity = null;
           namedSegment = null;
+          walker = null;
         };
         # The identity module, for the guarded function-scan behind `guardKey`. That scan is reachable
         # from the public surface only through a key, and a key is a string: out there, a body whose
