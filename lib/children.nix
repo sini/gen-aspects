@@ -2,7 +2,10 @@
 # a derived view has a name and a defining query). The defining query is the walk's own membership
 # predicate (`walk.nix`): a child is a nested aspect or a guard leaf directly below the node, and class
 # content, structural options and primitives are not. `graphFacts`' `parentOf` is the same predicate read
-# upward, so a child here is exactly a node whose `parentOf` is the parent.
+# upward, so a child here is exactly a node whose `parentOf` is the parent, or a position the walk reads
+# as an edge (a typed value revisiting an ancestor on its own path), which is no node: its reference is the position's, and it resolves
+# to the edge's target wherever it is checked (`facts.nix`, `edgeTargetOf`), as the alias resolves to its
+# identity (identity design §2).
 #
 # `childrenOf cnf aspects path` → [ keyRef … ], one per child in `attrNames` order. Each reference is
 # structured, `{ origin = cnf.providerPrefix; path = path ++ [ child ]; }`, so an include site under the

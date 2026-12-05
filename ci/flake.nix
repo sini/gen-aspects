@@ -140,6 +140,8 @@
           algebra = null;
           hashIdentity = null;
           namedSegment = null;
+          # Unread too: only `graphFacts`' walk reads it.
+          walker = null;
         };
         # The identity module, for the guarded function-scan behind `guardKey`. That scan is reachable
         # from the public surface only through a key, and a key is a string: out there, a body whose
