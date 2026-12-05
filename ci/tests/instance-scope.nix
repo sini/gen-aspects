@@ -18,7 +18,7 @@ let
   sd = import ../fixtures/scope-door.nix { inherit aspects T; };
   ok = v: (builtins.tryEval (builtins.deepSeq v true)).success;
   src = n: "entity:" + builtins.hashString "sha256" n;
-  kinds.entityKinds = {
+  kinds.nodeKinds = {
     thimble = true;
     bobbin = true;
   };

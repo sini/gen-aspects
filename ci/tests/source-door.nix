@@ -14,7 +14,7 @@
 }:
 let
   t = (genAlgebra.term genIdentity.hashIdentity).term;
-  cnf.entityKinds = {
+  cnf.nodeKinds = {
     host = true;
   };
   q = aspects.guard (aspects.pred.has "host") {

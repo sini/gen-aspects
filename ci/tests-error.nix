@@ -139,6 +139,10 @@ in
       test-cnf-former-key-is-an-unknown-key = thrown (aspects.aspectsType { classes.nixos = { }; }) (
         exactly (refusals.unknownOption "gen-aspects.aspectsType" aspects.cnfKeys "classes")
       );
+      # P3 row 33: the field's old name is the same plain refusal, never a retired-field text.
+      test-cnf-old-node-kinds-name-is-an-unknown-key =
+        thrown (aspects.keyCategory { entityKinds = null; } "nixos")
+          (exactly (refusals.unknownOption "gen-aspects.keyCategory" aspects.cnfKeys "entityKinds"));
       # The firing record (P2 L5): a missing field is refused by name at its application.
       test-applyguardwith-missing-field =
         thrown
@@ -1176,7 +1180,7 @@ in
         exactly "gen-aspects.guard: aspect `<guard>`: door-result-shape: the door (`cnf.ref`) answered ${rid} with ${msg}; a door answers `{ right = { output; scope; }; }`, its scope keyed by nested registration identifiers (gen-algebra `refId`) each naming the position of a guard in `output`.";
       kinds =
         got:
-        exactly "gen-aspects: cnf.entityKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is an entity kind; received: ${got}.";
+        exactly "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is an entity kind; received: ${got}.";
     in
     {
       test-guard-depth = thrown (aspects.key (place { } { s = self; }).s) (
@@ -1340,15 +1344,15 @@ in
             exactly "gen-aspects.guard: aspect `d`: ref-id-domain: a door registration reference's identifier is outside refId's grammar (or longer than 8192 characters), so it cannot be read back: {\"declared\":{\"site\":; build it with gen-algebra's `refId`."
           );
       test-entity-kinds-list-witness = thrown (place {
-        entityKinds = [
+        nodeKinds = [
           "a"
           1
         ];
       } { }) (kinds "a list holding a value of type int");
-      test-entity-kinds-attrset-witness = thrown (place { entityKinds.a = "yes"; } { }) (
+      test-entity-kinds-attrset-witness = thrown (place { nodeKinds.a = "yes"; } { }) (
         kinds "an attrset whose value at `a` is of type string"
       );
-      test-entity-kinds-string-witness = thrown (place { entityKinds = "host"; } { }) (kinds "string");
+      test-entity-kinds-string-witness = thrown (place { nodeKinds = "host"; } { }) (kinds "string");
       test-module-fn-self-returning-at-aspect =
         thrown
           (place { } {
@@ -1565,7 +1569,7 @@ in
       T = genAlgebra.term genIdentity.hashIdentity;
       sd = import ./fixtures/scope-door.nix { inherit aspects T; };
       src = n: "entity:" + builtins.hashString "sha256" n;
-      kinds.entityKinds = {
+      kinds.nodeKinds = {
         thimble = true;
         bobbin = true;
       };

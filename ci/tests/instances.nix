@@ -30,10 +30,10 @@ let
   # definitions that disagree on one scalar are refused (den-hoag-ywlww, guard.test-guard-multidef-
   # carrier-discharge-merges-by-module-law), and this fixture asserts the union.
   kinds = {
-    entityKinds = [ "host" ];
+    nodeKinds = [ "host" ];
   };
   # `x` is a declared coordinate that is not an entity kind (design Q5 (A)).
-  kindsX.entityKinds = {
+  kindsX.nodeKinds = {
     host = true;
     x = false;
   };
@@ -246,7 +246,7 @@ let
   # key the single records were checked against.
   idCnf = {
     keySemantics.classOne.category = "class";
-    entityKinds = {
+    nodeKinds = {
       host = true;
       user = true;
     };
@@ -1061,7 +1061,7 @@ in
               };
             };
         rc = relOf {
-          entityKinds = {
+          nodeKinds = {
             host = true;
             user = true;
           };
