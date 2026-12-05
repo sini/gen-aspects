@@ -68,11 +68,11 @@ let
       default = { };
       regime = "compared";
     };
-    # The framework's entity kinds, as the context keys that carry them (ADR-0027: entity kinds are
+    # The framework's node kinds, as the context keys that carry them (ADR-0027: node kinds are
     # the framework's to declare).
-    # The DECLARED COORDINATE SET, with the entity kinds a marked subset (design Q5 (A): one set,
+    # The DECLARED COORDINATE SET, with the node kinds a marked subset (design Q5 (A): one set,
     # widening `nodeKinds`). `null` is the open world. A list declares its names as coordinates that
-    # are all entity kinds; an attrset `{ <name> = <bool>; }` declares its names, marking an entity kind
+    # are all node kinds; an attrset `{ <name> = <bool>; }` declares its names, marking a node kind
     # `true`. `[ ]` and `{ }` are the closed world with no coordinates.
     nodeKinds = {
       default = null;
@@ -311,7 +311,7 @@ let
     then
       kinds
     else
-      throw "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is an entity kind; received: ${
+      throw "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is a node kind; received: ${
         if builtins.isList kinds then
           "a list holding a value of type ${
             builtins.typeOf (builtins.head (builtins.filter (k: !builtins.isString k) kinds))
@@ -326,7 +326,7 @@ let
         else
           builtins.typeOf kinds
       }.";
-  # D, the declared coordinate set, and E, the entity kinds (`null` both, in the open world).
+  # D, the declared coordinate set, and E, the node kinds (`null` both, in the open world).
   declaredOf =
     cnf:
     let

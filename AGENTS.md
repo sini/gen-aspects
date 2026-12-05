@@ -71,7 +71,7 @@ fragments' reads). A door node fires through `cnf.ref` with the sources beside t
 sources reach the mint beside the context, and the functor keeps its arity (design K3's "hands over an
 instance it minted" arm). Refused by name: a non-parametric value; a received key with no source
 (a first-order guard's read included); a source that is not `<kind>:<64 hex>`. No source is refused
-by its kind tag: a framework names its own kinds (ADR-0035), so an entity kind spelled `aspect` or
+by its kind tag: a framework names its own kinds (ADR-0035), so a node kind spelled `aspect` or
 `aspect-instance` is admitted. Enumerated, not refused: a source that is the instance's own id aborts
 with `infinite recursion`; and, holding no graph, the mint admits an aspect's or an instance's id as a
 source (stated divergence, den-hoag-fkkzk: the retired tag list refused both; `instancesFor` refuses
@@ -231,13 +231,13 @@ names only, no entry forced; `den-hoag-erq8j`, `den-hoag-jbddy`, tests
 `aspectModules : [module]`, `metaModules : [module]`, `moduleArgs : { <arg> = bool; }`,
 `providerPrefix : [string]`, `collections`, and three booleans — `closedKeys`, `recursiveClosed`,
 `rejectBareModuleInclude`, plus `freeformKeys : [string]` (two grammars: an attribute NAME exempts that key from the `closedKeys` gate; a node ID, the rendered origin-qualified walk key a `/` joins, declares that dead nested node intended and silences `graphFacts`' warning for it alone; it carries the `providerPrefix` of the `cnf` the facts are read with, and it opens no gate for an ordinary attribute name, since it holds a `/`) and
-`nodeKinds : null | [string] | { <name> = bool; }` (the DECLARED COORDINATE SET, with the entity
+`nodeKinds : null | [string] | { <name> = bool; }` (the DECLARED COORDINATE SET, with the node
 kinds a marked subset; den-hoag-lwbb1, design Q5: `null` is the open world, a list declares its names
-as coordinates that are all entity kinds, `[ ]` included, an attrset declares its names and marks an
-entity kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). A guard is
+as coordinates that are all node kinds, `[ ]` included, an attrset declares its names and marks an
+node kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). A guard is
 checked and fired under one set, `D ++ [ "class" "tags" ]` when `D` is not `null`: a read of an
 undeclared coordinate refuses at declaration, and a guard fired under another set refuses
-`one-declared-set`. The ENTITY KINDS (ADR-0027; a context key IS the name of the entity kind it
+`one-declared-set`. The NODE KINDS (ADR-0027; a context key IS the name of the node kind it
 carries) are the framework's; their narrowing of a context closure moved to the gen-rules door with
 the closure (den-hoag-lwbb1 stage 2b). `ref : null | door` is the framework's door (unifying spec
 §2.8): `null`, or a function of `{ id; context; sources; captured; }` returning an `Either` whose
@@ -275,7 +275,7 @@ first line of each):
 | Read one aspect's path key                     | `aspect.key` (option) or `key aspect` (bare records)                                                                                                                                                                      |
 | Reference an aspect outside the local fixpoint | `keyRef "origin/a/b"` in `includes`                                                                                                                                                                                       |
 | Write a context-conditional aspect             | `(mkGuardVocab cnf).vocab.whenEq [ "thimble" "name" ] "h" { … }` — the caller names the context path                                                                                                                      |
-| Give a framework's entity kind a named guard   | alias it in the FRAMEWORK: `whenThimble = (mkGuardVocab cnf).vocab.whenEq [ "thimble" "name" ]` — the condition stays a term and keys like a direct `pred.eq`                                                             |
+| Give a framework's node kind a named guard     | alias it in the FRAMEWORK: `whenThimble = (mkGuardVocab cnf).vocab.whenEq [ "thimble" "name" ]` — the condition stays a term and keys like a direct `pred.eq`                                                             |
 | Add a project-specific guard condition         | a Nix function that BUILDS a term from `pred.has` / `eq` / `all` / `any` / `not` at declaration (nothing stored, nothing applied at firing); one no term can state is a context closure, which crosses the gen-rules door |
 | Fire a guard against a context                 | `applyGuard ctx g` (base vocab) or `(mkGuardVocab cnf).applyGuard`                                                                                                                                                        |
 | Classify a function as module-fn vs guard-fn   | `mkIsModuleFn cnf fn`                                                                                                                                                                                                     |
