@@ -20,15 +20,18 @@
 # Each attribute `k` of a node, at `path`, is classified in this order, and the first case wins:
 #   1. a guard leaf: a node entry, never descended;
 #   2. not a nested aspect: skipped;
-#   3. a CYCLE EDGE: a typed value (`isTypedAspect`) whose declared path `meta.loc` (a list of strings)
-#      equals that of a typed ANCESTOR ON ITS OWN WALK PATH, whose identity is that ancestor's by
-#      `facts.nix` `isCanonical`'s comparison (`id_hash` and `key`; `id_hash` is forced first, so a
-#      caller-written `meta.loc` refuses at the type's own check), and whose attribute-name set is the
-#      ancestor's. An edge entry `{ path; edge = { kind = "alias"; target = <ancestor path>; }; }`,
-#      never descended. At most one ancestor passes every conjunct (two that did would be equal, and the
-#      lower would itself have been an edge), so the target is unique;
-#   4. otherwise a node entry `{ path; value; }`, descended, pushing `{ path; loc; value; }` when it
-#      is typed.
+#   3. a CYCLE EDGE: a typed value (`isTypedAspect`) whose identity is that of a typed ANCESTOR ON ITS
+#      OWN WALK PATH by `facts.nix` `isCanonical`'s comparison (`id_hash` and `key`), whose declared path
+#      `meta.loc` (a list of strings) equals that ancestor's, and whose attribute-name set is the
+#      ancestor's. The identity pair is compared FIRST, and `meta.loc` is read only against an
+#      identity-matching ancestor, so a node with no such ancestor never has its `meta.loc` read (a
+#      caller-written `meta.loc` on a merged node is refused by the type's own check when `id_hash` is
+#      forced, as without case 3). An edge entry
+#      `{ path; edge = { kind = "alias"; target = <ancestor path>; }; }`, never descended. At most one
+#      ancestor passes every conjunct (two that did would be equal, and the lower would itself have
+#      been an edge), so the target is unique;
+#   4. otherwise a node entry `{ path; value; }`, descended, pushing `{ path; value; }` when it is
+#      typed.
 # The ancestor list holds the typed nodes of the current path only (O(depth), never a seen-set over
 # the tree), so siblings, diamonds and acyclic aliases walk exactly as they would without case 3.
 # The attribute-name conjunct keeps a shape-different copy below its own node (a `removeAttrs` copy)
@@ -55,6 +58,12 @@
 #   level and default `max-call-depth`, lower under an already-deep caller). The ceiling is real,
 #   but no constant sits at it — ADR-0032 forbids a bound that refuses input which has a value in
 #   some context and still fails to pre-empt the abort in another.
+# - RESIDUAL, out of contract (a forged stamp, never written by the type): a node that copies a typed
+#   ancestor's `id_hash` and `key` (an identity forgery) and whose OWN `meta.loc` diverges or throws
+#   when read. Case 3 reads that node's `meta.loc` because its identity matches, so a throwing element
+#   is a catchable throw and a diverging one an uncatchable abort, where the walk without case 3
+#   answered. Node-local forged data only: a node with no identity-matching typed ancestor, an untyped
+#   value, and every other field are not read. Not a waiver for any other input.
 # The price is recorded rather than closed, fast and loud: see
 # `reports/den-hoag-diwuf-vt1wn-cyclic-spec-v0.md`, `reports/den-hoag-vt1wn-cycle-shapes-scout-v0.md`
 # §1 and AGENTS.md, "Measured traps".
@@ -73,8 +82,7 @@ let
       locOf =
         v:
         if
-          isTypedAspect v
-          && builtins.isAttrs (v.meta or null)
+          builtins.isAttrs (v.meta or null)
           && v.meta ? loc
           && builtins.isList v.meta.loc
           && builtins.all builtins.isString v.meta.loc
@@ -83,24 +91,17 @@ let
         else
           null;
 
-      # Case 3's target: the ancestor this value revisits, or null.
+      # Case 3's target: the ancestor this typed value revisits, or null. Identity first; `meta.loc`
+      # is read only when an ancestor's identity matches.
       revisitOf =
-        ancestors: v: l:
+        ancestors: v:
         let
-          hits = if l == null then [ ] else builtins.filter (anc: anc.loc == l) ancestors;
-          same =
-            anc:
-            v.id_hash == anc.value.id_hash
-            && v.key == anc.value.key
-            && builtins.attrNames v == builtins.attrNames anc.value;
-          matched = builtins.filter same hits;
+          idHits = builtins.filter (anc: v.id_hash == anc.value.id_hash && v.key == anc.value.key) ancestors;
+          l = if idHits == [ ] then null else locOf v;
+          locHits = if l == null then [ ] else builtins.filter (anc: locOf anc.value == l) idHits;
+          matched = builtins.filter (anc: builtins.attrNames v == builtins.attrNames anc.value) locHits;
         in
-        if hits == [ ] then
-          null
-        else
-          builtins.seq v.id_hash (
-            if matched == [ ] then null else builtins.elemAt matched (builtins.length matched - 1)
-          );
+        if matched == [ ] then null else builtins.elemAt matched (builtins.length matched - 1);
 
       collectEntries =
         prefix: ancestors: aspect:
@@ -120,8 +121,8 @@ let
             [ ]
           else
             let
-              l = locOf v;
-              target = revisitOf ancestors v l;
+              typed = isTypedAspect v;
+              target = if typed then revisitOf ancestors v else null;
             in
             if target != null then
               [
@@ -136,17 +137,16 @@ let
             else
               [ node ]
               ++ collectEntries path (
-                if l == null then
-                  ancestors
-                else
+                if typed then
                   ancestors
                   ++ [
                     {
                       inherit path;
-                      loc = l;
                       value = v;
                     }
                   ]
+                else
+                  ancestors
               ) v
         ) (builtins.attrNames aspect);
     in
