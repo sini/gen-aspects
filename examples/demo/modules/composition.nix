@@ -91,7 +91,7 @@ let
     }
   ) thimbleNames;
 
-  scope = genScope.buildRoots {
+  scope = genScope.mkRoots {
     parentGraph = genScope.overlays parentEdges;
     decls =
       # Env nodes carry their settings overrides

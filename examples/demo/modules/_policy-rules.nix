@@ -205,7 +205,7 @@ let
             );
           }
           (
-            genScope.buildRoots {
+            genScope.mkRoots {
               parentGraph = genScope.vertex "context";
               decls.context = { };
             }
