@@ -410,9 +410,27 @@
           [ $((1000 * gen1)) -le $((1021 * twin1)) ] && [ $((1000 * gen2)) -le $((1021 * twin2)) ] \
             || die children-site "the bundle costs more than 1.021 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
 
+          # den-hoag-vt1wn (lib/walk.nix): H3 keeps its finite answer, and the walk's open limitations
+          # (S1, S3, S4) still die on the stack-overflow channel, which tryEval cannot contain, so each
+          # is witnessed in its own process. A limitation that answers fails its cell: it is never
+          # counted fixed.
+          evalArm walk-h3
+          [ "$rc" -eq 0 ] && [ "$val" = '"root,root/c,root/c/c;0;total"' ] \
+            || die walk-h3 "expected exit 0 and H3's three nodes, no edge, total, got $rc and '$val'"
+          evalArm walk-h3-flatten
+          [ "$rc" -eq 0 ] && [ "$val" = '"root,root/c,root/c/c"' ] \
+            || die walk-h3-flatten "expected exit 0 and H3's three keys, got $rc and '$val'"
+          for shape in s1-1 s1-2 s1-3 s1-4 s3-flatten s3-graphFacts s4-flatten s4-graphFacts; do
+            evalArm walk-exception "$shape"
+            [ "$rc" -ne 0 ] || die "walk-exception $shape" "expected the declared abort, got exit 0 and '$val'"
+            grep -q 'stack overflow' "$TMPDIR/err" \
+              || die "walk-exception $shape" "expected a stack overflow (exit $rc), got: $(grep error "$TMPDIR/err" | head -2)"
+          done
+          echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
+
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "79" ] || die runner "expected 79 evaluations, ran $ran"
-          echo "tests-process: 23 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "89" ] || die runner "expected 89 evaluations, ran $ran"
+          echo "tests-process: 25 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

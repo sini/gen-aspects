@@ -1929,6 +1929,7 @@ in
     hasClassContent
     includesDefault
     namedSegment
+    isTypedAspect
     GT
     ;
   structuralKeys = nativeStructuralKeys;

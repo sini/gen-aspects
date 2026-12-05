@@ -574,6 +574,14 @@ let
       in
       namedNodes { a.includes = [ (unfold 0) ]; };
 
+    # den-hoag-vt1wn (lib/walk.nix): H3, a tree of distinct named values each holding a cyclic
+    # sub-value, keeps its finite answer (case 3 compares no values), each door in its own process.
+    walk-h3 = vtH3Read "graphFacts";
+    walk-h3-flatten = vtH3Read "flatten";
+    # The open limitations (F-NWF), never counted fixed: S1 a raw named heap cycle (`n` = "s1-<k>"), S3
+    # a named and S4 an unnamed cycle injected with `mkForce` (`n` = "s3-<door>", "s4-<door>").
+    walk-exception = vtException;
+
     # lib/children.nix's cost, against the framework-written twin of the same named value (den v1's
     # bundle shape, written by hand): one parent of 4 children, its bundle included at n sites. The value
     # is the number of bundle nodes: 1 at every n for both, 0 with no bundle anywhere.
@@ -646,6 +654,83 @@ let
       f.includesOf
       f.foreignIncludesOf
     ] (builtins.length (builtins.filter (x: builtins.match "@/includes/.*" x != null) f.nodes));
+  vtSchema = ga.mkAspectSchema { keySemantics.classOne.category = "class"; };
+  vtTree =
+    modules:
+    (spiedDoored.evalModuleTree { } (
+      [
+        { options.schema = vtSchema.schemaOption; }
+        (vtSchema.mkAspectModule { })
+      ]
+      ++ modules
+    )).config.aspects;
+  vtH3 =
+    let
+      f = c: {
+        name = "t";
+        m =
+          let
+            m = {
+              self = m;
+            };
+          in
+          m;
+        inherit c;
+      };
+    in
+    {
+      root = f (f (f "end"));
+    };
+  vtH3Read =
+    door:
+    if door == "flatten" then
+      builtins.concatStringsSep "," (builtins.attrNames (ga.flatten vtH3))
+    else
+      let
+        f = ga.graphFacts { } vtH3;
+      in
+      builtins.concatStringsSep "," f.nodes
+      + ";"
+      + toString (builtins.length (builtins.concatLists (builtins.attrValues f.treeEdgesOf)))
+      + ";"
+      + (if builtins.attrNames f.treeEdgesOf == f.nodes then "total" else "partial");
+  vtCyc =
+    k:
+    let
+      node = i: {
+        name = "n${toString i}";
+        child = nodes.${toString (if i + 1 == k then 0 else i + 1)};
+      };
+      nodes = builtins.listToAttrs (
+        builtins.genList (i: {
+          name = toString i;
+          value = node i;
+        }) k
+      );
+    in
+    nodes."0";
+  vtException =
+    let
+      p = builtins.match "(s1|s3|s4)-(.*)" n;
+      shape = builtins.elemAt p 0;
+      arg = builtins.elemAt p 1;
+      l = {
+        name = "l";
+        self = l;
+      };
+      u = {
+        self = u;
+      };
+      t = vtTree [
+        { config.aspects.parent.loop = spiedDoored.mkForce (if shape == "s3" then l else u); }
+      ];
+    in
+    if shape == "s1" then
+      builtins.length (builtins.attrNames (ga.flatten { root = vtCyc (builtins.fromJSON arg); }))
+    else if arg == "flatten" then
+      builtins.length (builtins.attrNames (ga.flatten t))
+    else
+      builtins.length (ga.graphFacts { } t).nodes;
   namedNodes =
     aspects:
     let
