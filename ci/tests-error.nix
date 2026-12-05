@@ -1180,7 +1180,7 @@ in
         exactly "gen-aspects.guard: aspect `<guard>`: door-result-shape: the door (`cnf.ref`) answered ${rid} with ${msg}; a door answers `{ right = { output; scope; }; }`, its scope keyed by nested registration identifiers (gen-algebra `refId`) each naming the position of a guard in `output`.";
       kinds =
         got:
-        exactly "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is an entity kind; received: ${got}.";
+        exactly "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is a node kind; received: ${got}.";
     in
     {
       test-guard-depth = thrown (aspects.key (place { } { s = self; }).s) (
@@ -1343,16 +1343,16 @@ in
           (
             exactly "gen-aspects.guard: aspect `d`: ref-id-domain: a door registration reference's identifier is outside refId's grammar (or longer than 8192 characters), so it cannot be read back: {\"declared\":{\"site\":; build it with gen-algebra's `refId`."
           );
-      test-entity-kinds-list-witness = thrown (place {
+      test-node-kinds-list-witness = thrown (place {
         nodeKinds = [
           "a"
           1
         ];
       } { }) (kinds "a list holding a value of type int");
-      test-entity-kinds-attrset-witness = thrown (place { nodeKinds.a = "yes"; } { }) (
+      test-node-kinds-attrset-witness = thrown (place { nodeKinds.a = "yes"; } { }) (
         kinds "an attrset whose value at `a` is of type string"
       );
-      test-entity-kinds-string-witness = thrown (place { nodeKinds = "host"; } { }) (kinds "string");
+      test-node-kinds-string-witness = thrown (place { nodeKinds = "host"; } { }) (kinds "string");
       test-module-fn-self-returning-at-aspect =
         thrown
           (place { } {
