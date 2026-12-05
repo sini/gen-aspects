@@ -12,7 +12,7 @@ let
   };
 in
 {
-  flake.tests.entity-kinds = {
+  flake.tests.node-kinds = {
     # A guard's condition is never narrowed: under the kinds, the built-in `tagEq` reads `tags.role`
     # (a field of this library's own, in the declared set the kinds widen) and fires where the role
     # matches, and a mismatch does not fire.

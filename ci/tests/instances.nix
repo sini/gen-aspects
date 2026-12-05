@@ -32,7 +32,7 @@ let
   kinds = {
     nodeKinds = [ "host" ];
   };
-  # `x` is a declared coordinate that is not an entity kind (design Q5 (A)).
+  # `x` is a declared coordinate that is not a node kind (design Q5 (A)).
   kindsX.nodeKinds = {
     host = true;
     x = false;

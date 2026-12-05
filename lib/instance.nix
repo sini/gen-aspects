@@ -32,7 +32,7 @@
 # - a source is not identity-shaped (`<kind>:<64 hex>`): the honest mistake of handing the context
 #   VALUE where its supplier's identity belongs (ADR-0016 r7, "a relatum must already be a minted
 #   node"; the minter holds no registry, so it checks the shape);
-# A source is never refused by its kind tag: a framework names its own entity kinds (ADR-0035), so a
+# A source is never refused by its kind tag: a framework names its own node kinds (ADR-0035), so a
 # kind spelled `aspect` or `aspect-instance` supplies arguments like any other. Whether a source is a
 # node that supplies no argument is decided by GRAPH MEMBERSHIP, and only `instancesFor` holds a graph
 # (its door, below; den-hoag-fkkzk, owner-ruled arm (d)).
