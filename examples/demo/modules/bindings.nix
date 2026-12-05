@@ -1,7 +1,7 @@
 # Module bindings METADATA probe: sign the nginx aspect's parametric class content with gen-bind, to
 # surface signature/wrapped introspection (the `bindResults` output). The end-to-end settings injection
 # itself runs through realize's `bindings` hook (modules/terminal.nix); this module only exercises
-# gen-bind's `buildSignature`/`wrap` on the same binding SHAPE, so the demo can assert what a binding
+# gen-bind's `mkSignature`/`wrap` on the same binding SHAPE, so the demo can assert what a binding
 # advertises without going through the terminal.
 #
 # READER side (value-injection): the aspect class content comes from the injected
@@ -26,7 +26,7 @@ let
   # bindings hook (modules/terminal.nix → `realized`, asserted in outputs.nix) — do
   # NOT fold this metadata probe into that path.
   #
-  # For the signature/wrapped METADATA we call genBind.wrap / buildSignature
+  # For the signature/wrapped METADATA we call genBind.wrap / mkSignature
   # directly with the SAME uniform binding shape the terminal uses (settings
   # namespaced under the aspect leaf + thimble). Uniform `settings` arg name — never
   # `nginxSettings`.
@@ -70,8 +70,8 @@ let
     contracts.settings = genBind.contract.isType "set";
   } nginxFn;
 
-  # `buildSignature { provenance?; vocabulary?; } { module; bindings; defaultMergeStrategy; mergeStrategies; }`.
-  signature = genBind.buildSignature { inherit provenance; } {
+  # `mkSignature { provenance?; vocabulary?; } { module; bindings; defaultMergeStrategy; mergeStrategies; }`.
+  signature = genBind.mkSignature { inherit provenance; } {
     module = nginxFn;
     bindings = uniformBindings;
     defaultMergeStrategy = genBind.mergeStrategy.bindWins;
