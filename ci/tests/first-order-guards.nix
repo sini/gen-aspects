@@ -132,7 +132,7 @@ let
         };
       };
   dcnf = {
-    entityKinds = {
+    nodeKinds = {
       thimble = true;
       bobbin = true;
     };
@@ -170,13 +170,13 @@ let
     test-tuck-closed-declared = {
       expr = {
         fires = fireIn {
-          entityKinds = {
+          nodeKinds = {
             thimble = false;
             bobbin = false;
           };
         } { thimble = "pewter"; };
         missing = fireIn {
-          entityKinds = {
+          nodeKinds = {
             thimble = false;
             bobbin = false;
           };
@@ -192,7 +192,7 @@ let
         undeclared =
           ok
             (place {
-              entityKinds = {
+              nodeKinds = {
                 thimbel = false;
                 bobbin = false;
               };
@@ -200,7 +200,7 @@ let
         control =
           ok
             (place {
-              entityKinds = {
+              nodeKinds = {
                 thimble = false;
                 bobbin = false;
               };
@@ -534,7 +534,7 @@ let
       expr =
         let
           cw = {
-            entityKinds = {
+            nodeKinds = {
               thimble = false;
             };
           };

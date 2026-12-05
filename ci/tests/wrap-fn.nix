@@ -1,4 +1,4 @@
-# The declared set and a guard's condition: under `cnf.entityKinds` a guard's condition is never
+# The declared set and a guard's condition: under `cnf.nodeKinds` a guard's condition is never
 # narrowed (the wrap, wrap-totality and shape-classifier cells retired with their constructs,
 # den-hoag-lwbb1 stage 2b).
 {
@@ -8,7 +8,7 @@
 let
   kcnf = {
     keySemantics.classOne.category = "class";
-    entityKinds = [ "host" ];
+    nodeKinds = [ "host" ];
   };
 in
 {

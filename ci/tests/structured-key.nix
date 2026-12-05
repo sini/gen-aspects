@@ -23,7 +23,7 @@ let
   entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
   gCnf = {
     keySemantics.classOne.category = "class";
-    entityKinds.host = true;
+    nodeKinds.host = true;
   };
   tree = body: (mkSchemaEval (gCnf // { modules = [ { config.aspects = body; } ]; })).config.aspects;
   marked = m: aspects.guard (aspects.pred.has "host") { classOne.marks = [ m ]; };

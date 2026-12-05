@@ -87,7 +87,7 @@ let
     // (
       if declared then
         {
-          entityKinds = {
+          nodeKinds = {
             site = true;
             host = true;
             user = true;

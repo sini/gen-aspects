@@ -231,7 +231,7 @@ names only, no entry forced; `den-hoag-erq8j`, `den-hoag-jbddy`, tests
 `aspectModules : [module]`, `metaModules : [module]`, `moduleArgs : { <arg> = bool; }`,
 `providerPrefix : [string]`, `collections`, and three booleans — `closedKeys`, `recursiveClosed`,
 `rejectBareModuleInclude`, plus `freeformKeys : [string]` (two grammars: an attribute NAME exempts that key from the `closedKeys` gate; a node ID, the rendered origin-qualified walk key a `/` joins, declares that dead nested node intended and silences `graphFacts`' warning for it alone; it carries the `providerPrefix` of the `cnf` the facts are read with, and it opens no gate for an ordinary attribute name, since it holds a `/`) and
-`entityKinds : null | [string] | { <name> = bool; }` (the DECLARED COORDINATE SET, with the entity
+`nodeKinds : null | [string] | { <name> = bool; }` (the DECLARED COORDINATE SET, with the entity
 kinds a marked subset; den-hoag-lwbb1, design Q5: `null` is the open world, a list declares its names
 as coordinates that are all entity kinds, `[ ]` included, an attrset declares its names and marks an
 entity kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). A guard is
