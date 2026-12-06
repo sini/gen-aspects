@@ -265,6 +265,10 @@ first line of each):
   written only when `defsModules` is non-empty. `mkAspectModule` injects it into `aspectModules`, and a
   `cnf.collections` entry of that name is refused by name. Being a module key on a kind value, it is in
   the foreign-mount class of `den-hoag-r05lc`.
+- `__guard` — writers `guard` (`lib/guard.nix`) and the guard carrier's merge, `mkGuardCarrier` (`lib/types.nix`), reader `isGuardLeaf` (`lib/walk.nix`), the published accessor; no foreign lib reader; pinned by gen-rules' ci (`ci/tests/lower.nix`, `ci/tests/module-fn-beside-closure.nix`, `ci/tests/_fixtures/mounted.nix`):
+  the marker of a guard record, `{ __guard = true; condition; body; }`, and of a guard carrier, which adds
+  `fragments`. A library outside gen-aspects tells a guard leaf by `isGuardLeaf v`, never by reading the
+  key: gen-rules' walk (`lib/walk.nix`) reads it through the accessor (R12 rule V).
 
 ## Entry points by task
 
