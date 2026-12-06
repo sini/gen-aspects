@@ -385,7 +385,7 @@ let
           // {
             __checked = true;
             # The D this guard was checked under; the resolver must read the same one (P3).
-            __declared = declaredFor cnf;
+            __checkedUnder = declaredFor cnf;
             # The key vocabulary it was checked under, which its firing judges a fired body by.
             __keys = { inherit vocab anchor; };
             __nested = lifted.nested;
@@ -556,8 +556,8 @@ let
   # `captured`, and the fallback is not taken (den-hoag-ohvjc). `fire` is its value.
   fireScoped =
     cnf: at: args: g:
-    if g.__declared != declaredFor cnf then
-      throw "gen-aspects.guard: ${at}: one-declared-set: this guard was checked under the declared set ${builtins.toJSON g.__declared} and is fired under ${builtins.toJSON (declaredFor cnf)}; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
+    if g.__checkedUnder != declaredFor cnf then
+      throw "gen-aspects.guard: ${at}: one-declared-set: this guard was checked under the declared set ${builtins.toJSON g.__checkedUnder} and is fired under ${builtins.toJSON (declaredFor cnf)}; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
     else
       let
         keys =

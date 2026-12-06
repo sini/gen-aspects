@@ -1308,7 +1308,7 @@ let
   # THE UNDECLARED-KEY JUDGEMENT over raw data (den-hoag-ucgg7): what the aspect type's freeform slot
   # makes of an undeclared key (`gatedFreeformElem`, `orphanLeaf`), stated over a guard body, which the
   # type never merges. The vocabulary is plain data, so a checked guard carries the one it was checked
-  # under to its firing (as `__declared`, P3). `declared` is the position's option names where an aspect
+  # under to its firing (as `__checkedUnder`, P3). `declared` is the position's option names where an aspect
   # type checked the guard (extension options included), else null and `keyCategory` decides. `nesting`
   # is the position's (`aspectType`): non-null, the body's own keys already sit below an undeclared one.
   keyVocab = cnf: declared: {
