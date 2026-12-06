@@ -260,6 +260,11 @@ first line of each):
 - `__keyRef` — writer `keyRef` (`lib/identity.nix`), readers the includes type and facts (`lib/types.nix`, `lib/facts.nix`); read by gen-link (`lib/normalize.nix`):
   marks an out-of-fixpoint reference `{ __keyRef; origin; path; key; }`, recognized before the aspect
   merge can absorb it and resolved by gen-link against the merged graph.
+- `__defsModule` — writer `mkType` (`lib/schema.nix`), readers `schemaDefsOf` and `writtenCollections` (`lib/schema.nix`); spelled by gen-schema's ci (`ci/tests/schema-inheritance.nix`), whose fixture models `mkType`'s shape and reads it:
+  the aspect kind value's module of the schema-declared instance options, `{ imports = defsModules; }`,
+  written only when `defsModules` is non-empty. `mkAspectModule` injects it into `aspectModules`, and a
+  `cnf.collections` entry of that name is refused by name. Being a module key on a kind value, it is in
+  the foreign-mount class of `den-hoag-r05lc`.
 
 ## Entry points by task
 
