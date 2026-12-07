@@ -65,6 +65,24 @@ let
   };
 in
 {
+  # An unknown root argument is refused by name before `forced` resolves anything, so the throwing
+  # `src` is never reached.
+  flake.testsError.root-entry.test-an-unknown-root-argument-is-refused-by-name-before-any-dependency = {
+    expr = builtins.deepSeq (import ../default.nix {
+      inherit prelude;
+      src = _: throw "tests-error rootPlanted: a dependency was resolved before the check";
+      bogus = 1;
+    }) true;
+    expectedError.msg =
+      "^"
+      + prelude.escapeRegex (
+        prelude.refusals.unknownOption "gen-aspects" (builtins.attrNames (
+          builtins.functionArgs (import ../default.nix)
+        )) "bogus"
+      )
+      + "$";
+  };
+
   # One cell per shape the door refuses (den-hoag-bkdkg). Each aborted uncaught before the guard:
   # `attribute 'path' missing`, `expected a list but found an integer`, `cannot coerce a set to a
   # string`; a bad `origin` was admitted and aborted downstream in gen-link.
