@@ -11,7 +11,7 @@
   mkIsModuleFn,
   aspectPath,
   pathKey,
-  key,
+  aspectKey,
   isMeaningfulName,
   canTake,
   keyCategory,
@@ -289,7 +289,7 @@ in
       inherit
         aspectPath
         pathKey
-        key
+        aspectKey
         isMeaningfulName
         ;
       inherit canTake;
@@ -300,7 +300,7 @@ in
         inherit
           aspectPath
           pathKey
-          key
+          aspectKey
           isMeaningfulName
           ;
       };

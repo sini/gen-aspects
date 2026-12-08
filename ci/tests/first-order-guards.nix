@@ -254,7 +254,9 @@ let
           a.guardKey (place { } { p = a.guard (a.pred.eq [ "p" ] ./first-order-guards.nix) "y"; }).p
         );
         control = ok (a.guardKey (place { } { p = a.guard (a.pred.eq [ "p" ] "s") "y"; }).p);
-        declared = a.key (place { } { p = a.guard (a.pred.eq [ "p" ] ./first-order-guards.nix) "y"; }).p;
+        declared =
+          a.aspectKey
+            (place { } { p = a.guard (a.pred.eq [ "p" ] ./first-order-guards.nix) "y"; }).p;
       };
       expected = {
         key = false;
@@ -486,7 +488,7 @@ let
           attrsetSlotOutside = a.guardKey ps.p5 == a.guardKey ps.p6;
           bodyDiscriminates = a.guardKey ps.p3 != a.guardKey ps.p4;
           minted = builtins.substring 0 6 (a.guardKey ps.p3);
-          declarations = map a.key [
+          declarations = map a.aspectKey [
             ps.p1
             ps.p2
             ps.p5
@@ -636,7 +638,7 @@ let
           innerIdentityEnters =
             k (a.guard (a.pred.class "nixos") "x") != k (a.guard (a.pred.class "darwin") "x");
           outerReadsNotInner = (inst { } covered ctx2 srcs2).formals;
-          declared = a.key o;
+          declared = a.aspectKey o;
         };
       expected = {
         subIsGuard = true;
@@ -663,10 +665,10 @@ let
             a.guard a.pred.always x;
         in
         {
-          selfLoop = ok (a.key (place { } { s = self; }).s);
-          cyclicAttrs = ok (a.key (place { } { s = cyc; }).s);
+          selfLoop = ok (a.aspectKey (place { } { s = self; }).s);
+          cyclicAttrs = ok (a.aspectKey (place { } { s = cyc; }).s);
           control = ok (
-            a.key (place { } { s = a.guard a.pred.always { sub = a.guard a.pred.always "x"; }; }).s
+            a.aspectKey (place { } { s = a.guard a.pred.always { sub = a.guard a.pred.always "x"; }; }).s
           );
         };
       expected = {
@@ -690,9 +692,9 @@ let
           c248 = (place { } { c = chain 248; }).c;
         in
         {
-          within = ok (a.key c248);
+          within = ok (a.aspectKey c248);
           firesToLeaf = down c248;
-          over = ok (a.key (place { } { c = chain 260; }).c);
+          over = ok (a.aspectKey (place { } { c = chain 260; }).c);
         };
       expected = {
         within = true;
@@ -706,7 +708,7 @@ let
       expr =
         let
           deep = n: if n == 0 then "leaf" else { d = deep (n - 1); };
-          k = n: ok (a.key (place { } { s = a.guard a.pred.always { data = deep (n - 1); }; }).s);
+          k = n: ok (a.aspectKey (place { } { s = a.guard a.pred.always { data = deep (n - 1); }; }).s);
         in
         {
           at256 = k 256;
@@ -849,7 +851,7 @@ let
               ];
             };
           declared =
-            a.key
+            a.aspectKey
               (place { } { g = a.guard a.pred.always { includes = [ ({ config, ... }: { }) ]; }; }).g;
         };
       expected = {

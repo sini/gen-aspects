@@ -1,5 +1,5 @@
 # Partition-identity through the exported `aspects.aspectId` — THE canonical, uniform aspect content-
-# address for every kind (plain / parametric guard / guard — identity.nix `key`, whose dispatch IS
+# address for every kind (plain / parametric guard / guard — identity.nix `aspectKey`, whose dispatch IS
 # that enumeration). `aspectId origin aspect` = gen-identity hashIdentity over [origin, path] for a
 # declaration (its declared path, a list) and [origin, key] for a record with none (NOT mkIdentityModule
 # reflection — that would fold `description` in and break the `.key` partition, design §Identity note).
@@ -171,8 +171,8 @@ in
   # space; its term key stays the mint, site-independent.
   flake.tests.aspect-id-hash.test-wrapped-fn-key = {
     expr = {
-      key = aspects.key wf;
-      elsewhere = aspects.key wfElsewhere;
+      key = aspects.aspectKey wf;
+      elsewhere = aspects.aspectKey wfElsewhere;
       term = builtins.substring 0 6 (aspects.guardKey wf);
     };
     expected = {

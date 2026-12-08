@@ -279,8 +279,8 @@ in
       expr = {
         termSiteIndependent = aspects.guardKey (mk "aaa") == aspects.guardKey (mk "bbb");
         declarations = [
-          (aspects.key (mk "aaa"))
-          (aspects.key (mk "bbb"))
+          (aspects.aspectKey (mk "aaa"))
+          (aspects.aspectKey (mk "bbb"))
         ];
       };
       expected = {
@@ -313,8 +313,8 @@ in
         conditionDiscriminates =
           aspects.guardKey (mk "aaa" "cortex") == aspects.guardKey (mk "aaa" "blade");
         declarations = [
-          (aspects.key (mk "aaa" "cortex"))
-          (aspects.key (mk "bbb" "cortex"))
+          (aspects.aspectKey (mk "aaa" "cortex"))
+          (aspects.aspectKey (mk "bbb" "cortex"))
         ];
       };
       expected = {
@@ -1026,7 +1026,7 @@ in
     {
       expr = {
         termKeyRefused = !(builtins.tryEval (aspects.guardKey r.main)).success;
-        key = aspects.key r.main;
+        key = aspects.aspectKey r.main;
         name = r.main.name;
         fired = (gv.applyGuard { } r.main).description;
       };
@@ -1096,7 +1096,7 @@ in
           pkg = "x";
         });
         # the declaration's key stays its declared path
-        placedKey = aspects.key (carrierAt [ "top" "n" ] { description = "a"; });
+        placedKey = aspects.aspectKey (carrierAt [ "top" "n" ] { description = "a"; });
       };
       expected = {
         minted = true;

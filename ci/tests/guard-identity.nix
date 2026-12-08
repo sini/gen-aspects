@@ -62,8 +62,8 @@
       # so two declarations at two paths never share a key, whatever their kinds. The guard's term key
       # is the mint over its condition and body (`guard:` prefix).
       expr = {
-        static = aspects.key eval.config.aspects.staticOne;
-        guard = aspects.key eval.config.aspects.guardOne;
+        static = aspects.aspectKey eval.config.aspects.staticOne;
+        guard = aspects.aspectKey eval.config.aspects.guardOne;
         termIsMinted = lib.hasPrefix "guard:" (aspects.guardKey eval.config.aspects.guardOne);
       };
       expected = {

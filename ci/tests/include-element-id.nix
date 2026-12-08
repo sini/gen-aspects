@@ -26,7 +26,7 @@ let
   first = defs: builtins.head (ev defs).loom.includes;
   key =
     e:
-    aspects.key (first {
+    aspects.aspectKey (first {
       loom.includes = [ e ];
     });
   relOf =
@@ -288,7 +288,7 @@ in
       # A named element inside a named element's `includes` (the nested `includesElemType`).
       stamped = doorBy (
         e:
-        aspects.key (
+        aspects.aspectKey (
           builtins.head (first { loom.includes = [ (named // { includes = [ e ]; }) ]; }).includes
         )
       ) (k: builtins.match "loom/includes/t@.*/includes/t@.*" k != null) named;
@@ -345,7 +345,7 @@ in
       expr = {
         configModule = key { config = withId unnamed; };
         configModuleNode = d4Facts.nodeData.${unnamedKey}.id;
-        reference = map aspects.key (
+        reference = map aspects.aspectKey (
           (mkSchemaEval {
             keySemantics.T.category = "class";
             modules = [

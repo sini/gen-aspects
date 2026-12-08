@@ -139,7 +139,7 @@ in
   };
 
   # mkAspectSchema re-exports identity functions
-  flake.tests.schema-integration.test-reexport-key = {
+  flake.tests.schema-integration.test-reexport-aspectKey = {
     expr =
       let
         schema = aspects.mkAspectSchema {
@@ -150,7 +150,7 @@ in
           };
         };
       in
-      schema ? key;
+      schema ? aspectKey;
     expected = true;
   };
 

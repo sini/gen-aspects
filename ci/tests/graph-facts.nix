@@ -572,7 +572,7 @@ in
         # have gone silently wrong.
         chainIsSetToSomethingElse = handSetEval.config.aspects.top.deep.meta.aspect-chain;
         # CONTROL: the refusal is the facts', not the tree's; a clean sibling still keys.
-        siblingKey = aspects.key handSetEval.config.aspects.top.ctl;
+        siblingKey = aspects.aspectKey handSetEval.config.aspects.top.ctl;
       };
       expected = {
         parentRefuses = true;
@@ -590,9 +590,10 @@ in
       # The guard's TERM key is a content address, so it can never name the node.
       termGuardKeyIsContentAddressed = lib.hasPrefix "guard:" (aspects.guardKey flat."top/g");
       # Its declaration key is its declared path, which renders as the walk key does.
-      declaredGuardKeyIsTheWalkKey = aspects.key flat."top/g" == "top/g";
+      declaredGuardKeyIsTheWalkKey = aspects.aspectKey flat."top/g" == "top/g";
       # CONTROL: for a PLAIN aspect the declaration key and the walk key coincide too.
-      mintedPlainKeyIsTheWalkKey = aspects.key flat."infra/networking/dns" == "infra/networking/dns";
+      mintedPlainKeyIsTheWalkKey =
+        aspects.aspectKey flat."infra/networking/dns" == "infra/networking/dns";
     };
     expected = {
       guardLeafId = true;

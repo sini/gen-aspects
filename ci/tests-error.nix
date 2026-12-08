@@ -1201,7 +1201,7 @@ in
         exactly "gen-aspects: cnf.nodeKinds must be null, a list of coordinate names (strings), or an attrset marking each declared coordinate `true` when it is a node kind; received: ${got}.";
     in
     {
-      test-guard-depth = thrown (aspects.key (place { } { s = self; }).s) (
+      test-guard-depth = thrown (aspects.aspectKey (place { } { s = self; }).s) (
         exactly "gen-aspects.guard: aspect `s`, the guard nested 256 deep at `sub`: guard-depth: the guard body nests deeper than 256 levels at `sub`; a body that deep is almost always CYCLIC (a guard whose body holds itself, or an attrset containing itself). Pass a finite, acyclic body."
       );
       test-door-not-a-function = thrown (go "x") (door "received: string");
@@ -1729,7 +1729,7 @@ in
     let
       keyOf =
         def:
-        aspects.key
+        aspects.aspectKey
           (mkSchemaEval {
             modules = [ { config.aspects.x = def; } ];
           }).config.aspects.x;
@@ -1808,7 +1808,7 @@ in
     {
       test-key = thrown (at { key = "y"; }).key (typeWrites "key");
       test-id-hash = thrown (at { id_hash = "aspect:0"; }).id_hash (typeWrites "id_hash");
-      test-loc-forced-at-key = thrown (aspects.key (at {
+      test-loc-forced-at-key = thrown (aspects.aspectKey (at {
         meta.loc = genMerge.mkForce [ "y" ];
       })) (typeWrites "meta.loc");
       test-loc-forced-at-id = thrown (aspects.aspectId [ ] (at {
@@ -1816,20 +1816,20 @@ in
       })) (typeWrites "meta.loc");
       test-element-key = thrown (el { key = "q"; }).key (elementWrites "key");
       test-element-id-hash = thrown (el { id_hash = "aspect:0"; }).id_hash (elementWrites "id_hash");
-      test-element-loc = thrown (aspects.key (el {
+      test-element-loc = thrown (aspects.aspectKey (el {
         meta.loc = [ "q" ];
       })) (elementWrites "meta.loc");
-      test-element-id = thrown (aspects.key (el {
+      test-element-id = thrown (aspects.aspectKey (el {
         id = "q";
       })) idNamed;
-      test-unnamed-element-id = thrown (aspects.key (elAs {
+      test-unnamed-element-id = thrown (aspects.aspectKey (elAs {
         id = "q";
       })) idUnnamed;
-      test-bare-module-element-id = thrown (aspects.key (elAs {
+      test-bare-module-element-id = thrown (aspects.aspectKey (elAs {
         imports = [ { } ];
         id = "q";
       })) idUnnamed;
-      test-bare-module-named-element-id = thrown (aspects.key (elAs {
+      test-bare-module-named-element-id = thrown (aspects.aspectKey (elAs {
         name = "t";
         imports = [ { } ];
         id = "q";
