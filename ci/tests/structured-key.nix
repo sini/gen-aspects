@@ -44,8 +44,8 @@ let
     in
     {
       key = distinct [
-        (aspects.key U)
-        (aspects.key V)
+        (aspects.aspectKey U)
+        (aspects.aspectKey V)
       ];
       aspectId = distinct [
         (id U)
@@ -317,13 +317,13 @@ in
 
   # ── the type is the one writer of the identity inputs ─────────────────────────────────────────
   # One write each of `meta.loc`, `key`, `id_hash`, plain or at `mkForce`, refuses at every reader:
-  # the option, `aspects.key` and `aspects.aspectId`. Before, `meta.loc = [ "bobbin" ]` gave `selvage`
+  # the option, `aspects.aspectKey` and `aspects.aspectId`. Before, `meta.loc = [ "bobbin" ]` gave `selvage`
   # bobbin's key and id. A write EQUAL to the type's own value mints nothing and is accepted.
   flake.tests.structured-key.test-a-caller-write-of-an-identity-input-refuses =
     let
       reads = a: {
         option = ok a.selvage.key;
-        key = ok (aspects.key a.selvage);
+        key = ok (aspects.aspectKey a.selvage);
         id = ok (id a.selvage);
       };
       none = {
@@ -350,7 +350,7 @@ in
         idHashForce = ok (w { id_hash = genMerge.mkForce bobbinId; }).selvage.id_hash;
         equalWrite = (w { key = "selvage"; }).selvage.key;
         # CONTROL
-        bobbin = aspects.key (w { }).bobbin;
+        bobbin = aspects.aspectKey (w { }).bobbin;
       };
       expected = {
         loc = none;
@@ -372,7 +372,7 @@ in
       key = ok (el { key = "q"; }).key;
       idHash = ok (el { id_hash = "aspect:0"; }).id_hash;
       loc = ok (
-        aspects.key (el {
+        aspects.aspectKey (el {
           meta.loc = [ "q" ];
         })
       );

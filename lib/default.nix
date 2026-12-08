@@ -102,7 +102,7 @@ let
     inherit (aspectIdentity)
       aspectPath
       pathKey
-      key
+      aspectKey
       isMeaningfulName
       ;
     canTake = canTakeModule;
@@ -152,7 +152,7 @@ in
     aspectPath
     pathKey
     parsePath
-    key
+    aspectKey
     isMeaningfulName
     guardKey
     keyRef

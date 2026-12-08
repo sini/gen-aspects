@@ -404,6 +404,6 @@ in
   # root) keys by its own fields.
   # A typed aspect's checked `key` option is forced first, so a declared path forced past the type
   # (an mkForce'd `meta.loc`) refuses at every reader, not only at the option.
-  key = a: builtins.seq (a.key or null) (rawKeyOf a);
+  aspectKey = a: builtins.seq (a.key or null) (rawKeyOf a);
   rawKey = rawKeyOf;
 }

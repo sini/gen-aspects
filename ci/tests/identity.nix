@@ -33,7 +33,7 @@ let
       ];
     }).config.aspects;
   readAside = o: {
-    keyP = aspects.key o.p;
+    keyP = aspects.aspectKey o.p;
     pIsQ = id o.p == id o.q;
     includesTop = (aspects.graphFacts { } o).includesOf.top;
   };
@@ -73,6 +73,30 @@ let
     );
 in
 {
+  # gen-graph keeps `key`; this library's identity key is `aspectKey`, on every surface that publishes
+  # it (the entry, `mkAspectSchema`'s result and its `identity` bundle), and the old name is gone.
+  flake.tests.identity.test-aspectKey-is-the-only-name =
+    let
+      schema = aspects.mkAspectSchema { };
+    in
+    {
+      expr = {
+        aspectKey = aspects ? aspectKey;
+        key = aspects ? key;
+        schemaAspectKey = schema ? aspectKey;
+        schemaKey = schema ? key;
+        identityAspectKey = schema.identity ? aspectKey;
+        identityKey = schema.identity ? key;
+      };
+      expected = {
+        aspectKey = true;
+        key = false;
+        schemaAspectKey = true;
+        schemaKey = false;
+        identityAspectKey = true;
+        identityKey = false;
+      };
+    };
   flake.tests.identity.test-root-aspect-key =
     let
       eval = mkSchemaEval { modules = [ { config.aspects.networking.classOne = { }; } ]; };
@@ -145,8 +169,8 @@ in
   # A declaration's identity is its declared path, `meta.loc`, which the type stamps from the merge
   # position (identity design §1). `name` and `meta.aspect-chain` are its renderings, never inputs.
 
-  # `name` is presentation: setting it to another declaration's name moves neither `key` nor
-  # `aspectId`, and a by-value include of `p` resolves to `p`. Before, `key p == "q"`, the two ids were
+  # `name` is presentation: setting it to another declaration's name moves neither `aspectKey` nor
+  # `aspectId`, and a by-value include of `p` resolves to `p`. Before, `aspectKey p == "q"`, the two ids were
   # one, and `includesOf.top` read `[ "q" "ctl" ]`.
   flake.tests.identity.test-name-is-a-rendering-not-an-input =
     let
@@ -194,10 +218,10 @@ in
     in
     {
       expr = {
-        keyRefuses = !(ok (aspects.key o.c));
+        keyRefuses = !(ok (aspects.aspectKey o.c));
         idRefuses = !(ok (id o.c));
         chainStillReads = o.c.meta.aspect-chain;
-        kcKey = aspects.key o.k.c;
+        kcKey = aspects.aspectKey o.k.c;
       };
       expected = {
         keyRefuses = true;
@@ -211,7 +235,7 @@ in
   # keys as declared.
   flake.tests.identity.test-a-redundant-chain-keys-as-declared = {
     expr =
-      aspects.key
+      aspects.aspectKey
         (mkSchemaEval {
           modules = [ { config.aspects.d.a.meta.aspect-chain = [ "d" ]; } ];
         }).config.aspects.d.a;
@@ -242,7 +266,7 @@ in
     {
       expr = {
         includesUser = (aspects.graphFacts { } o).includesOf.user;
-        aliasKey = aspects.key o.lib.alias;
+        aliasKey = aspects.aspectKey o.lib.alias;
         aliasIsBase = id o.lib.alias == id o.base;
       };
       expected = {
@@ -289,11 +313,11 @@ in
   # plane's (`tests-error.nix`, `identity-inputs`).
   flake.tests.identity.test-a-malformed-declared-path-refuses-catchably = {
     expr = {
-      string = ok (aspects.key (locOf "zz"));
-      nonString = ok (aspects.key (locOf [ 1 ]));
-      empty = ok (aspects.key (locOf [ ]));
+      string = ok (aspects.aspectKey (locOf "zz"));
+      nonString = ok (aspects.aspectKey (locOf [ 1 ]));
+      empty = ok (aspects.aspectKey (locOf [ ]));
       # CONTROL: a write equal to the type's own value is one value and is read.
-      wellFormed = aspects.key (locOf [ "x" ]);
+      wellFormed = aspects.aspectKey (locOf [ "x" ]);
     };
     expected = {
       string = false;

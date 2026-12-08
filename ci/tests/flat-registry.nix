@@ -207,7 +207,7 @@ in
 
   # A-IDENT, RE-SCOPED ON THE AXIS THAT ACTUALLY MOVES IT. The retired claim was that the walk key
   # and `.key` are "one identity, two exactly-agreeing views" for every node. Two things falsify it
-  # as stated: an origin-qualified node id takes a qualifier `identity.key` never sees, and a guard
+  # as stated: an origin-qualified node id takes a qualifier `identity.aspectKey` never sees, and a guard
   # record carries no `key` option at all. The old assertion could observe neither —
   # its `? key` domain filter dropped those shapes before the comparison, and its fixture's origin
   # was empty — so it passed while measuring nothing, and adding a guard to its fixture produced no
@@ -217,10 +217,12 @@ in
   flake.tests.flat-registry.test-node-id-agrees-with-key-modulo-origin = {
     expr = {
       # (1) The comparison, modulo the qualifier.
-      agreesModuloOrigin = builtins.all (id: stripOrigin id == aspects.key mixedData.${id}) comparable;
+      agreesModuloOrigin = builtins.all (
+        id: stripOrigin id == aspects.aspectKey mixedData.${id}
+      ) comparable;
       # (1b) FIRING CAPACITY, and it is required: the RAW ids must NOT agree, or the strip is doing
       # no work and the assertion is measuring an empty qualifier.
-      rawIdsDisagree = !(builtins.all (id: id == aspects.key mixedData.${id}) comparable);
+      rawIdsDisagree = !(builtins.all (id: id == aspects.aspectKey mixedData.${id}) comparable);
       # (2) Each named exclusion is WITNESSED. An exclusion the fixture never carried is
       # indistinguishable from a scope that excludes nothing.
       guardRecordsWitnessed = builtins.length (builtins.filter isGuardRecord mixedFacts.nodes);

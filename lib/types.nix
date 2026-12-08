@@ -1071,11 +1071,11 @@ let
 
   # THE canonical content-address for an aspect of ANY kind — plain or guard (__guard). Routed through the ecosystem's ONE hashIdentity formula (`gen-identity/lib/default.nix`,
   # binding `hashIdentity`, injected above); origin is just another identity key (design §Identity).
-  # `key` = identity.key (the dispatch in `identity.nix`), so a guard record — NOT
+  # The key is `identity.aspectKey` (the dispatch in `identity.nix`), so a guard record — NOT
   # a submodule instance, carries no `id_hash` option — gets the SAME id as a plain aspect via the
   # SAME formula, over its declared path (identity design §1; its term's mint, `guardKey`, is not
   # the declaration's identity), and it is an IDENTITY, not a vertex name: gen-link NAMES a federation node by its
-  # origin-qualified `aspects.key`, never this. Consumers (the `id_hash` default; den-hoag, which retired
+  # origin-qualified `aspects.aspectKey`, never this. Consumers (the `id_hash` default; den-hoag, which retired
   # `sha256 "den-aspect:${key}"`) call THIS, never re-derive the preimage. `origin` is the source label as
   # a path list, entering the preimage as the list; default [] is the local partition.
   # A DECLARATION mints over its declared path as a LIST, never its rendering (identity design §1:
@@ -1605,7 +1605,7 @@ let
             # top container (`aspectsRoot`) re-roots the mount away, so `prefix` here is
             # CONTAINER-RELATIVE (2b, owner ruling): `[ apps media spicetify ]`, no mount segment.
             # Stamped here as `meta.loc`, the DECLARED PATH and the one identity input (identity
-            # design §1): `identity.key` reads `pathKey meta.loc`, never `name` or `meta.aspect-chain`,
+            # design §1): `identity.aspectKey` reads `pathKey meta.loc`, never `name` or `meta.aspect-chain`,
             # so the key is path-bearing AT MERGE, born in the type and never reconstructed downstream.
             # Distinct paths ⇒ distinct keys (fixes the name-only collapse: hardware.cpu.intel ≠
             # hardware.gpu.intel). The relative path UNIFIES with the guard branch (also loc-keyed and
@@ -1613,7 +1613,7 @@ let
             # is the proto-namespace root; an origin qualifier prepends additively), and byte-matches
             # den-hoag's root-relative `__provider`. `name` (`last prefix` by default) and
             # `meta.aspect-chain` (`init prefix`) are its RENDERINGS: a caller may set `name`, which moves
-            # no identity, and a chain that contradicts the declared path refuses by name at `key`
+            # no identity, and a chain that contradicts the declared path refuses by name at `aspectKey`
             # (identity design Q4). The type is the one writer of `meta.loc`, `key` and `id_hash` (see
             # `isTypedAspect`): a typed value carried by value (an include, an alias at a tree position)
             # is passed through as a reference and never re-merged against these definitions.

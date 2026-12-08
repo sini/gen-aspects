@@ -26,7 +26,7 @@
 #     silently: the exact defect above, reproduced inside the fix for it.
 #   * A record carrying no `meta.loc` at all made the read THROW.
 #   * A hand-set `meta.aspect-chain` was honoured over the walk, yielding a node whose parent
-#     contradicts its own id. (It now refuses by name at `identity.key`: the chain is a rendering of
+#     contradicts its own id. (It now refuses by name at `identity.aspectKey`: the chain is a rendering of
 #     the declared path, never an input.)
 #
 # ⇒ THE ID AND THE PARENT NOW COME FROM ONE SOURCE, and that is the property rather than an
@@ -194,8 +194,8 @@ rec {
       # key (ADR-0016), which is why `aspectId` already mints over `[ "origin" "key" ]`; the
       # container-relative half is the walk position the registry already keys on.
       #
-      # ★ THE ID IS DELIBERATELY NOT `identity.key`. For a placed guard the two render alike
-      # (`identity.key` is its declared path, `meta.loc`, identity design §1), and so does a static
+      # ★ THE ID IS DELIBERATELY NOT `identity.aspectKey`. For a placed guard the two render alike
+      # (`identity.aspectKey` is its declared path, `meta.loc`, identity design §1), and so does a static
       # aspect's, but `meta.loc` rides with a value carried by value (an alias at another tree
       # position keeps the one it was declared with), while the walk position cannot be moved; and `guardKey`, the guard TERM's identity (`"guard:<hash>"`, the mint over
       # condition and body), is never a position at all. ADR-0016 ruling 5 rules the separation

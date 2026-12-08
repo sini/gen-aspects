@@ -65,11 +65,11 @@ in
     expected = "gpg";
   };
 
-  # identity.key for the child is its stable positional key, not an anonymous one.
+  # identity.aspectKey for the child is its stable positional key, not an anonymous one.
   # A-IDENT (2b): that positional key is path-bearing and container-RELATIVE — literally
   # equal to the flatten walk key for the same node ("apps/dev/security/gpg").
   flake.tests.multi-def-identity.test-identity-key-is-positional = {
-    expr = aspects.key eval.config.aspects.apps.dev.security.gpg;
+    expr = aspects.aspectKey eval.config.aspects.apps.dev.security.gpg;
     expected = "apps/dev/security/gpg";
   };
 

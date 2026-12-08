@@ -279,8 +279,8 @@ in
       expr = {
         termSiteIndependent = aspects.guardKey (mk "aaa") == aspects.guardKey (mk "bbb");
         declarations = [
-          (aspects.key (mk "aaa"))
-          (aspects.key (mk "bbb"))
+          (aspects.aspectKey (mk "aaa"))
+          (aspects.aspectKey (mk "bbb"))
         ];
       };
       expected = {
@@ -313,8 +313,8 @@ in
         conditionDiscriminates =
           aspects.guardKey (mk "aaa" "cortex") == aspects.guardKey (mk "aaa" "blade");
         declarations = [
-          (aspects.key (mk "aaa" "cortex"))
-          (aspects.key (mk "bbb" "cortex"))
+          (aspects.aspectKey (mk "aaa" "cortex"))
+          (aspects.aspectKey (mk "bbb" "cortex"))
         ];
       };
       expected = {

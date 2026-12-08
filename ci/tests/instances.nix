@@ -734,7 +734,7 @@ in
         };
       };
     # H1. Siblings `x` and `y`, a payload apart, are two declarations and two instances, each reach
-    # delivering its own payload. RED (`key` reads the term's mint): one vertex, and `y` delivers `x`'s
+    # delivering its own payload. RED (`aspectKey` reads the term's mint): one vertex, and `y` delivers `x`'s
     # marks. Controls in both arms: a distinct `description`, or a distinct condition, splits the terms.
     test-guard-siblings-two-instances =
       let
@@ -792,7 +792,7 @@ in
         };
       };
     # H2. One leaf name under two parents, `f.x` and `g.x`: the declared path, not the leaf name,
-    # tells them apart. RED (`key` reads the term's mint, or `aspectPath`, which reduces a guard leaf
+    # tells them apart. RED (`aspectKey` reads the term's mint, or `aspectPath`, which reduces a guard leaf
     # with no `aspect-chain` to its name): one vertex, and `g/x` delivers `f/x`'s marks.
     test-guard-nested-two-instances =
       let
@@ -836,7 +836,7 @@ in
           y = [ [ "y" ] ];
         };
       };
-    # H4. Two two-definition carriers, a payload apart: two instances. RED (`key` reads `carrierKey`, a
+    # H4. Two two-definition carriers, a payload apart: two instances. RED (`aspectKey` reads `carrierKey`, a
     # hash over the fragment tokens): one vertex, and `y` delivers `x`'s marks. Control in both arms: a
     # carrier holding a function fragment keys apart.
     test-guard-carriers-two-instances =
@@ -911,7 +911,7 @@ in
           distinct = 2;
         };
       };
-    # H6. `key` of a placed guard is its declared path; `guardKey` of the same value, the TERM's key,
+    # H6. `aspectKey` of a placed guard is its declared path; `guardKey` of the same value, the TERM's key,
     # is unchanged (`guard:` + 64 hex, one for all four); static keys are unchanged.
     test-guard-key-is-the-declared-path =
       let
@@ -928,7 +928,7 @@ in
       in
       {
         expr = {
-          keys = map aspects.key [
+          keys = map aspects.aspectKey [
             siblings.x
             siblings.y
             nestedPair.f.x
@@ -938,8 +938,8 @@ in
           termPrefix = builtins.substring 0 6 (builtins.head terms);
           termLength = builtins.stringLength (builtins.head terms);
           static = [
-            (aspects.key stat.sx)
-            (aspects.key stat.f.sz)
+            (aspects.aspectKey stat.sx)
+            (aspects.aspectKey stat.f.sz)
           ];
         };
         expected = {
