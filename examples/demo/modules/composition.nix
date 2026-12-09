@@ -85,14 +85,14 @@ let
   # P-edges: thimble:<name> → env:<envName>
   parentEdges = map (
     h:
-    genScope.edge {
+    genScope.graph.edge {
       from = "thimble:${h}";
       to = "env:${genValues.haberdashery.thimbles.${h}.env}";
     }
   ) thimbleNames;
 
   scope = genScope.mkRoots {
-    parentGraph = genScope.overlays parentEdges;
+    parentGraph = genScope.graph.overlays parentEdges;
     decls =
       # Env nodes carry their settings overrides
       lib.listToAttrs (

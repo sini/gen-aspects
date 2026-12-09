@@ -179,7 +179,7 @@ in
       );
     };
 
-  # den-hoag-7gp66 P1: an include reference resolved by `prelude.resolve`, refused naming the door,
+  # den-hoag-7gp66 P1: an include reference resolved by `prelude.identifierOf`, refused naming the door,
   # the aspect and the include position first.
   flake.testsError.includes-resolve =
     let

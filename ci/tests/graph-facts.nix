@@ -920,7 +920,7 @@ in
         ])
       ];
       # A same-tree member whose `name` moves its key off its walk id is NOT refused: its key names
-      # no node by walk key, but `prelude.resolve` locates it by the key field and its stamp and key
+      # no node by walk key, but `prelude.identifierOf` locates it by the key field and its stamp and key
       # are the canonical entry's (den-hoag-7gp66), so it is an edge (`includesOf.app` = `[ "base" ]`,
       # pinned in `test-references-resolve-by-identity`).
       renamedMember = declRead { } [
@@ -1019,7 +1019,7 @@ in
   };
 
   # ── REFERENCES RESOLVE BY IDENTITY (den-hoag-7gp66 P1) ─────────────────────────────────────────
-  # A by-value element and a bare identifier both resolve through `prelude.resolve` with this
+  # A by-value element and a bare identifier both resolve through `prelude.identifierOf` with this
   # library's `isCanonical` (stamp `id_hash` and key equal): membership is decided on the canonical
   # entry, never on the editable `.key` alone. Each refusal is caught here; its message is pinned on
   # the real path in `ci/tests-error.nix` (`includes-resolve`).

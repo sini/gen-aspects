@@ -251,7 +251,7 @@ rec {
       # identity-key values. The stamp is `id_hash`, which `aspectId` mints over origin and key, so
       # the origin half rides in the stamp and `key` is the one identity key to compare. Nothing is
       # minted (ADR-0034). Both stamp reads are guarded: a stampless value (or a stampless guard-leaf
-      # entry) is "not this member", an ordinary verdict `prelude.resolve` refuses by name, where an
+      # entry) is "not this member", an ordinary verdict `prelude.identifierOf` refuses by name, where an
       # unguarded read aborts past `tryEval`. A conjunction of `?` and primitive `==`, so a bool.
       isCanonical =
         v: k:
@@ -261,7 +261,7 @@ rec {
         c ? id_hash && (v.id_hash or null) == c.id_hash && (v.key or null) == c.key;
 
       resolveRef =
-        prelude.resolve
+        prelude.identifierOf
           {
             hint = "key";
             form = "an aspect value carrying its string 'key'";
@@ -333,7 +333,7 @@ rec {
       # stamp, and this is what classifies them.
       #
       # A keyRef carrying THIS tree's origin is checked here. A KEYED by-value element that is not
-      # include content (below), and a bare identifier, are REFERENCES resolved by `prelude.resolve`
+      # include content (below), and a bare identifier, are REFERENCES resolved by `prelude.identifierOf`
       # over `localNodes` with this library's `isCanonical`: a member by identifier or by value
       # resolves, and anything else is refused by name at `includesDoor` — a key naming no node, a
       # member re-keyed or otherwise edited off its canonical entry, a value carrying no stamp.

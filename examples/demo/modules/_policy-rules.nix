@@ -10,7 +10,7 @@
 let
   inherit (genDispatch)
     mkActions
-    mkRule
+    mkProduction
     fromFunctionMatch
     ;
   act = mkActions {
@@ -27,10 +27,10 @@ let
     configuration = genGraph.entryAfter [ "structural" ];
   };
 
-  # `mkRule { identity?; group?; priority?; … } condition produce`: the options first, then the
+  # `mkProduction { identity?; group?; priority?; … } condition produce`: the options first, then the
   # condition the dispatcher's `match` interprets, then the `produce` fired when it holds.
   prodHardening =
-    mkRule
+    mkProduction
       {
         identity = "prod-hardening";
         group = "structural";
@@ -42,7 +42,7 @@ let
   # groups (gen-dispatch dispatch throws), so the structural enrich and the
   # configuration patch are separate bindings.
   databaseBackupEnrich =
-    mkRule
+    mkProduction
       {
         identity = "database-backup-enrich";
         group = "structural";
@@ -59,7 +59,7 @@ let
       );
 
   databaseBackupConfig =
-    mkRule
+    mkProduction
       {
         identity = "database-backup-config";
         group = "configuration";
@@ -79,7 +79,7 @@ let
       );
 
   nodeExporter =
-    mkRule
+    mkProduction
       {
         identity = "node-exporter";
         group = "configuration";
@@ -95,7 +95,7 @@ let
       );
 
   devRelaxedFirewall =
-    mkRule
+    mkProduction
       {
         identity = "dev-relaxed-firewall";
         group = "configuration";
@@ -117,7 +117,7 @@ let
       );
 
   prodLogging =
-    mkRule
+    mkProduction
       {
         identity = "prod-logging";
         # rule fire-order only (lower fires earlier); NOT settings-merge precedence
@@ -206,7 +206,7 @@ let
           }
           (
             genScope.mkRoots {
-              parentGraph = genScope.vertex "context";
+              parentGraph = genScope.graph.node "context";
               decls.context = { };
             }
           )
