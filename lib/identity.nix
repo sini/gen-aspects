@@ -83,14 +83,16 @@ let
 
   # A name the author wrote, not one the type defaulted: an unnamed include element's default `name`
   # (and its `description`, `Aspect <name>`) renders its declaration address, one JSON segment that
-  # starts `["` (`types.nix` `declSegment`); nixpkgs' list position `[definition N-entry M]` is the
-  # default anywhere else a list element is not handed one.
+  # starts `["`, or `[{` where the address opens on a marker (an option default's `{"default":true}`,
+  # an open child's root `{"open":…}`) (`types.nix` `declSegment`); nixpkgs' list position
+  # `[definition N-entry M]` is the default anywhere else a list element is not handed one.
   isMeaningfulName =
     name:
     name != "<anon>"
     && name != "<function body>"
     && !(prelude.hasPrefix "[definition " name)
-    && !(prelude.hasPrefix "[\"" name);
+    && !(prelude.hasPrefix "[\"" name)
+    && !(prelude.hasPrefix "[{" name);
 
   # The carrier's declared path for a refusal, rendered without coercing a malformed `meta.loc`
   # (interpolating a non-string is itself an uncatchable abort).
