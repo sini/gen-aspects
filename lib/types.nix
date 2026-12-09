@@ -70,7 +70,10 @@ let
   # hand-over (gen-merge `declAnchorOf`), so an unnamed element's address, and the key, `id_hash`,
   # `meta.loc` and default `name` rendered from it, move when the modules are reordered, keyed and
   # path modules included; they stay distinct within one evaluation (ADR-0025 item 1, the
-  # interoperability limit; `ci/tests/foreign-include-order.nix`).
+  # interoperability limit; `ci/tests/foreign-include-order.nix`). Where gen-merge serves an open child
+  # (a foreign merge folding nested trees per call), an element declared inside it is addressed under
+  # that child's root, `{ open = <loc>; }` at the head of its address, so its segment starts `[{`; two
+  # calls of one foreign merge at one position share that root (ADR-0025 item 1).
   declSegment = declAt: builtins.replaceStrings [ "%" "@" ] [ "%25" "%40" ] (builtins.toJSON declAt);
   # The segment is the whole declaration address, so it names the element alone: the loc is the
   # OWNER (the walk node whose `includes` the outermost element sits in) and `includes` and that

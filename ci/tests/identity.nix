@@ -130,6 +130,8 @@ in
       fn = aspects.isMeaningfulName "<function body>";
       def = aspects.isMeaningfulName "[definition 1-entry 1]";
       decl = aspects.isMeaningfulName ''["km-U","aspects","owner","includes",0]'';
+      declDefault = aspects.isMeaningfulName ''[{"default":true},"dflt","content","includes",0]'';
+      declOpen = aspects.isMeaningfulName ''[{"open":["h","k"]},"a:1","aspects","a","includes",0]'';
       real = aspects.isMeaningfulName "networking";
     };
     expected = {
@@ -137,6 +139,8 @@ in
       fn = false;
       def = false;
       decl = false;
+      declDefault = false;
+      declOpen = false;
       real = true;
     };
   };

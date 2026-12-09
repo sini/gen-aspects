@@ -609,6 +609,36 @@ in
         }
       ]) runs;
     };
+    # G-f: an unnamed include element a ROOT OPTION DEFAULT defines is addressed under the default's marker
+    # (gen-merge `declAnchorOf`), so its default `name` renders `[{"default":true},…`: the type's rendering, never a
+    # name the author wrote. RED: `isMeaningfulName` without its `[{` test.
+    test-a-root-defaults-unnamed-element-name-is-not-meaningful = {
+      expr =
+        let
+          e =
+            builtins.head
+              (mkSchemaEval {
+                modules = [
+                  {
+                    options.dflt = genMerge.mkOption {
+                      type = aspects.aspectType { };
+                      default.includes = [ { description = "from-default"; } ];
+                    };
+                  }
+                ];
+              }).config.dflt.includes;
+        in
+        {
+          rendered = builtins.substring 0 17 e.name;
+          loc = e.name == builtins.elemAt e.meta.loc (builtins.length e.meta.loc - 1);
+          meaningful = aspects.isMeaningfulName e.name;
+        };
+      expected = {
+        rendered = ''[{"default":true}'';
+        loc = true;
+        meaningful = false;
+      };
+    };
     # RED: gen-merge without `nests.locOf`.
     test-an-unnamed-elements-name-does-not-move = {
       expr = stability (e: e.name);
