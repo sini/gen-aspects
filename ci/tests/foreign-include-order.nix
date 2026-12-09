@@ -15,6 +15,13 @@
 # The nixpkgs `positional` rows pin today's behaviour, not a guarantee: a change that makes them
 # order-stable is a contract change, owed a ruling and an ADR-0025 amendment, not a fixture edit.
 # Values and spellings are not pinned: the key carries a source path, so only relations are asserted.
+#
+# A bridge root over ONE definition (every stock `attrListOf` or `listOf` item, an option defined once) has a
+# constant `a:1`, so gen-merge adds its seed's declaration coordinate, the source positions of the value's
+# attributes (ADR-0025 item 1, amended for den-hoag-k74ja). So two DIFFERENT declarations at two `attrListOf`
+# positions are two nodes, in each evaluation. One declaration reached twice is one node: a true duplicate, refused
+# by `graphFacts`. A function value has no position, so it gets no coordinate and its pair stays the refusal, by
+# name (the message is asserted on the error plane, `ci/tests-error.nix`). No id is promised across runs.
 {
   lib,
   aspects,
@@ -115,6 +122,58 @@ let
     positional = false;
     distinct = true;
   };
+  # ── stock `attrListOf`: each item is a one-seed bridge root ──
+  asp = aspects.aspectSubmodule { };
+  nx =
+    ty: ms:
+    (lib.evalModules {
+      modules = [
+        {
+          options.h = lib.mkOption {
+            type = ty;
+            default = { };
+          };
+        }
+      ]
+      ++ ms;
+    }).config.h;
+  item = k: { h = [ { inherit k; } ]; };
+  pItem = item { includes = [ { description = "p"; } ]; };
+  qItem = item { includes = [ { description = "q"; } ]; };
+  listOfItems = ms: nx (lib.types.attrListOf asp) ms;
+  inc0 = v: builtins.head v.k.includes;
+  incs = l: map inc0 l;
+  pub = e: {
+    inherit (e) key id_hash name;
+    loc = e.meta.loc;
+  };
+  apart = a: b: lib.all (f: (pub a).${f} != (pub b).${f}) (builtins.attrNames (pub a));
+  same = a: b: pub a == pub b;
+  oneHost = l: {
+    k = (builtins.head l).k // {
+      includes = lib.concatMap (v: v.k.includes) l;
+    };
+  };
+  nodeCount = as: builtins.length (aspects.graphFacts { } as).nodes;
+  refused = as: !(builtins.tryEval (builtins.deepSeq (aspects.graphFacts { } as).nodes true)).success;
+  pq = listOfItems [
+    pItem
+    qItem
+  ];
+  # one declaration (one value) at two items
+  shared = item { includes = [ { description = "s"; } ]; };
+  sharedTwice = listOfItems [
+    shared
+    shared
+  ];
+  # function-valued items: no attribute position, so no coordinate
+  fItem = s: item ({ ... }: { includes = [ { description = s; } ]; });
+  funPair = listOfItems [
+    (fItem "p")
+    (fItem "q")
+  ];
+  # stock `attrsOf`: one module (one seed, coordinated) beside two modules (two seeds, `a:<i>` only)
+  stockIncs = es: (nx (lib.types.attrsOf asp) (map (e: { h.k.includes = [ e ]; }) es)).k.includes;
 in
 {
   flake.tests.foreign-include-order = {
@@ -168,6 +227,101 @@ in
         };
         namedAgree = true;
         nativeAgree = true;
+      };
+    };
+    # Two unnamed includes declared at two stock `attrListOf` items are two declarations: both values are served,
+    # their key, `id_hash`, `meta.loc` and default `name` differ, and `graphFacts` reads two nodes beside their host
+    # (three on one host, four on two). RED: the coordinate dropped (gen-merge `nestedTreeAt`'s knot carrying no
+    # `site`), when they mint one id and `graphFacts` refuses.
+    test-unnamed-includes-at-two-attrListOf-items-are-two-nodes = {
+      expr = {
+        served = builtins.sort builtins.lessThan (map (e: e.description) (incs pq));
+        apart = apart (inc0 (builtins.elemAt pq 0)) (inc0 (builtins.elemAt pq 1));
+        oneHost = nodeCount (oneHost pq);
+        twoHosts = nodeCount {
+          k0 = (builtins.elemAt pq 0).k;
+          k1 = (builtins.elemAt pq 1).k;
+        };
+      };
+      expected = {
+        served = [
+          "p"
+          "q"
+        ];
+        apart = true;
+        oneHost = 3;
+        twoHosts = 4;
+      };
+    };
+    # One declaration is one id: read twice in one evaluation, or reached at two items (one value placed twice),
+    # it mints once, and the second case placed on one host is a true duplicate, refused. A planted duplicate (an
+    # include's own value appended to its host again) is refused likewise.
+    # RED: a coordinate read off the walk (a counter or the item's position) rather than the declaration.
+    test-one-declaration-reached-twice-mints-once = {
+      expr = {
+        replay = same (inc0 (builtins.elemAt pq 0)) (inc0 (builtins.elemAt pq 0));
+        twoItems = same (inc0 (builtins.elemAt sharedTwice 0)) (inc0 (builtins.elemAt sharedTwice 1));
+        twoItemsOneHostRefused = refused (oneHost sharedTwice);
+        plantedRefused = refused {
+          k = (builtins.elemAt pq 0).k // {
+            includes = (builtins.elemAt pq 0).k.includes ++ [ (inc0 (builtins.elemAt pq 0)) ];
+          };
+        };
+      };
+      expected = {
+        replay = true;
+        twoItems = true;
+        twoItemsOneHostRefused = true;
+        plantedRefused = true;
+      };
+    };
+    # Reordered, the two items' ids stay distinct in each evaluation; which id an item takes is not promised.
+    # RED: the coordinate dropped.
+    test-attrListOf-items-stay-distinct-under-reorder = {
+      expr =
+        let
+          qp = listOfItems [
+            qItem
+            pItem
+          ];
+        in
+        apart (inc0 (builtins.elemAt qp 0)) (inc0 (builtins.elemAt qp 1));
+      expected = true;
+    };
+    # THE NEGATIVE FIXTURE: a function-valued item has no declaration coordinate, so two of them mint one id and
+    # `graphFacts` refuses the pair (its text is pinned in `ci/tests-error.nix`): nothing is inferred from order,
+    # name or value, and nothing is coalesced. RED: a coordinate inferred for a function seed.
+    test-function-items-share-one-id-and-are-refused = {
+      expr = {
+        oneId = same (inc0 (builtins.elemAt funPair 0)) (inc0 (builtins.elemAt funPair 1));
+        refused = refused (oneHost funPair);
+      };
+      expected = {
+        oneId = true;
+        refused = true;
+      };
+    };
+    # A stock `attrsOf` defined by ONE module is the same one-seed call, so it carries the coordinate too: its key
+    # extends the `a:1` prefix a two-module definition's key ends at. RED: the coordinate dropped (keys equal), or
+    # given to every seed (the two-module key gains it too).
+    test-a-one-module-attrsOf-include-carries-its-coordinate = {
+      expr =
+        let
+          one = (builtins.head (stockIncs [ (u "q") ])).key;
+          two = map (e: e.key) (stockIncs [
+            (u "p")
+            (u "q")
+          ]);
+          a1 = lib.findFirst (lib.hasSuffix ''["a:1","includes",0]'') "" two;
+        in
+        {
+          twoAreIndexed =
+            lib.all (lib.hasSuffix ''"includes",0]'') two && lib.any (lib.hasInfix ''"a:2"'') two;
+          extends = a1 != "" && lib.hasPrefix (lib.removeSuffix ''"includes",0]'' a1) one && one != a1;
+        };
+      expected = {
+        twoAreIndexed = true;
+        extends = true;
       };
     };
   };

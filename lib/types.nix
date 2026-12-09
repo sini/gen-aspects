@@ -69,8 +69,14 @@ let
   # the declaring module is known only by its definition's position in nixpkgs' `{ file; value; }`
   # hand-over (gen-merge `declAnchorOf`), so an unnamed element's address, and the key, `id_hash`,
   # `meta.loc` and default `name` rendered from it, move when the modules are reordered, keyed and
-  # path modules included; they stay distinct within one evaluation (ADR-0025 item 1, the
-  # interoperability limit; `ci/tests/foreign-include-order.nix`). Where gen-merge serves an open child
+  # path modules included. They stay distinct within one evaluation where the bridge root holds several
+  # seeds (by `a:<i>`), or one seed carrying its declaration coordinate (gen-merge `declAnchorOf`'s `{ decl }`, the
+  # source positions of the value's attributes: every stock `attrListOf`/`listOf` item, an option defined once), so
+  # different declarations at distinct positions are distinct. A one-seed root whose seed has no coordinate (a
+  # function value), and items one generator builds (one position), collide, and `graphFacts` refuses them by name.
+  # The coordinate is the declaring file's text, so under lazy trees (Determinate) such an id differs per
+  # evaluation, as a named key's does (ADR-0025 item 1, the interoperability limit;
+  # `ci/tests/foreign-include-order.nix`). Where gen-merge serves an open child
   # (a foreign merge folding nested trees per call), an element declared inside it is addressed under
   # that child's root, `{ open = <loc>; }` at the head of its address, so its segment starts `[{`; two
   # calls of one foreign merge at one position share that root (ADR-0025 item 1).
