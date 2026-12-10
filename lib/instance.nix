@@ -261,8 +261,8 @@ let
       # THE CONTAINMENT (den-hoag-8g2rn). `containment.<identifier> = { parent; key; identity; marked; bindings; }`
       # is the entity graph's ONE-STEP containment, handed as data: each entity once, under its
       # IDENTIFIER (ADR-0016 r5's readable vertex name), with its parent's identifier (null at a root),
-      # the key it binds, its minted identity, and whether its containment edge carries a boundary
-      # mark (ADR-0026). The transitive view is DERIVED here, never handed.
+      # the key it binds, its minted identity, and whether it carries the ISOLATION mark (ADR-0026;
+      # den-hoag-esbvg §2.2: every member is a boundary, and a marked one is entered by no walk). The transitive view is DERIVED here, never handed.
       edoor = x: "${rdoor} (containment '${x}')";
       efields = [
         "parent"
@@ -405,15 +405,26 @@ let
       # narrow its descendant's. A source that is no entity constrains nothing; a tuple binding none has
       # no neighbourhood. A descendant that rebinds a key the tuple binds refuses, and so does a tuple
       # binding an entity under another key than its own.
-      neighbourhood =
-        door: t:
+      # The keys of `srcs` whose source is a containment entity (`held`, by IDENTITY, never by name), and
+      # those whose entity no other held entity is contained in (`inner`): the one definition the
+      # neighbourhood and the published `innermost` view both read.
+      innerOf =
+        srcs:
         let
-          held = builtins.filter (k: byIdentity ? ${t.sources.${k}}) (builtins.attrNames t.sources);
-          miskeyed = builtins.filter (k: entities.${byIdentity.${t.sources.${k}}}.key != k) held;
-          xOf = k: byIdentity.${t.sources.${k}};
+          held = builtins.filter (k: byIdentity ? ${srcs.${k}}) (builtins.attrNames srcs);
+          xOf = k: byIdentity.${srcs.${k}};
+        in
+        {
+          inherit held;
           inner = builtins.filter (
             k: !(builtins.any (j: j != k && builtins.elem (xOf k) (builtins.tail chains.${xOf j}.up)) held)
           ) held;
+        };
+      neighbourhood =
+        door: t:
+        let
+          inherit (innerOf t.sources) held inner;
+          miskeyed = builtins.filter (k: entities.${byIdentity.${t.sources.${k}}}.key != k) held;
           maps = map (k: dView.${t.sources.${k}} or { }) inner;
           cands = builtins.attrValues (
             builtins.foldl' (acc: m: builtins.intersectAttrs m acc) (builtins.head maps) (builtins.tail maps)
@@ -713,7 +724,14 @@ let
           ;
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
-      inherit reaches nestedAt;
+      inherit reaches nestedAt containment;
+      # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
+      # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
+      # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
+      innermost = builtins.mapAttrs (
+        _: s:
+        builtins.sort builtins.lessThan (map (k: byIdentity.${s.sources.${k}}) (innerOf s.sources).inner)
+      ) sc;
       declined = {
         reaches = builtins.mapAttrs (
           n: h: declinedOf reaches.${n} sc.${n} (builtins.attrNames h)
@@ -741,7 +759,9 @@ in
   #       reaches.<node>.<aspect> = [ <iid> … ];           scope → instance edges
   #       nestedAt.<node>.<iid>.<aspect> = [ <iid> … ];    reaching edges FROM vertices, per reading node
   #       declined = { reaches.<node> = [ <aspect> … ];    the walked guards decided FALSE, per
-  #                    nestedAt.<node>.<iid> = [ … ]; }; } handed scope and per (node, vertex), ascending
+  #                    nestedAt.<node>.<iid> = [ … ]; };   handed scope and per (node, vertex), ascending
+  #       containment = <the handed one-step record>;     carried unchanged, checked
+  #       innermost.<node> = [ <identifier> … ]; }         per handed scope, identifier order
   # the materialised view (ADR-0012 clause 2) gen-delivery's `project` reads. Instances are nodes: the
   # reaching node is an edge, never a field of a vertex (ADR-0010 §4(a)). `<aspect>` is the facts id of
   # the parametric node. `instantiates` is an adjacency map (`id → [ids]`, the adjacency shape
@@ -757,13 +777,20 @@ in
   #
   # THE CONTAINMENT. `containment` is the entity graph's ONE-STEP containment, handed as data: one
   # record per entity under its identifier, its parent's identifier (null at a root), the key it
-  # binds, its identity, whether its containment edge carries a boundary mark (ADR-0026), and the
-  # argument bindings declared AT it. The closure is DERIVED, never handed (gate C1): an entity's
+  # binds, its identity, whether it carries the isolation mark (ADR-0026: every entity is a boundary,
+  # and a marked one is entered by no walk), and the argument bindings declared AT it. The closure is DERIVED, never handed (gate C1): an entity's
   # COORDINATE is its own key and bindings and every ancestor's; its descendants are every entity whose
   # upward walk reaches it without leaving a marked entity. An argument binding inherits down the
   # chain, and one re-declared below SHADOWS the ancestor's for the re-declaring entity and its
   # descendants, as a new binding id (owner-ruled 2026-10-05, gen-scope `argumentBinding` R10); an
   # ENTITY key is a level and is bound once along a chain.
+  #
+  # ONE HAND-OFF (den-hoag-esbvg §2.4). The relation carries `containment` unchanged and publishes
+  # `innermost`, so a reader of the relation (gen-delivery's `forward`, through `project`) reads the
+  # entity graph from the one value it was minted over and never takes it a second time. A node's
+  # ENTITIES are the containment entities whose identity its sources bind, BY IDENTITY, never by the
+  # node's name (the node and identifier namespaces are disjoint, linked only by identity); its
+  # INNERMOST ones are those no other bound entity is contained in, the neighbourhood's `inner`.
   #
   # THE INSTANTIATION EDGE (ADR-0010 §4(a) clauses 1–3; van Antwerpen 2018 §2.5, (F-TApp), Fig. 11).
   # An instance is its own scope (one vertex per id); its `I` edge, `instantiates`, points at its
