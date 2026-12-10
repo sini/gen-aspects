@@ -323,7 +323,9 @@ in
       };
       expected = {
         fields = [
+          "containment"
           "declined"
+          "innermost"
           "instantiates"
           "nestedAt"
           "reaches"
