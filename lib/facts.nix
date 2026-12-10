@@ -148,8 +148,7 @@ let
 
   # Two anonymous declarations rendered one identifier. Named for the first such id and both hosts,
   # so the reader finds the two inclusion sites. Reached by two function-valued stock `attrListOf` items (no
-  # declaration coordinate), by items one generator builds, and by one value placed at two items on one host;
-  # its text is pinned on the real path (`ci/tests-error.nix`, `foreign-include-order`).
+  # declaration coordinate), by items one generator builds, and by one value placed at two items on one host.
   anonymousDuplicateRefusal =
     anonList:
     let
