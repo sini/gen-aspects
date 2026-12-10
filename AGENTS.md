@@ -81,12 +81,15 @@ The id reads only the sources, so a mismatch mints one id with two different ent
 cannot be handed that input, since it derives each context from one `suppliers` map.
 Tests: `ci/tests/instances.nix`, `ci/tests/instance-scope.nix`; `instance-doors.*` and `instance-scope.*` in `ci/tests-error.nix`.
 
-`instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; }` is the
+`instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; containment; innermost; }` is the
 instance relation (0cmbt spec §2.6; den-hoag-8g2rn), with `suppliers.<source>.<key> = <value>`,
 `scopes.<node> = { members; sources; }` and the entity graph's one-step containment
 `containment.<identifier> = { parent; key; identity; marked; bindings; }` (required, `{ }` when there is none). A tuple's context is derived,
 `mapAttrs (k: src: suppliers.${src}.${k}) sources`, so one source names one value per key and one scope
 never reads another's content.
+`containment` is carried unchanged and `innermost.<node> = [ <identifier> ]` is published per handed
+scope, identifier order: the entities its sources bind BY IDENTITY that no other bound entity contains
+(the neighbourhood's `inner`, one definition, `innerOf`). Cells `instance-relation.test-innermost-*`.
 `vertices.<iid> = { formals; entry; scope; }` holds one cell per `instanceOf` id, and
 `instantiates.<iid> = [ <aspect> ]` is its `I` edge to its declaration, the parametric node's facts id
 (ADR-0010 §4(a); an adjacency map `id → [ids]`); `reaches.<node>.<aspect>` and `nestedAt.<node>.<iid>.<aspect>`

@@ -300,6 +300,55 @@ let
       y = marked "y2";
     }
   ];
+  # The `innermost` fixture (den-hoag-esbvg): projection-node names disjoint from the containment
+  # identifiers, except `bobbin`, spelled as an identifier and binding another entity.
+  innerEntity = x: entity "esbvg-${x}";
+  innerRec = parent: key: x: {
+    inherit parent key;
+    identity = innerEntity x;
+    marked = false;
+    bindings = { };
+  };
+  innerContainment = {
+    bolt = innerRec null "warp" "bolt";
+    thread = innerRec "bolt" "yarn" "thread";
+    bobbin = innerRec null "bobbinKey" "bobbin";
+    spool = innerRec null "spindle" "spool";
+    selvage = innerRec null "edge" "selvage" // {
+      marked = true;
+    };
+  };
+  innerAt = sources: {
+    members = [ ];
+    inherit sources;
+  };
+  innerRel =
+    aspects.instancesFor { } rel
+      {
+        suppliers = {
+          ${innerEntity "bolt"}.warp = "bolt";
+          ${innerEntity "thread"}.yarn = "thread";
+          ${innerEntity "bobbin"}.bobbinKey = "bobbin";
+          ${innerEntity "spool"}.spindle = "spool";
+          ${innerEntity "selvage"}.edge = "selvage";
+        };
+        containment = innerContainment;
+      }
+      {
+        loom = innerAt { };
+        nBolt = innerAt { warp = innerEntity "bolt"; };
+        bobbin = innerAt { warp = innerEntity "bolt"; };
+        nThread = innerAt {
+          warp = innerEntity "bolt";
+          yarn = innerEntity "thread";
+        };
+        nMix = innerAt {
+          warp = innerEntity "bolt";
+          yarn = innerEntity "thread";
+          spindle = innerEntity "spool";
+          edge = innerEntity "selvage";
+        };
+      };
 in
 {
   flake.tests.instances = {
@@ -545,6 +594,39 @@ in
         eCountA = 1;
         uC = [ "u-u3" ];
         bHasU = false;
+      };
+    };
+    # IN-1 (den-hoag-esbvg §2.3). `innermost` links a node to its entities BY IDENTITY: node `bobbin`
+    # is spelled as a containment identifier and binds `bolt`, so it reads `[ "bolt" ]`, and node names
+    # and identifiers are otherwise disjoint. A node binding no entity reads `[ ]`, and `containment` is
+    # carried unchanged. RED (seed: innermost keyed by the node's NAME): `bobbin` reads `[ "bobbin" ]`.
+    test-innermost-by-identity-on-disjoint-names = {
+      expr = {
+        inherit (innerRel.innermost) loom bobbin nBolt;
+        carried = innerRel.containment == innerContainment;
+      };
+      expected = {
+        loom = [ ];
+        bobbin = [ "bolt" ];
+        nBolt = [ "bolt" ];
+        carried = true;
+      };
+    };
+    # IN-2 (den-hoag-esbvg §2.3). Under nesting only the INNERMOST entities are published (no other
+    # bound entity is contained in them), in identifier order: `nThread` binds bolt and thread and reads
+    # thread; `nMix` binds bolt, thread, spool and selvage and reads the three no other one contains.
+    # RED (seed: every bound entity published): `nThread` reads `[ "bolt" "thread" ]`.
+    test-innermost-under-nesting = {
+      expr = {
+        inherit (innerRel.innermost) nThread nMix;
+      };
+      expected = {
+        nThread = [ "thread" ];
+        nMix = [
+          "selvage"
+          "spool"
+          "thread"
+        ];
       };
     };
     # A1 (den-hoag-8g2rn, ruling 13). Fan-out siblings are in canonical order, the descendant
