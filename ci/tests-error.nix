@@ -2362,5 +2362,40 @@ in
         (
           exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
         );
+  }; # den-hoag-k74ja's negative fixture: two function-valued stock `attrListOf` items carry no declaration
+  # coordinate, so their includes mint one id and `graphFacts` refuses them BY NAME on one host (the id is
+  # elided: it holds the declaring file's path). RED: a coordinate inferred for a function seed (no throw), or
+  # another throw.
+  flake.testsError.foreign-include-order = {
+    test-function-items-at-two-attrListOf-items-are-refused-by-name =
+      let
+        asp = aspects.aspectSubmodule { };
+        fItem = s: { h = [ { k = { ... }: { includes = [ { description = s; } ]; }; } ]; };
+        items =
+          (lib.evalModules {
+            modules = [
+              {
+                options.h = lib.mkOption {
+                  type = lib.types.attrListOf asp;
+                  default = { };
+                };
+              }
+              (fItem "p")
+              (fItem "q")
+            ];
+          }).config.h;
+        host = {
+          k = (builtins.head items).k // {
+            includes = lib.concatMap (v: v.k.includes) items;
+          };
+        };
+      in
+      thrown (aspects.graphFacts { } host).nodes (
+        "^"
+        + lib.escapeRegex "gen-aspects: two inline include declarations render one anonymous node id '"
+        + ".*"
+        + lib.escapeRegex "' ('k' at include position 0, 'k' at include position 1). Each inclusion site is its own declaration and its own node, so this is a defect in the declaration key, not in the declarations; the node set refuses rather than keep one and drop the other."
+        + "$"
+      );
   };
 }

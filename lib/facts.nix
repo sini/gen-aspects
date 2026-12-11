@@ -147,8 +147,9 @@ let
     + "aspect and include it by reference: a cycle between named aspects is well defined.";
 
   # Two anonymous declarations rendered one identifier. Named for the first such id and both hosts,
-  # so the reader finds the two inclusion sites. Unreachable by any input this library admits, so it
-  # is not exported for a message assertion: its planted violation is a deferred guarantee.
+  # so the reader finds the two inclusion sites. Reached by two function-valued stock `attrListOf` items (no
+  # declaration coordinate), by items one generator builds, and by one value placed at two items on one host;
+  # its text is pinned on the real path (`ci/tests-error.nix`, `foreign-include-order`).
   anonymousDuplicateRefusal =
     anonList:
     let
