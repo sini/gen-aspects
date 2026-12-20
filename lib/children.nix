@@ -46,6 +46,8 @@ let
   inherit (import ./walk.nix) isNestedAspect isGuardLeaf;
   inherit (import ./path.nix) render;
   isChild = v: isNestedAspect v || isGuardLeaf v;
+  # The walked path's first i + 1 segments, built only on a refusal, never per step.
+  prefix = path: i: builtins.genList (builtins.elemAt path) (i + 1);
 
   # A parent that is no node of the tree refuses by name rather than reading as a node with no children:
   # an absent parent and a childless one are different answers. A guard leaf has no children until its
@@ -79,15 +81,19 @@ let
             node: i:
             let
               seg = builtins.elemAt path i;
-              at = builtins.genList (builtins.elemAt path) (i + 1);
               v = node.${seg};
             in
             if !(node ? ${seg}) then
-              throw (parentRefusal door at "absent")
+              throw (parentRefusal door (prefix path i) "absent")
             else if isGuardLeaf v then
-              throw (parentRefusal door at "a guard leaf, whose content exists only once a context is supplied")
+              throw (
+                parentRefusal door (prefix path i)
+                  "a guard leaf, whose content exists only once a context is supplied"
+              )
             else if !(isNestedAspect v) then
-              throw (parentRefusal door at "no aspect (class content, a structural option or a primitive)")
+              throw (
+                parentRefusal door (prefix path i) "no aspect (class content, a structural option or a primitive)"
+              )
             else
               v
           ) aspects (builtins.genList (i: i) (builtins.length path));
@@ -101,42 +107,32 @@ let
     else
       node;
 
-  childrenOfAt =
-    door: cnf: aspects: path:
-    let
-      node = nodeAt door cnf aspects path;
-      origin = cnf.providerPrefix;
-    in
-    {
-      inherit node;
-      refs = map (
-        k:
-        keyRef {
-          inherit origin;
-          path = path ++ [ k ];
-        }
-      ) (builtins.filter (k: isChild node.${k}) (builtins.attrNames node));
-    };
+  # The checked node's children, as references under `origin`.
+  refsOf =
+    origin: path: node:
+    map (
+      k:
+      keyRef {
+        inherit origin;
+        path = path ++ [ k ];
+      }
+    ) (builtins.filter (k: isChild node.${k}) (builtins.attrNames node));
 in
 {
   childrenOf = cnfDoor prelude "gen-aspects.childrenOf" (
     cnf: aspects: path:
-    (childrenOfAt "gen-aspects.childrenOf" cnf aspects path).refs
+    refsOf cnf.providerPrefix path (nodeAt "gen-aspects.childrenOf" cnf aspects path)
   );
   childBundle = cnfDoor prelude "gen-aspects.childBundle" (
     cnf: aspects: path:
     let
-      c = childrenOfAt "gen-aspects.childBundle" cnf aspects path;
+      node = nodeAt "gen-aspects.childBundle" cnf aspects path;
+      origin = cnf.providerPrefix;
     in
     {
       # The path is checked (through the node) before it is rendered, so a bad one gets its named refusal.
-      name = builtins.seq c.node (
-        builtins.toJSON {
-          origin = cnf.providerPrefix;
-          inherit path;
-        }
-      );
-      includes = c.refs;
+      name = builtins.seq node (builtins.toJSON { inherit origin path; });
+      includes = refsOf origin path node;
     }
   );
 }
