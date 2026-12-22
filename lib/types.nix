@@ -169,13 +169,13 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             imports = [ d.value ];
             config.meta = rec {
-              loc = includeSite d prefix;
+              loc = includeSite d _prefix;
               aspect-chain = merge.mkOverride 900 (prelude.init loc);
               # A named element is one SIGHTING of its §2 declaration (identity design §2): the
               # authored value as written, the rungs' operand (P2), and its inclusion site, the
@@ -183,7 +183,7 @@ let
               # the sightings into classes; the type sees one site and decides nothing.
               sighting = {
                 value = d.value;
-                site = (import ./path.nix).render (unnamedSite d prefix);
+                site = (import ./path.nix).render (unnamedSite d _prefix);
               };
             };
           };
@@ -221,13 +221,13 @@ let
     // {
       value =
         {
-          prefix ? [ ],
+          _prefix ? [ ],
           ...
         }:
         {
           imports = [ body ];
           config.meta = rec {
-            loc = unnamedSite d prefix;
+            loc = unnamedSite d _prefix;
             aspect-chain = merge.mkOverride 900 (prelude.init loc);
           };
         };
@@ -257,14 +257,14 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             # The submodule reads an attrset definition as CONFIG; so does this, field for field.
             config = v // {
               meta = (if builtins.isAttrs (v.meta or null) then v.meta else { }) // rec {
-                loc = unnamedSite d prefix;
+                loc = unnamedSite d _prefix;
                 aspect-chain = merge.mkOverride 900 (prelude.init loc);
               };
             };
@@ -281,13 +281,13 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             imports = [ v ];
             config.meta = rec {
-              loc = unnamedSite d prefix;
+              loc = unnamedSite d _prefix;
               aspect-chain = merge.mkOverride 900 (prelude.init loc);
             };
           };
@@ -1599,7 +1599,7 @@ let
           {
             name,
             config,
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           let
@@ -1607,13 +1607,13 @@ let
             # A tree position's declared path is `prefix`; a `meta.loc` that says otherwise (an mkForce'd
             # write) is refused here, where key and id read it.
             treeLoc =
-              if prefix != [ ] && !(builtins.elem "includes" (builtins.tail prefix)) then prefix else null;
+              if _prefix != [ ] && !(builtins.elem "includes" (builtins.tail _prefix)) then _prefix else null;
             locChecked =
               treeLoc == null
               || (config.meta.loc or null) == treeLoc
               || throw "gen-aspects: the option `${
                 merge.showOption (
-                  prefix
+                  _prefix
                   ++ [
                     "meta"
                     "loc"
@@ -1625,7 +1625,7 @@ let
           in
           {
             key = constructionKey "gen-aspects-aspect" corePayload;
-            freeformType = freeformOf coreCnf prefix;
+            freeformType = freeformOf coreCnf _prefix;
             config._module.args.aspect = config;
             # __defsModule seam: facet modules first, then aspectModules (which gen-schema's
             # mkAspectModule appends config.schema.aspect.__defsModule into). Dropping the tail breaks
@@ -1660,7 +1660,7 @@ let
             # That holds in gen's engine; under a nixpkgs mount an unnamed element's declaration address is
             # its position in nixpkgs' hand-over order and moves with it (see `declSegment` above).
             config.meta = {
-              aspect-chain = merge.mkDefault (if prefix == [ ] then [ ] else prelude.init prefix);
+              aspect-chain = merge.mkDefault (if _prefix == [ ] then [ ] else prelude.init _prefix);
             }
             // prelude.optionalAttrs (treeLoc != null) { loc = treeLoc; };
 
@@ -1690,7 +1690,7 @@ let
                     v
                   else
                     throw "gen-aspects: the option `${
-                      merge.showOption (prefix ++ [ "key" ])
+                      merge.showOption (_prefix ++ [ "key" ])
                     }' is written by the aspect type; remove the definition.";
               };
 
@@ -1707,7 +1707,7 @@ let
                     v
                   else
                     throw "gen-aspects: the option `${
-                      merge.showOption (prefix ++ [ "id_hash" ])
+                      merge.showOption (_prefix ++ [ "id_hash" ])
                     }' is written by the aspect type; remove the definition.";
               };
 
@@ -1738,12 +1738,12 @@ let
           # here and, through the per-cnf relation, at the positions whose types carry the cnf
           (
             {
-              prefix ? [ ],
+              _prefix ? [ ],
               ...
             }:
             {
               imports = cnf.aspectModules;
-              freeformType = freeformOf cnf prefix;
+              freeformType = freeformOf cnf _prefix;
               options.includes = merge.mkOption { type = t.listOf (includesElemType cnf); };
               options.meta = merge.mkOption {
                 type = merge.submodule { imports = cnf.metaModules; };
