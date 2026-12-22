@@ -135,7 +135,7 @@ let
     else
       unnamedSite d prefix;
   # The element, read as a module that also DEFINES its declared path, from the module argument
-  # `prefix` (its declared position, `includeEntryCoercedAt`) and its own authored value. An authored `key`, `id_hash` or
+  # `_prefix` (its declared position, `includeEntryCoercedAt`) and its own authored value. An authored `key`, `id_hash` or
   # `meta.loc` refuses by name BEFORE the wrap: inside `imports` the attrset is a module, and its
   # top-level `key` would be the module key, dropped silently or deduplicating the element away.
   # `id` is reserved and refuses too: the element is keyed by its declaring position, so an authored
@@ -169,13 +169,13 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             imports = [ d.value ];
             config.meta = rec {
-              loc = includeSite d prefix;
+              loc = includeSite d _prefix;
               aspect-chain = merge.mkOverride 900 (prelude.init loc);
               # A named element is one SIGHTING of its §2 declaration (identity design §2): the
               # authored value as written, the rungs' operand (P2), and its inclusion site, the
@@ -183,7 +183,7 @@ let
               # the sightings into classes; the type sees one site and decides nothing.
               sighting = {
                 value = d.value;
-                site = (import ./path.nix).render (unnamedSite d prefix);
+                site = (import ./path.nix).render (unnamedSite d _prefix);
               };
             };
           };
@@ -221,13 +221,13 @@ let
     // {
       value =
         {
-          prefix ? [ ],
+          _prefix ? [ ],
           ...
         }:
         {
           imports = [ body ];
           config.meta = rec {
-            loc = unnamedSite d prefix;
+            loc = unnamedSite d _prefix;
             aspect-chain = merge.mkOverride 900 (prelude.init loc);
           };
         };
@@ -257,14 +257,14 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             # The submodule reads an attrset definition as CONFIG; so does this, field for field.
             config = v // {
               meta = (if builtins.isAttrs (v.meta or null) then v.meta else { }) // rec {
-                loc = unnamedSite d prefix;
+                loc = unnamedSite d _prefix;
                 aspect-chain = merge.mkOverride 900 (prelude.init loc);
               };
             };
@@ -281,13 +281,13 @@ let
       // {
         value =
           {
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           {
             imports = [ v ];
             config.meta = rec {
-              loc = unnamedSite d prefix;
+              loc = unnamedSite d _prefix;
               aspect-chain = merge.mkOverride 900 (prelude.init loc);
             };
           };
@@ -603,7 +603,7 @@ let
   # The same member at an include position: its tree is handed each seed's declaration address
   # (gen-merge `nests.declAt`), which the site stamps below read, and is evaluated at the element's
   # DECLARED site (gen-merge `nests.locOf`): `site` maps the seed and its merge position to the
-  # position the element was declared at, so its stamps, its `name`, its children's `prefix` and the
+  # position the element was declared at, so its stamps, its `name`, its children's `_prefix` and the
   # paths its messages show read the declaration, never the list index the merge gave it.
   includeEntryCoerced = includeEntryCoercedAt unnamedSite;
   includeEntryCoercedAt =
@@ -1599,21 +1599,21 @@ let
           {
             name,
             config,
-            prefix ? [ ],
+            _prefix ? [ ],
             ...
           }:
           let
             # The type's identity values, computed once: the option's default and its write check share them.
-            # A tree position's declared path is `prefix`; a `meta.loc` that says otherwise (an mkForce'd
+            # A tree position's declared path is `_prefix`; a `meta.loc` that says otherwise (an mkForce'd
             # write) is refused here, where key and id read it.
             treeLoc =
-              if prefix != [ ] && !(builtins.elem "includes" (builtins.tail prefix)) then prefix else null;
+              if _prefix != [ ] && !(builtins.elem "includes" (builtins.tail _prefix)) then _prefix else null;
             locChecked =
               treeLoc == null
               || (config.meta.loc or null) == treeLoc
               || throw "gen-aspects: the option `${
                 merge.showOption (
-                  prefix
+                  _prefix
                   ++ [
                     "meta"
                     "loc"
@@ -1625,16 +1625,16 @@ let
           in
           {
             key = constructionKey "gen-aspects-aspect" corePayload;
-            freeformType = freeformOf coreCnf prefix;
+            freeformType = freeformOf coreCnf _prefix;
             config._module.args.aspect = config;
             # __defsModule seam: facet modules first, then aspectModules (which gen-schema's
             # mkAspectModule appends config.schema.aspect.__defsModule into). Dropping the tail breaks
             # schema-declared instance-option propagation.
             imports = facetModules ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
 
-            # A-IDENT (intrinsic path identity): the aspect's option path — the eval `prefix`
+            # A-IDENT (intrinsic path identity): the aspect's option path — the eval `_prefix`
             # gen-merge threads into every module body (= the merge `loc`) — IS the identity. The
-            # top container (`aspectsRoot`) re-roots the mount away, so `prefix` here is
+            # top container (`aspectsRoot`) re-roots the mount away, so `_prefix` here is
             # CONTAINER-RELATIVE (2b, owner ruling): `[ apps media spicetify ]`, no mount segment.
             # Stamped here as `meta.loc`, the DECLARED PATH and the one identity input (identity
             # design §1): `identity.aspectKey` reads `pathKey meta.loc`, never `name` or `meta.aspect-chain`,
@@ -1643,8 +1643,8 @@ let
             # hardware.gpu.intel). The relative path UNIFIES with the guard branch (also loc-keyed and
             # re-rooted, `aspectType`'s `__guard` branch), is origin-invariant (§3a: the container root
             # is the proto-namespace root; an origin qualifier prepends additively), and byte-matches
-            # den-hoag's root-relative `__provider`. `name` (`last prefix` by default) and
-            # `meta.aspect-chain` (`init prefix`) are its RENDERINGS: a caller may set `name`, which moves
+            # den-hoag's root-relative `__provider`. `name` (`last _prefix` by default) and
+            # `meta.aspect-chain` (`init _prefix`) are its RENDERINGS: a caller may set `name`, which moves
             # no identity, and a chain that contradicts the declared path refuses by name at `aspectKey`
             # (identity design Q4). The type is the one writer of `meta.loc`, `key` and `id_hash` (see
             # `isTypedAspect`): a typed value carried by value (an include, an alias at a tree position)
@@ -1654,13 +1654,13 @@ let
             # an element written in an `includes` list, whose `meta.loc` its include member's stamp writes
             # (`stampIncludeSite`, `stampUnnamed`, `restampCopy`); the same `includes`-past-the-first test
             # `facts.nix`' `isIncludeContent` reads. Such an element's tree is evaluated at its DECLARED
-            # position (`includeEntryCoercedAt`), so its `prefix`, and the `name` and `aspect-chain`
+            # position (`includeEntryCoercedAt`), so its `_prefix`, and the `name` and `aspect-chain`
             # rendered from it, name the declaration and never move with module order (ADR-0034's
             # den-module rider); an unnamed element's default `name` is its declaration-address segment.
             # That holds in gen's engine; under a nixpkgs mount an unnamed element's declaration address is
             # its position in nixpkgs' hand-over order and moves with it (see `declSegment` above).
             config.meta = {
-              aspect-chain = merge.mkDefault (if prefix == [ ] then [ ] else prelude.init prefix);
+              aspect-chain = merge.mkDefault (if _prefix == [ ] then [ ] else prelude.init _prefix);
             }
             // prelude.optionalAttrs (treeLoc != null) { loc = treeLoc; };
 
@@ -1690,7 +1690,7 @@ let
                     v
                   else
                     throw "gen-aspects: the option `${
-                      merge.showOption (prefix ++ [ "key" ])
+                      merge.showOption (_prefix ++ [ "key" ])
                     }' is written by the aspect type; remove the definition.";
               };
 
@@ -1707,7 +1707,7 @@ let
                     v
                   else
                     throw "gen-aspects: the option `${
-                      merge.showOption (prefix ++ [ "id_hash" ])
+                      merge.showOption (_prefix ++ [ "id_hash" ])
                     }' is written by the aspect type; remove the definition.";
               };
 
@@ -1738,12 +1738,12 @@ let
           # here and, through the per-cnf relation, at the positions whose types carry the cnf
           (
             {
-              prefix ? [ ],
+              _prefix ? [ ],
               ...
             }:
             {
               imports = cnf.aspectModules;
-              freeformType = freeformOf cnf prefix;
+              freeformType = freeformOf cnf _prefix;
               options.includes = merge.mkOption { type = t.listOf (includesElemType cnf); };
               options.meta = merge.mkOption {
                 type = merge.submodule { imports = cnf.metaModules; };
