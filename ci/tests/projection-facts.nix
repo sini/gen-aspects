@@ -52,5 +52,13 @@ in
         )).success;
       expected = false;
     };
+    # The node set does not demand the dead-nested lint, so an unreached nested definition stays unforced.
+    test-projection-facts-leaves-an-unreached-nested-definition-unforced = {
+      expr =
+        (builtins.tryEval (
+          builtins.deepSeq (aspects.projectionFacts cnf (registry (throw "nested class forced"))).nodes true
+        )).success;
+      expected = true;
+    };
   };
 }
