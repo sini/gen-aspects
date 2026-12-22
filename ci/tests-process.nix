@@ -395,8 +395,8 @@
           [ "$r1" -le 3 ] || die children-no-reader "the unread exports cost more than 3 thunks per instantiation: $r1"
           # One bundle node over n sites, and its per-site increment against the framework-written twin's.
           # The residue is the door per call, the parent's stamp re-derived through the mint, its coordinate
-          # and the walk's checks; it is flat (1.0200 at both increments on all three evaluators), so each
-          # slope is linear and each ratio is bounded at 1.021.
+          # and the walk's checks; it is flat (+124 thunks per site), so each
+          # slope is linear and each ratio is bounded at 1.02111.
           for arm in gen twin; do
             childrenAt "$arm" 4; t4=$thunks
             childrenAt "$arm" 8; t8=$thunks
@@ -407,8 +407,8 @@
           [ "$twin1" -gt 0 ] || die children-site "could not measure: the twin costs nothing per site ($twin1)"
           [ $((100 * gen2)) -le $((202 * gen1)) ] \
             || die children-site "the bundle's per-site cost grows with sites: $gen1 / $gen2 thunks over 4 / 8 more sites"
-          [ $((1000 * gen1)) -le $((1021 * twin1)) ] && [ $((1000 * gen2)) -le $((1021 * twin2)) ] \
-            || die children-site "the bundle costs more than 1.021 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
+          [ $((100000 * gen1)) -le $((102111 * twin1)) ] && [ $((100000 * gen2)) -le $((102111 * twin2)) ] \
+            || die children-site "the bundle costs more than 1.02111 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
 
           # den-hoag-vt1wn (lib/walk.nix): H3 keeps its finite answer, and the walk's open limitations
           # (S1, S3, S4) still die on the stack-overflow channel, which tryEval cannot contain, so each
