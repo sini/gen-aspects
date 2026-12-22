@@ -374,7 +374,9 @@ in
               loom.includes = [ (builtins.head srcTree.src.includes) ];
             }).loom.includes
           ).id;
-        guardElement = refused (key (g (withId unnamed)));
+        # A guard placed at the position is keyed at its declaration address (den-hoag-42j86), its
+        # `id` field never read; before, a boolean here passed on the merge-position key too.
+        guardElement = key (g (withId unnamed));
         # The sibling refusal is unchanged.
         siblingKey = refused (key (named // { key = "q"; }));
       };
@@ -384,7 +386,7 @@ in
         reference = [ "foo" ];
         keyRef = "q";
         copyId = "q";
-        guardElement = false;
+        guardElement = unnamedKey;
         siblingKey = true;
       };
     };
