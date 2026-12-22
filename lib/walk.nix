@@ -103,8 +103,17 @@ let
         in
         if matched == [ ] then null else builtins.elemAt matched (builtins.length matched - 1);
 
+      # The keys of `aspect` the walk reads: `skip k` drops key `k` of a node BELOW the top level
+      # before its value is read; the top level's keys are aspect names, never content keys.
+      keysOf =
+        skip: prefix: aspect:
+        if prefix == [ ] then
+          builtins.attrNames aspect
+        else
+          builtins.filter (k: !(skip k)) (builtins.attrNames aspect);
+
       collectEntries =
-        prefix: ancestors: aspect:
+        skip: prefix: ancestors: aspect:
         builtins.concatMap (
           k:
           let
@@ -136,7 +145,7 @@ let
               ]
             else
               [ node ]
-              ++ collectEntries path (
+              ++ collectEntries skip path (
                 if typed then
                   ancestors
                   ++ [
@@ -148,13 +157,19 @@ let
                 else
                   ancestors
               ) v
-        ) (builtins.attrNames aspect);
+        ) (keysOf skip prefix aspect);
     in
     {
       # `walk aspects` → [ { path = [ seg … ]; value = <the aspect value>; }
       #                  | { path = [ seg … ]; edge = { kind = "alias"; target = [ seg … ]; }; } … ],
       # parent before children. An edge entry is a position, never a node.
-      walk = collectEntries [ ] [ ];
+      walk = collectEntries (_: false) [ ] [ ];
+      # `walkSkipping skip aspects`: the same walk, never reading a key `skip` names inside an
+      # aspect. `graphCore` skips the class keys, whose `deferredModule` value holds neither a nested
+      # aspect nor a guard leaf, so the node set is unchanged and an unreached aspect's class
+      # definitions are not forced (README, "evaluated only when the consuming NixOS evaluation
+      # imports it").
+      walkSkipping = skip: collectEntries skip [ ] [ ];
     };
 in
 {

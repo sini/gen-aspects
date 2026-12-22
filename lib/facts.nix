@@ -55,7 +55,7 @@
   walker,
 }:
 let
-  inherit (walker) walk;
+  inherit (walker) walkSkipping;
   inherit (import ./walk.nix) isGuardLeaf;
 
   inherit (import ./path.nix) render escape;
@@ -209,7 +209,10 @@ rec {
       # one segment would escape its own separators).
       qualify = key: if origin == [ ] then key else render origin + "/" + key;
 
-      walked = walk aspects;
+      # The category reader, bound once per graph: `keyCategory cnf` passes the cnf door here, not
+      # once per key.
+      catOf = keyCategory cnf;
+      walked = walkSkipping (k: catOf k == "class") aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       entries = builtins.filter (e: !(e ? edge)) walked;
       edgeEntries = builtins.filter (e: e ? edge) walked;
