@@ -20,7 +20,7 @@ let
   # tree holds `_module` and `_freeformOptions` beside the declared options. The cnf door refuses a
   # keySemantics key naming one (den-hoag-jbddy). Plain data: no submodule is evaluated to read it.
   engineOptionNames = merge.engineOptionNames.freeformSubmodule;
-  cnfDoor = (import ./cnf.nix).cnfDoor engineOptionNames;
+  cnfDoor = cnfModule.cnfDoor engineOptionNames;
   types = import ./types.nix {
     inherit
       cnfDoor
@@ -49,7 +49,6 @@ let
     inherit (types) aspectId;
   };
   cnfModule = import ./cnf.nix;
-  canTakeModule = import ./can-take.nix { inherit prelude; };
   # THE WALK, built once (lib/walk.nix) over the type's typed-value test, so `flatten` and
   # `graphFacts` read one classification (ADR-0013).
   walker = (import ./walk.nix).walkWith { inherit (types) isTypedAspect; };
@@ -92,6 +91,7 @@ let
     inherit prelude merge cnfDoor;
     genSchema = schema;
     inherit (types)
+      canTake
       aspectType
       aspectsRoot
       mkIsModuleFn
@@ -106,7 +106,6 @@ let
       aspectKey
       isMeaningfulName
       ;
-    canTake = canTakeModule;
   };
 in
 {
@@ -119,10 +118,22 @@ in
     aspectOrFn
     mkIsModuleFn
     canTake
+    # THE canonical, uniform aspect content-address (all three kinds). den-hoag retired its
+    # `sha256 "den-aspect:${key}"` hand-roll onto it. `aspectId origin aspect`. See lib/types.nix.
+    aspectId
+    # `structuralKeys` (the six native structural option names as ONE binding) + `keyCategory cnf key` — the
+    # single aspect-key classification surface a consumer reads a key's category from. See lib/types.nix.
+    # `hasClassContent v` is its companion over the class VALUE: the has-content fact this library's
+    # `null` class default makes representable, named at its source so a consumer composes with it
+    # instead of privately re-deriving it (ADR-0012 clause 2). A key is a class carrying content when
+    # `keyCategory cnf k == "class" && hasClassContent entry.${k}`. Both of its clauses are
+    # load-bearing — it also excludes the FABRICATED EMPTY deferredModule this library never emits but
+    # a directly-supplied registry can — and it answers "was this key given a defining module", never
+    # "does that module carry non-vacuous fields", which would force the deferred body. See lib/types.nix.
+    structuralKeys
+    keyCategory
+    hasClassContent
     ;
-  # THE canonical, uniform aspect content-address (all three kinds). den-hoag retired its
-  # `sha256 "den-aspect:${key}"` hand-roll onto it. `aspectId origin aspect`. See lib/types.nix.
-  inherit (types) aspectId;
   # `instanceOf cnf { scope ? { }; } { aspect; context; sources; } value` → `{ id; entry; formals; scope; }` — the instance
   # mint: a guard record or carrier applied to a context is a node of its own, identified by
   # its aspect and by the sources of the keys it receives there (0cmbt spec §2.5). See lib/instance.nix.
@@ -135,16 +146,6 @@ in
   # guards whose condition was decided FALSE (`declined`, den-hoag-n8wb5). The materialised view
   # gen-delivery's `project` reads. See lib/instance.nix.
   inherit (instanceModule) instancesFor;
-  # `structuralKeys` (the six native structural option names as ONE binding) + `keyCategory cnf key` — the
-  # single aspect-key classification surface a consumer reads a key's category from. See lib/types.nix.
-  # `hasClassContent v` is its companion over the class VALUE: the has-content fact this library's
-  # `null` class default makes representable, named at its source so a consumer composes with it
-  # instead of privately re-deriving it (ADR-0012 clause 2). A key is a class carrying content when
-  # `keyCategory cnf k == "class" && hasClassContent entry.${k}`. Both of its clauses are
-  # load-bearing — it also excludes the FABRICATED EMPTY deferredModule this library never emits but
-  # a directly-supplied registry can — and it answers "was this key given a defining module", never
-  # "does that module carry non-vacuous fields", which would force the deferred body. See lib/types.nix.
-  inherit (types) structuralKeys keyCategory hasClassContent;
   # `isGuardLeaf v` — whether an aspect value is a guard leaf (a `__guard` record): a node whose content exists only once a context is supplied. It is the membership
   # predicate `flatten` and `graphFacts` already stop at (`lib/walk.nix`), named here so a consumer
   # reading `graphFacts`' `nodeData` asks this library rather than re-deriving the shape test.
@@ -170,6 +171,10 @@ in
   # are BOTH the node's walk position, so a disagreement between them is inexpressible — see
   # lib/facts.nix for the measurement that makes one source a correctness requirement.
   inherit (factsModule) graphFacts;
+  # Projection needs the checked graph without demanding every nested class for the lint.
+  projectionFacts = cnfDoor prelude "gen-aspects.projectionFacts" (
+    cnf: aspects: (factsModule.graphCore cnf aspects).facts
+  );
   # `childrenOf cnf aspects path` → a node's children as structured references under the tree's checked
   # origin, and `childBundle cnf aspects path` → the named include value over them, one node wherever it is
   # included from one gen-aspects source. See lib/children.nix.

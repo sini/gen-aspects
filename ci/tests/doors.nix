@@ -54,6 +54,7 @@ let
     "keyCategory"
     "mkAspectSchema"
     "graphFacts"
+    "projectionFacts"
     "childrenOf"
     "childBundle"
     "includeSitesOfInstance"

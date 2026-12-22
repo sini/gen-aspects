@@ -56,7 +56,7 @@
 }:
 let
   inherit (walker) walkSkipping;
-  inherit (import ./walk.nix) isGuardLeaf;
+  isGuardLeaf = (import ./walk.nix).isGuardLeaf;
 
   inherit (import ./path.nix) render escape;
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise

@@ -43,7 +43,7 @@ let
 
   refuses = e: !(builtins.tryEval (builtins.seq e null)).success;
 
-  # The thirteen public entry points — every export whose first argument is a `cnf` (every `cnfDoor`).
+  # Public entry points taking a `cnf` first.
   entryPoints = {
     inherit (aspects)
       aspectType
@@ -56,6 +56,7 @@ let
       mkAspectSchema
       mkGuardVocab
       graphFacts
+      projectionFacts
       includeSitesOfInstance
       instanceOf
       instancesFor
@@ -197,7 +198,7 @@ in
     expected = true;
   };
 
-  # ── the reach: ALL thirteen entry points, and the same thirteen still accept a recognised record ──
+  # ── the reach: a rejected key at each entry point, and the same doors still accept a recognised record ──
   flake.tests.cnf-refusal.test-every-entry-point-refuses = {
     expr = builtins.mapAttrs (
       _: f:
