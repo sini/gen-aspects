@@ -293,7 +293,54 @@ rec {
           inherit (e) value;
         }) entries
       );
-      nodeData = walkNodeData // builtins.mapAttrs (_: s: s.value) anon;
+      nodeData =
+        walkNodeData
+        // builtins.mapAttrs (_: s: s.value) anon
+        // builtins.mapAttrs (_: g: g.value) anonGuards;
+
+      # A guard leaf the aspect type placed at a STATIC include position is an anonymous declaration
+      # (identity design §1: "an inline attrset or lambda in `includes`"), and its site has a declaration
+      # key (§4's sealed row). It is a parametric node like a named guard: its body is never minted,
+      # `instancesFor` mints its instances, `project` delivers them. Its `meta.loc` is the declaration key
+      # the include member stamped (`unnamedSite`), so its id renders that key (7gp66 OQ4 (b′)). Every
+      # read is under `tryEval`, as `isContentElem`'s are: a refused element stays refused at its site.
+      isPlacedGuard =
+        elem:
+        let
+          r = builtins.tryEval (
+            builtins.isAttrs elem
+            && isGuardLeaf elem
+            # A carrier (a split aspect's value) keeps its merge position and stays sealed (spec OQ2).
+            && !(elem ? fragments)
+            && builtins.isList ((elem.meta or { }).loc or null)
+            && builtins.elem "includes" elem.meta.loc
+          );
+        in
+        r.success && r.value;
+      placedGuardId = elem: idOf elem.meta.loc;
+      anonGuardsOf =
+        host: v:
+        let
+          ok = builtins.tryEval (
+            builtins.isAttrs v && !(isGuardLeaf v) && builtins.isList (v.includes or [ ])
+          );
+        in
+        if !(ok.success && ok.value) then
+          [ ]
+        else
+          map (elem: {
+            name = placedGuardId elem;
+            value = {
+              parent = host;
+              value = elem;
+            };
+          }) (builtins.filter isPlacedGuard (v.includes or [ ]));
+      anonGuards = builtins.listToAttrs (
+        builtins.concatMap (e: anonGuardsOf (idOf e.path) e.value) entries
+        ++ builtins.concatLists (
+          builtins.attrValues (builtins.mapAttrs (id: a: anonGuardsOf id a.value) anon)
+        )
+      );
 
       # THE PARENT EDGE, taken from the walk position the entry already carries. `null` means ROOT
       # and nothing else: a one-segment walk path IS a root of this container, so the value cannot
@@ -307,7 +354,8 @@ rec {
             value = if builtins.length e.path <= 1 then null else idOf (prelude.init e.path);
           }) entries
         )
-        // builtins.mapAttrs (_: s: s.parent) anon;
+        // builtins.mapAttrs (_: s: s.parent) anon
+        // builtins.mapAttrs (_: g: g.parent) anonGuards;
 
       # ── the INCLUDE edges ──────────────────────────────────────────────────────────────────────
       #
@@ -395,6 +443,33 @@ rec {
             throw "${includesDoor id i}: an include element writes `id', which is reserved on an include element: an include element is never keyed by an `id' it writes. Declare the node as an aspect and include it, or remove the definition."
           else
             { kind = "content"; }
+        else if
+          builtins.isAttrs elem
+          && !(elem ? fragments)
+          && elem ? __mint
+          && builtins.isList ((elem.meta or { }).loc or null)
+          && !(builtins.elem "includes" (builtins.tail elem.meta.loc))
+        then
+          # G5: a by-value include of a NAMED guard is an edge to its declaration when the value is that
+          # declaration's, decided as `isCanonical` decides a typed aspect's: its declared path names a guard
+          # node of this tree, its term mint is that node's, and its field set is unchanged (design §4: a `//`
+          # that changes the name set is not the minted value). Any other is refused by name.
+          let
+            k = render elem.meta.loc;
+            c = localNodes.${k} or null;
+          in
+          if
+            c != null
+            && isGuardLeaf c
+            && (c.__mint or null) == elem.__mint
+            && builtins.attrNames elem == builtins.attrNames c
+          then
+            {
+              kind = "local";
+              target = qualify k;
+            }
+          else
+            throw "${includesDoor id i}: a guard placed by value names the declared path `${k}', and it is not that guard of this tree (no guard node is declared there, its term was checked elsewhere, or its fields were changed by an edit): include the guard by key, or write it at this position as its own declaration."
         else
           { kind = "sealed"; };
 
@@ -483,7 +558,12 @@ rec {
             && (applied || !(isNamedContent elem) || found != null);
           target = if found != null then found.id else contentId parent p elem;
         in
-        if r.kind == "content" then
+        if r.kind == "sealed" && !applied && hasParent && isPlacedGuard elem then
+          {
+            kind = "local";
+            target = placedGuardId elem;
+          }
+        else if r.kind == "content" then
           # On the applied stratum, a named sighting's record (`info`: its id, its §2 key `k2`, whether it
           # joins a static class), so a reader that needs no id (no second sighting at its key) never forces
           # one. Tested on the `name` position first, so an unnamed site never reads the vertex's index, and
@@ -625,7 +705,9 @@ rec {
               expectList (memberDoor id) "includes" (declValue id v "`includes`" inc)
             )
           );
-      declOf = builtins.mapAttrs declInfo (prelude.filterAttrs (_: isGuardLeaf) walkNodeData);
+      declOf = builtins.mapAttrs declInfo (
+        prelude.filterAttrs (_: isGuardLeaf) walkNodeData // builtins.mapAttrs (_: g: g.value) anonGuards
+      );
 
       # A whole value's include sites: a node's, or an applied instance body's (`includeSitesOfInstance`).
       # `id` names the value in a refusal only. A guard leaf's are its declaration's members.
@@ -1300,7 +1382,8 @@ rec {
               a.value.includes or includesDefault
             )
           )
-        ) anon;
+        ) anon
+        // builtins.mapAttrs (id: _: declOf.${id}.sites) anonGuards;
 
       # The top-level sites with their positions, which is what each projection selects over.
       topSites =

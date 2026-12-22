@@ -727,8 +727,9 @@ in
   # advice is "undo a feature you were invited to use".
   flake.tests.graph-facts.test-inline-include-content-is-published-not-refused = {
     expr = {
-      # The module function, the unnamed literal and the named literal (its class) are nodes, so each
-      # is an edge to its node; the guard leaf and the guard record are not…
+      # The module function, the unnamed literal, the named literal (its class) and the two placed
+      # guards (anonymous parametric declarations, keyed at their positions) are nodes, so each is an
+      # edge to its node…
       # The named literal is its class's node (den-hoag-qxip5), read by shape: its id carries a source position.
       edges = map (
         e: if builtins.match "@/includes/batt@.*" e != null then "named" else e
@@ -737,8 +738,8 @@ in
       unresolvedPositions = inlineFacts.unresolvedIncludesOf."app";
       # The whole relation EVALUATES — the reading that used to throw.
       relationEvaluates = caught (builtins.deepSeq inlineFacts.includesOf true);
-      # The DEFAULT path too: a bare closure with the opt-in OFF is wrapped by the type, and is
-      # still inline content rather than an edge.
+      # The DEFAULT path too: a bare closure with the opt-in OFF is wrapped by the type into a guard
+      # placed at the position, so it is an edge to that anonymous node.
       defaultWrappedEdges = wrappedIncludeFacts.includesOf."app";
       defaultWrappedUnresolved = wrappedIncludeFacts.unresolvedIncludesOf."app";
       # WITNESS: the elements really are there to be indexed back to, so "unresolved" names
@@ -749,15 +750,14 @@ in
       edges = [
         "app/includes/[\"a:2\",\"aspects\",\"app\",\"includes\",0]"
         "named"
+        "app/includes/[\"a:2\",\"aspects\",\"app\",\"includes\",2]"
         "app/includes/[\"a:2\",\"aspects\",\"app\",\"includes\",3]"
+        "app/includes/[\"a:2\",\"aspects\",\"app\",\"includes\",4]"
       ];
-      unresolvedPositions = [
-        2
-        4
-      ];
+      unresolvedPositions = [ ];
       relationEvaluates = true;
-      defaultWrappedEdges = [ ];
-      defaultWrappedUnresolved = [ 0 ];
+      defaultWrappedEdges = [ "app/includes/[\"a:2\",\"aspects\",\"app\",\"includes\",0]" ];
+      defaultWrappedUnresolved = [ ];
       declaredCount = 5;
     };
   };
@@ -1270,23 +1270,19 @@ in
         u = [ ];
         n = 1;
       };
+      # A guard placed at an include is an anonymous parametric node (den-hoag-42j86): an edge.
       guardDefault = {
-        u = [ 0 ];
+        u = [ ];
         n = 1;
       };
-      # The named `batt` (shapesA's second element) is its class's node (den-hoag-qxip5), so an edge.
+      # The named `batt` (shapesA's second element) is its class's node (den-hoag-qxip5), and the
+      # placed guards are anonymous parametric nodes, so every position is an edge.
       shapesTwoDefs = {
-        u = [
-          3
-          5
-        ];
+        u = [ ];
         n = 6;
       };
       shapesTwoDefsNested = {
-        u = [
-          0
-          2
-        ];
+        u = [ ];
         n = 6;
       };
       twoDefsUnderOrigin = {
@@ -1625,7 +1621,8 @@ in
 
   # ── THE INCLUDE SITES: one ordered, classified relation over include positions ───────────────
   # `includeSitesOf.<id>` is every include position of a node, in declared order, classified local /
-  # foreign / content (recursing into the element's own `includes`) / sealed. A consumer that
+  # foreign / content (recursing into the element's own `includes`) / sealed; a guard placed at a
+  # position is a local edge to its anonymous parametric node (den-hoag-42j86). A consumer that
   # delivers inline content walks it, so it must never have to re-run the resolver.
   flake.tests.graph-facts.test-include-sites-classify-every-position-in-order =
     let
@@ -1685,7 +1682,10 @@ in
               }
             ];
           }
-          { kind = "sealed"; }
+          {
+            kind = "local";
+            target = "a/includes/[\"a:2\",\"aspects\",\"a\",\"includes\",3]";
+          }
         ];
         b = [ ];
       };
@@ -1693,7 +1693,8 @@ in
 
   # ★ A SPLIT ASPECT'S COERCED PART IS CONTENT. `aspectType` turns a function definition that is one
   # of several definitions of an aspect into `{ includes = [ f ]; }`; that element is static content
-  # and its own includes resolve. A `{ host, ... }:` element is SEALED. A split whose second
+  # and its own includes resolve. A guard element is an anonymous parametric node, an edge; a guard
+  # CARRIER placed by value (a split aspect's value) stays SEALED (den-hoag-42j86 OQ2). A split whose second
   # definition is `{ host, ... }:` makes the node itself a guard leaf, with no include sites.
   flake.tests.graph-facts.test-include-sites-split-aspect-shapes =
     let
@@ -1733,7 +1734,12 @@ in
               };
           }
         ];
-        sealedAtPosition = sites [ { aspects.p.includes = [ hostFn ]; } ];
+        guardAtPosition = sites [ { aspects.p.includes = [ hostFn ]; } ];
+        carrierAtPosition = sites [
+          ({ config, ... }: { aspects.p.includes = [ config.aspects.s ]; })
+          { aspects.s.nixos.marks = [ "attr" ]; }
+          { aspects.s = hostFn; }
+        ];
         splitHostIsGuardLeaf = aspects.isGuardLeaf (data [
           attr
           { aspects.p = hostFn; }
@@ -1765,7 +1771,13 @@ in
             target = "ssh";
           }
         ];
-        sealedAtPosition = [ { kind = "sealed"; } ];
+        guardAtPosition = [
+          {
+            kind = "local";
+            target = "p/includes/[\"a:2\",\"aspects\",\"p\",\"includes\",0]";
+          }
+        ];
+        carrierAtPosition = [ { kind = "sealed"; } ];
         splitHostIsGuardLeaf = true;
         splitHostSites = [ ];
         singleHostIsGuardLeaf = true;

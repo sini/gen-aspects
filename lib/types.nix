@@ -1272,6 +1272,71 @@ let
       (includeEntryCoercedAt includeSite (aspectSubmodule cnf) stampIncludeSite)
       (includeEntryCoerced (aspectSubmodule cnf) restampCopy)
     ];
+  # A guard record placed at an include position is an ANONYMOUS DECLARATION, keyed at its declaration
+  # address like every unnamed element (`unnamedSite`): it is routed through the include member that
+  # receives the seed's `declAt` (gen-merge `nests.declAt`), and the guard is checked and stamped from
+  # the tree's own record. Without an address (a called fold) it keeps the merge loc, as `stampUnnamed`
+  # leaves an unaddressed element unstamped.
+  placedGuardMember =
+    cnf:
+    let
+      inner = merge.submodule {
+        options.guard = merge.mkOption { type = merge.types.raw; };
+        options.site = merge.mkOption { type = merge.types.raw; };
+      };
+      vocab = keyVocab cnf (builtins.attrNames ((aspectSubmodule cnf).getSubOptions [ ])) // {
+        nesting = null;
+      };
+      t = includeEntryCoerced inner (
+        d:
+        d
+        // {
+          value =
+            {
+              prefix ? [ ],
+              ...
+            }:
+            {
+              config.guard = removeAttrs d.value [ "meta" ];
+              config.site = if d ? declAt then unnamedSite d prefix else prefix;
+            };
+        }
+      );
+      post =
+        file: c:
+        GT.checkGuardIn vocab c.site cnf "aspect `${prelude.concatStringsSep "." c.site}`" c.guard
+        // {
+          name = prelude.last c.site;
+          meta = {
+            loc = c.site;
+            inherit file;
+          };
+        };
+      fileOf = defs: (builtins.head defs).file or "<unknown>";
+    in
+    merge.types.defineType (
+      t
+      // {
+        mergeDefs = {
+          __functor =
+            _: loc: defs:
+            post (fileOf defs) (t.mergeDefs loc defs);
+          threaded =
+            ev: loc: defs:
+            post (fileOf defs) (t.mergeDefs.threaded ev loc defs);
+        };
+      }
+    );
+  # A guard record stamped at a NAMED position (its `meta.loc` has no `includes` segment past the
+  # first): a by-value include of a named guard, a reference candidate `facts.nix` resolves (G5).
+  isNamedGuardValue =
+    v:
+    builtins.isAttrs v
+    && (v.__guard or false)
+    && !(v ? fragments)
+    && v ? __mint
+    && builtins.isList ((v.meta or { }).loc or null)
+    && !(builtins.elem "includes" (builtins.tail v.meta.loc));
   includesElemTypeOver =
     cnf: alternatives:
     mkUnion "includesElem" cnf {
@@ -1290,6 +1355,12 @@ let
         in
         if builtins.length defs == 1 && builtins.isAttrs v && (v.__keyRef or false) then
           { value = v; }
+        else if builtins.length defs == 1 && isNamedGuardValue v then
+          { value = v; }
+        else if
+          builtins.length defs == 1 && builtins.isAttrs v && (v.__guard or false) && !(v ? fragments)
+        then
+          { member = placedGuardMember cnf; }
         else if builtins.length defs == 1 && isTypedAspect v && isContentCopy v then
           { member = builtins.elemAt alternatives 3; }
         else if cnf.rejectBareModuleInclude && builtins.length defs == 1 && isBareModuleInclude then

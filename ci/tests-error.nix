@@ -2381,4 +2381,52 @@ in
           exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
         );
   };
+
+  # G5 (den-hoag-42j86): a guard placed BY VALUE resolves to the named guard only when its declared
+  # path names a guard node of this tree, its term mint is that node's and its field set is
+  # unchanged (design §4: a `//` that changes the name set is not the minted value). Any other is
+  # refused by name at its element. RED (no field-set test): `edited` and `addIncludes` resolve to
+  # `n` and the edit is dropped at rc 0; (no G5 arm): all three are a second anonymous node.
+  flake.testsError.placed-guard-by-value =
+    let
+      inherit (aspects) guard pred;
+      cnf = {
+        keySemantics.nixos.category = "class";
+        nodeKinds.host = true;
+      };
+      sitesWith =
+        edit:
+        (aspects.graphFacts cnf
+          (genMerge.evalModuleTree { } [
+            ((aspects.mkAspectSchema cnf).mkAspectModule { })
+            (
+              { config, ... }:
+              {
+                aspects.a.includes = [ (edit config.aspects.n) ];
+                aspects.n = guard (pred.has "host") { nixos.marks = [ "n" ]; };
+              }
+            )
+          ]).config.aspects
+        ).includeSitesOf.a;
+      notThatGuard =
+        k:
+        "gen-aspects.includes (aspect 'a', include position 0): a guard placed by value names the declared path `${k}', and it is not that guard of this tree (no guard node is declared there, its term was checked elsewhere, or its fields were changed by an edit): include the guard by key, or write it at this position as its own declaration.";
+    in
+    {
+      test-a-rekeyed-guard-value-is-refused-by-name = thrown (sitesWith (
+        n:
+        n
+        // {
+          meta = n.meta // {
+            loc = [ "nope" ];
+          };
+        }
+      )) (exactly (notThatGuard "nope"));
+      test-an-edited-guard-value-is-refused-by-name = thrown (sitesWith (
+        n: n // { description = "edited"; }
+      )) (exactly (notThatGuard "n"));
+      test-a-guard-value-with-includes-added-is-refused-by-name = thrown (sitesWith (
+        n: n // { includes = [ "z" ]; }
+      )) (exactly (notThatGuard "n"));
+    };
 }
