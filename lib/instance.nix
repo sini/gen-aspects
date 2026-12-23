@@ -180,7 +180,7 @@ let
     cnf: aspects: suppliers: containment: scopes:
     let
       core = graphCore cnf aspects;
-      inherit (core.facts) nodeData includeSitesOf;
+      inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
       mintAt = mint cnf;
       rdoor = "gen-aspects.instancesFor";
@@ -540,8 +540,12 @@ let
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
-          # static targets: their parametric reach, resolved at node scope
-          statics = paramsFrom (builtins.filter (r: !(isGuardLeaf nodeData.${r})) targets);
+          # static targets: their parametric reach, resolved at node scope. A placed guard is not minted
+          # on a vertex's account: under a bound occurrence its binding is undecided (den-hoag-vy2fy), so
+          # it is minted only where the node's own static closure reaches it, and refused elsewhere.
+          statics = builtins.filter (r: !(placedGuards ? ${r})) (
+            paramsFrom (builtins.filter (r: !(isGuardLeaf nodeData.${r})) targets)
+          );
         };
       # A descendant is tried only when the aspect takes the coordinate of every LEVEL its chain crosses
       # below what the reading node binds (den-hoag-8g2rn T1, den v1's fan-out): a {dot} aspect does not

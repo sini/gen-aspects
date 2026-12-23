@@ -53,6 +53,52 @@ let
       marks = x.entry.nixos.marks or null;
     }) rel.vertices;
   anon = owner: i: "${owner}/includes/[\"a:1\",\"aspects\",\"${owner}\",\"includes\",${toString i}]";
+  # A two-member host: `a` contains users `u1` and `u2`; `memPlaced` is a vertex bound to `u1` that
+  # includes the plain `Pplaced`, which holds a placed `{ host, user }` guard.
+  hu = pred.all [
+    (pred.has "host")
+    (pred.has "user")
+  ];
+  twoUser = [
+    {
+      aspects.Pplaced = marked "Pplaced" // {
+        includes = [ (guard hu (marked "Qplaced")) ];
+      };
+      aspects.memPlaced = guard (pred.all [
+        (pred.has "user")
+        (pred.eq [ "user" ] "v-u1")
+      ]) (marked "memPlaced" // { includes = [ "Pplaced" ]; });
+    }
+  ];
+  relTwo =
+    members:
+    let
+      rec0 = parent: key: x: {
+        inherit parent key;
+        identity = src x;
+        marked = false;
+        bindings = { };
+      };
+    in
+    aspects.instancesFor cnf (valuesOf twoUser).aspects
+      {
+        suppliers = {
+          ${src "a"}.host = "v-a";
+          ${src "u1"}.user = "v-u1";
+          ${src "u2"}.user = "v-u2";
+        };
+        containment = {
+          a = rec0 null "host" "a";
+          u1 = rec0 "a" "user" "u1";
+          u2 = rec0 "a" "user" "u2";
+        };
+      }
+      {
+        n = {
+          inherit members;
+          sources.host = src "a";
+        };
+      };
 
   one = [
     {
@@ -99,6 +145,33 @@ let
 in
 {
   flake.tests.placed-guard = {
+    # A placed guard reached only UNDER A BOUND OCCURRENCE (a vertex bound to `u1` reaching the plain
+    # `Pplaced`) is neither minted nor declined at the node: its binding there is undecided
+    # (den-hoag-vy2fy), so gen-delivery refuses its site as sealed. Reached through the node's own static
+    # closure it is minted over both users, alone or beside the bound path. RED (minting it on the
+    # vertex's account, as the static-node rule does a named guard): `bound` reads 2 instances.
+    test-a-placed-guard-under-a-bound-occurrence-is-not-minted =
+      let
+        q = anon "Pplaced" 0;
+        count = r: builtins.length (r.reaches.n.${q} or [ ]);
+      in
+      {
+        expr = {
+          bound = count (relTwo [ "memPlaced" ]);
+          boundDeclined = builtins.elem q (relTwo [ "memPlaced" ]).declined.reaches.n;
+          unbound = count (relTwo [ "Pplaced" ]);
+          mixed = count (relTwo [
+            "Pplaced"
+            "memPlaced"
+          ]);
+        };
+        expected = {
+          bound = 0;
+          boundDeclined = false;
+          unbound = 2;
+          mixed = 2;
+        };
+      };
     # A1: the placed guard is a node, its site a local edge to it, its parent the host; the relation
     # mints it at `box` and declines it at `bare`. RED (base): the site is `sealed`, no node.
     test-a-placed-guard-is-a-node-with-a-site-edge =

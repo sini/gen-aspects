@@ -1455,12 +1455,15 @@ rec {
       # The dead-nested view (ADR-0012 clause 2: a view has a name and a defining query): the nested
       # aspects whose subtree delivers nothing.
       deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
+      # The placed guards' ids, as a set: the instance relation mints one only at node scope (lib/instance.nix).
+      placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
     in
     {
       facts = {
         inherit
           nodes
           parentOf
+          placedGuards
           includeSitesOf
           includesOf
           foreignIncludesOf
