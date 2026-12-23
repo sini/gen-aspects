@@ -212,7 +212,16 @@ rec {
       # The category reader, bound once per graph: `keyCategory cnf` passes the cnf door here, not
       # once per key.
       catOf = keyCategory cnf;
-      walked = walkSkipping (k: catOf k == "class") aspects;
+      # Every DECLARED key (class, channel, facet) is skipped: a declared key is never freeform, so its
+      # value is content, never a nested aspect, and reading it would merge (force) its definitions.
+      walked = walkSkipping (
+        k:
+        builtins.elem (catOf k) [
+          "class"
+          "channel"
+          "facet"
+        ]
+      ) aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       entries = builtins.filter (e: !(e ? edge)) walked;
       edgeEntries = builtins.filter (e: e ? edge) walked;

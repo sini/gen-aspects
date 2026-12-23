@@ -165,10 +165,12 @@ let
       # parent before children. An edge entry is a position, never a node.
       walk = collectEntries (_: false) [ ] [ ];
       # `walkSkipping skip aspects`: the same walk, never reading a key `skip` names inside an
-      # aspect. `graphCore` skips the class keys, whose `deferredModule` value holds neither a nested
-      # aspect nor a guard leaf, so the node set is unchanged and an unreached aspect's class
-      # definitions are not forced (README, "evaluated only when the consuming NixOS evaluation
-      # imports it").
+      # aspect. `graphCore` skips every declared key (class, channel, facet). A declared key's value is
+      # content and never a nested aspect, so the skip has two effects. First, an unreached aspect's
+      # class, channel or facet definitions are not forced (README, "evaluated only when the consuming
+      # NixOS evaluation imports it"). Second, a channel or facet value that carries a `name`
+      # attribute is never read as a nested aspect. `walk` (and so `flatten`) takes no cnf and skips
+      # nothing, so it still reads such a value as a node (den-hoag-f4yqv).
       walkSkipping = skip: collectEntries skip [ ] [ ];
     };
 in
