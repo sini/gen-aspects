@@ -1342,12 +1342,12 @@ let
         // {
           value =
             {
-              prefix ? [ ],
+              _prefix ? [ ],
               ...
             }:
             {
               config.guard = removeAttrs d.value [ "meta" ];
-              config.site = if d ? declAt then unnamedSite d prefix else prefix;
+              config.site = if d ? declAt then unnamedSite d _prefix else _prefix;
             };
         }
       );
