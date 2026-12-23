@@ -464,6 +464,29 @@ in
         "R"
       ];
     };
+    # A CLASS key whose every definition discharges is the class's declared absence, `null`, not the lazy
+    # freeform field's refusal: it is a declared option (`classOptions`, default `null`). The twin is T4
+    # itself, the same plain definition with no guard beside it. RED (the class key folded as untyped
+    # content, main before the declared law): refused where read, "no definitions after priority resolution".
+    test-all-discharged-class-key-is-t4s-null = {
+      expr =
+        let
+          defs = [
+            (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+            { classTwo = genMerge.mkIf false { s = "S"; }; }
+          ];
+        in
+        {
+          carrier = try (fireMain quiet defs).classTwo;
+          t4 =
+            try
+              (mkSchemaEval { modules = [ (plain (builtins.elemAt defs 1)) ]; }).config.aspects.main.classTwo;
+        };
+      expected = {
+        carrier = null;
+        t4 = null;
+      };
+    };
     # The kept field: present in the key set, and its sibling reads beside it (per-field laziness).
     test-all-discharged-field-is-kept = {
       expr = {

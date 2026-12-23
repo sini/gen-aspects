@@ -2114,13 +2114,9 @@ in
             { sub = genMerge.mkIf false { classTwo.s = "S"; }; }
           ]).sub
           (exactly "gen-merge: option `main.sub' has no definitions after priority resolution");
-      test-all-discharged-class-field-refused-where-read =
-        thrown
-          (fireMain { thimble.name = "vault"; } [
-            (cortex { classTwo.r = "R"; })
-            { classTwo = genMerge.mkIf false { s = "S"; }; }
-          ]).classTwo
-          (exactly "gen-merge: option `main.classTwo' has no definitions after priority resolution");
+      # A CLASS key whose every definition discharges is not this refusal: it is the class option's own
+      # absence, `null`, as T4's is (ci/tests `guard-nested-property`
+      # `test-all-discharged-class-key-is-t4s-null`).
       # Survivors that are not all plain attrsets take `anything` whole, so an attrset beside a scalar is
       # its leaf conflict, refused by name. RED (the field level applied to every survivor list): refused
       # instead as definitions `lazyAttrsOf' cannot consume, and the scalar cells in `ci/tests` refuse.
