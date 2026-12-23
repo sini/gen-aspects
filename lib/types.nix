@@ -317,6 +317,9 @@ let
     in
     schema.constructionRelation (c // { minted = c.minted // minted; }) name self;
   t = merge.types;
+  # A class key's declared type (`classOptions`, below), bound once and shared with the guard carrier's
+  # content law (lib/guard.nix `applyGuardScoped`), which folds a class key's survivors by it.
+  classContentType = t.nullOr t.deferredModule;
 
   # THE CONSTRUCTION KEY (den-hoag-xh14j arm (ii)), gen-schema's kind key form: a module that is a
   # construction's own declaration is keyed `<meeting>#<mark>`, the mark its construction's mint
@@ -781,10 +784,11 @@ let
         );
       # ROUTE (a) (den-hoag-3849t): of a plain definition beside a guard, only its `includes` lists are
       # typed, at every aspect position, and a module function at a nested key is coerced into one.
-      # F4(a)'s content law (`types.anything`) merges attrsets per key and scalars by agreement, and
-      # concatenates lists without entering their elements; so the typed contribution adds nothing a
-      # definition did not write, apart from an empty `includes` at a nested position, and no typed
-      # default can meet a fired value. Every other value stays its raw fragment (`remainderOf`).
+      # The carrier's content law (lib/guard.nix `contentLaw`) folds `includes` by its declared list,
+      # which concatenates without entering its elements, a class key by its declared type and any other
+      # key per key; so the typed contribution adds nothing a definition did not write, apart from an
+      # empty `includes` at a nested position, and no typed default can meet a fired value. Every other
+      # value stays its raw fragment (`remainderOf`).
       declaredKeys = sub.getSubOptions [ ];
       # the vocabulary a guard placed at this position is judged under
       guardVocab = keyVocab cnf (builtins.attrNames declaredKeys) // {
@@ -926,65 +930,110 @@ let
       # is not a guard record, and only when there is a position; each plain definition also keeps its
       # remainder as an unconditional fragment, minted over the definition as written (`decl`). A carrier
       # carried by value splices its own fragments.
-      mkGuardCarrier = fold: loc: defs: {
-        __guard = true;
-        fragments =
-          let
-            typed = {
-              kind = "unconditional";
-              coerced = true;
-              # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
-              # only one holding a module function's element is opaque
-              ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
-              body = positionsData (fold (carrierCoerced loc) defs);
-            };
-            isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
-            hasTyped = builtins.any (
-              d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
-            ) defs;
-          in
-          (builtins.foldl'
-            (
-              acc: d:
-              if isGuardRecordDef d then
-                acc
-                // {
-                  fs = acc.fs ++ (if isCarrierValue d.value then d.value.fragments else [ (toFragment loc d) ]);
-                }
-              else
-                {
-                  placed = true;
-                  fs =
-                    acc.fs
-                    ++ (if acc.placed || !hasTyped then [ ] else [ typed ])
-                    ++ (
-                      if builtins.isFunction d.value then
-                        [ ]
-                      else if isPlainDef d then
-                        [
-                          {
+      mkGuardCarrier =
+        fold: loc: defs:
+        let
+          built = carrierFragments fold loc defs;
+        in
+        {
+          __guard = true;
+          fragments = map (p: p.f) built;
+          meta = {
+            inherit loc;
+            file = (builtins.head defs).file or "<unknown>";
+            # the position's declared class keys, first-order: the carrier's content law folds a class
+            # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
+            inherit (guardVocab) classKeys declared;
+            # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
+            files = map (p: p.file) built;
+          };
+          name = prelude.last loc;
+        };
+      carrierFragments =
+        fold: loc: defs:
+        let
+          typed = {
+            kind = "unconditional";
+            coerced = true;
+            # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
+            # only one holding a module function's element is opaque
+            ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
+            body = positionsData (fold (carrierCoerced loc) defs);
+          };
+          isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
+          hasTyped = builtins.any (
+            d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
+          ) defs;
+        in
+        (builtins.foldl'
+          (
+            acc: d:
+            if isGuardRecordDef d then
+              acc
+              // {
+                fs =
+                  acc.fs
+                  ++ (
+                    if isCarrierValue d.value then
+                      prelude.genList (i: {
+                        f = builtins.elemAt d.value.fragments i;
+                        file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
+                      }) (builtins.length d.value.fragments)
+                    else
+                      [
+                        {
+                          f = toFragment loc d;
+                          file = d.file or null;
+                        }
+                      ]
+                  );
+              }
+            else
+              {
+                placed = true;
+                fs =
+                  acc.fs
+                  ++ (
+                    if acc.placed || !hasTyped then
+                      [ ]
+                    else
+                      [
+                        {
+                          f = typed;
+                          file = null;
+                        }
+                      ]
+                  )
+                  ++ (
+                    if builtins.isFunction d.value then
+                      [ ]
+                    else if isPlainDef d then
+                      [
+                        {
+                          f = {
                             kind = "unconditional";
                             body = remainderOf d.value;
                             decl = d.value;
-                          }
-                        ]
-                      else
-                        [ (toFragment loc d) ]
-                    );
-                }
-            )
-            {
-              placed = false;
-              fs = [ ];
-            }
-            defs
-          ).fs;
-        name = prelude.last loc;
-        meta = {
-          inherit loc;
-          file = (builtins.head defs).file or "<unknown>";
-        };
-      };
+                          };
+                          file = d.file or null;
+                        }
+                      ]
+                    else
+                      [
+                        {
+                          f = toFragment loc d;
+                          file = d.file or null;
+                        }
+                      ]
+                  );
+              }
+          )
+          {
+            placed = false;
+            fs = [ ];
+          }
+          defs
+        ).fs;
       # Design Section 3: a context closure handed to gen-aspects is refused by name, naming the gen-rules
       # door and the remedy (ADR-0025). gen-aspects holds terms only. The last sentences state when a
       # closure inside an aspect-position module function's result is lowered: only where the framework
@@ -1544,7 +1593,7 @@ let
         merge.mkOption {
           description = "Class content (deferred module); `null` when the class is declared but never given content";
           default = null;
-          type = t.nullOr t.deferredModule;
+          type = classContentType;
         }
       );
       channelOptions = prelude.genAttrs (keyOf "channel") (
@@ -1954,6 +2003,7 @@ in
     namedSegment
     isTypedAspect
     GT
+    classContentType
     ;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from

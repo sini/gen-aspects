@@ -1,15 +1,17 @@
 # A guard carrier discharges a property marker nested in its definitions (den-hoag-15wnx, ADR-0025 item 1).
 #
-# A carrier's survivors fold by the module system's law for untyped content (lib/guard.nix
-# `applyGuardScoped`). That law reached gen-merge's `anything`, which carried a marker below the top level
-# as data, and one survivor skipped the law altogether; so an `mkIf false`'s content was SERVED and an
-# `mkForce` lost to the plain value it overrides. The survivors now fold as `lazyAttrsOf anything`, whose
-# fields take gen-merge's spine and whose `anything` is nixpkgs'.
+# A carrier's survivors fold by the position's declared law (lib/guard.nix `applyGuardScoped`): a class
+# key by its declared type, so its survivors stay module definitions; a nested aspect key by the same law,
+# one level down. Before that law the survivors were pre-merged as untyped content, which carried a marker
+# below the top level as data, and one survivor skipped the law altogether; so an `mkIf false`'s content
+# was SERVED and an `mkForce` lost to the plain value it overrides.
 #
-# ★ THE REFERENCE IS nixpkgs, RUN IN THE CELL. Each grid cell evaluates the carrier and, beside it, nixpkgs'
-# `types.anything` over the same survivors (the fired record's body when it fires, then the plain
-# definition), written with nixpkgs' own constructors. Each side is its value or "THROWS" (a catchable
-# refusal), so a cell where both engines refuse is a cell too.
+# ★ THE REFERENCE IS T4, RUN IN THE CELL (ADR-0039; Artemis 01MAGVJFBS): the same definitions with no
+# guard (the fired record's body when it fires, then the plain definition), through the aspect type. Each
+# side is read as a class reads it: every class key at the top, `sub` and `sub.sub2` positions through
+# nixpkgs' class evaluation (`classEval`), each reading its value or "THROWS" (a catchable refusal), so a
+# cell where both refuse is a cell too. The grid's leaves are scalars, so it cannot see order: order is
+# pinned by `test-order-*` below, and is T4's at depth-0 class keys only (lib/guard.nix `contentLaw`).
 #
 # THE GRID: carrier shape × depth × wrapper. Shapes: `fire` (the record fires beside the plain definition),
 # `quiet` (it does not: one survivor), `clash` (it fires and writes the plain definition's keys: the
@@ -18,9 +20,8 @@
 #
 # NOT THE GRID, each stated where it is pinned:
 #   · a field whose every definition discharges is KEPT and refused where it is read (T4's lazy field;
-#     ADR-0010 §4(a)), where nixpkgs drops it: `test-all-discharged-field-is-kept` here, and the message in
-#     ci/tests-error.nix `guard-nested-property`. The grid skips those five cells by name (an `mkIf false`
-#     field, `d1` or `c1`, in the plain definition or the record's body).
+#     ADR-0010 §4(a)): `test-all-discharged-field-is-kept` here, and the message in ci/tests-error.nix
+#     `guard-nested-property`. The grid reads those cells as T4 does, a refusal on both sides.
 #   · a top-level priority on the definition itself (depth 0) is discharged by the aspect option before the
 #     carrier exists, so it is outside this law; this unit leaves it as it was.
 #   · a module function or an `includes` at a nested key is a typed position (route (a), den-hoag-3849t),
@@ -30,8 +31,9 @@
 #     writes `stitch.trim`; a construction carrying `__mint`) take `anything` whole:
 #     `test-scalar-survivors-*`, `test-minted-survivor-*` here, the mixed refusal in the error plane.
 #
-# RED: gen-merge's `anything` reverted (the marker as data in 60+ cells); the one-survivor short-circuit
-# restored in lib/guard.nix (every `quiet` cell carrying a marker).
+# RED: the class key folded as untyped content (main before the declared law: the eight `ifFalse` cells
+# whose `mkIf false` sits in a class value); the one-survivor short-circuit restored in lib/guard.nix
+# (every `quiet` cell carrying a marker).
 {
   lib,
   aspects,
@@ -111,40 +113,97 @@ let
           (plain (S.${s}.pl x))
         ];
       }).config.aspects.main;
+  # T4: the same definitions, unguarded, through the aspect type
   reference =
     s: d: w:
     let
-      x = D.${d} (W np).${w};
+      x = D.${d} (W genMerge).${w};
     in
-    np.types.anything.merge [ "main" ] (
-      map (v: {
-        file = "f";
-        value = v;
-      }) ((if s == "quiet" then [ ] else [ (S.${s}.rb x) ]) ++ [ (S.${s}.pl x) ])
-    );
-  # T4's lazy field, where nixpkgs drops the key: pinned below and in the error plane
-  kept = [
-    "fire-d1-ifFalse"
-    "quiet-d1-ifFalse"
-    "quiet-c1-ifFalse"
-    "body-d1-ifFalse"
-    "body-c1-ifFalse"
+    (mkSchemaEval {
+      modules = (if s == "quiet" then [ ] else [ (plain (S.${s}.rb x)) ]) ++ [ (plain (S.${s}.pl x)) ];
+    }).config.aspects.main;
+  classKeys = [
+    "classOne"
+    "classTwo"
   ];
+  # a class value as a class reads it: nixpkgs' class evaluation, freeform, `_module` dropped
+  classEval =
+    m:
+    if m == null then
+      null
+    else
+      removeAttrs
+        (np.evalModules {
+          modules = [
+            { freeformType = np.types.lazyAttrsOf np.types.anything; }
+            m
+          ];
+        }).config
+        [ "_module" ];
+  # the same, for a class that declares `l` a list of strings
+  classEvalL =
+    m:
+    removeAttrs
+      (np.evalModules {
+        modules = [
+          { options.l = np.mkOption { type = np.types.listOf np.types.str; }; }
+          m
+        ];
+      }).config
+      [ "_module" ];
+  # an aspect value with every class key, at any depth, read through `classEval`
+  asContent =
+    v:
+    builtins.mapAttrs (
+      k: x:
+      if builtins.elem k classKeys then
+        classEval x
+      else if builtins.isAttrs x then
+        asContent x
+      else
+        x
+    ) v;
+  # the grid's reading: each class key at the three positions the grid writes, each its value or "THROWS"
+  read =
+    v:
+    lib.mapAttrs
+      (
+        _: at:
+        lib.genAttrs classKeys (
+          k:
+          try (
+            classEval (
+              let
+                n = lib.attrByPath at null v;
+              in
+              if builtins.isAttrs n then n.${k} or null else null
+            )
+          )
+        )
+      )
+      {
+        top = [ ];
+        sub = [ "sub" ];
+        sub2 = [
+          "sub"
+          "sub2"
+        ];
+      };
   grid = lib.listToAttrs (
     lib.concatMap (
       s:
       lib.concatMap (
         d:
-        lib.concatMap (
+        map (
           w:
           let
             n = "${s}-${d}-${w}";
           in
-          lib.optional (!(builtins.elem n kept)) {
+          {
             name = "test-${n}";
             value = {
-              expr = try (carrier s d w);
-              expected = try (reference s d w);
+              expr = try (read (carrier s d w));
+              expected = try (read (reference s d w));
             };
           }
         ) (builtins.attrNames (W np))
@@ -253,12 +312,22 @@ in
 {
   flake.tests.guard-nested-property = grid // {
     # The grid's subject cells, as literals, so a reader sees the value without running the reference.
-    # n4f's shape: an `mkIf false` two keys down is discharged, and its parent stays.
+    # n4f's shape: an `mkIf false` two keys down is discharged, and its parent stays, holding the kept
+    # (refused where read) field, as T4's does.
     test-mkif-false-content-is-not-served = {
-      expr = carrier "fire" "d2" "ifFalse";
+      expr =
+        let
+          v = carrier "fire" "d2" "ifFalse";
+        in
+        {
+          classTwo = classEval v.classTwo;
+          sub = builtins.attrNames v.sub;
+          sub2 = try v.sub.sub2;
+        };
       expected = {
         classTwo.r = "R";
-        sub = { };
+        sub = [ "sub2" ];
+        sub2 = "THROWS";
       };
     };
     # den-hoag-fjdnf (15wnx OQ1 arm α): the typed half of a definition is folded at load and keeps the
@@ -365,29 +434,32 @@ in
     };
     # one survivor takes the law: the marker is discharged, not carried
     test-one-survivor-discharges = {
-      expr = carrier "quiet" "d1" "ifTrue";
+      expr = asContent (carrier "quiet" "d1" "ifTrue");
       expected.sub.classTwo.s = "S";
     };
     # a priority at a nested key ranges over the fired record's content: `mkForce` beats the record's
     # `R`, `mkDefault` loses to it
     test-nested-priority-ranges-over-the-fired-record = {
       expr = {
-        force = (carrier "clash" "d1" "force").sub.classTwo.s;
-        default = (carrier "clash" "d1" "default").sub.classTwo.s;
+        force = (classEval (carrier "clash" "d1" "force").sub.classTwo).s;
+        default = (classEval (carrier "clash" "d1" "default").sub.classTwo).s;
       };
       expected = {
         force = "S";
         default = "R";
       };
     };
-    # mkOrder on a list across the record and the plain definition: F1(b)'s concatenation, ordered as
-    # the module system orders it (nixpkgs' `anything` refuses two lists, so this one is a literal)
+    # mkOrder on a list across the record and the plain definition, at a depth-0 class key: the class
+    # declares `l` a `listOf`, the declared concatenation (nixpkgs' `anything` refuses two lists), and the
+    # survivors reach it in T4's order, so `mkBefore` puts the plain definition first.
     test-order-across-the-record-and-the-plain-definition = {
-      expr = fireMain fires [
-        (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.l = [ "R" ]; })
-        { classTwo.l = genMerge.mkBefore [ "S" ]; }
-      ];
-      expected.classTwo.l = [
+      expr =
+        classEvalL
+          (fireMain fires [
+            (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.l = [ "R" ]; })
+            { classTwo.l = genMerge.mkBefore [ "S" ]; }
+          ]).classTwo;
+      expected.l = [
         "S"
         "R"
       ];
@@ -396,7 +468,7 @@ in
     test-all-discharged-field-is-kept = {
       expr = {
         keys = builtins.attrNames (carrier "fire" "d1" "ifFalse");
-        sibling = (carrier "fire" "d1" "ifFalse").classTwo.r;
+        sibling = (classEval (carrier "fire" "d1" "ifFalse").classTwo).r;
       };
       expected = {
         keys = [
@@ -410,10 +482,12 @@ in
     # on both engines.
     test-list-element-marker-is-carried-as-nixpkgs-carries-it = {
       expr = try (
-        fireMain quiet [
-          (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
-          { classTwo.l = [ (genMerge.mkIf false "x") ]; }
-        ]
+        asContent (
+          fireMain quiet [
+            (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+            { classTwo.l = [ (genMerge.mkIf false "x") ]; }
+          ]
+        )
       );
       expected = {
         classTwo.l = [
@@ -473,10 +547,12 @@ in
     };
     # LIVE CONTROL: no marker, the guard fires; served alike before and after
     test-control-no-marker = {
-      expr = fireMain fires [
-        (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
-        { sub.classTwo.s = "S"; }
-      ];
+      expr = asContent (
+        fireMain fires [
+          (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+          { sub.classTwo.s = "S"; }
+        ]
+      );
       expected = {
         classTwo.r = "R";
         sub.classTwo.s = "S";
