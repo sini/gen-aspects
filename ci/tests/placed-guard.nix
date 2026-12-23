@@ -64,6 +64,9 @@ let
       aspects.Pplaced = marked "Pplaced" // {
         includes = [ (guard hu (marked "Qplaced")) ];
       };
+      aspects.D = marked "D" // {
+        includes = [ "Pplaced" ];
+      };
       aspects.memPlaced = guard (pred.all [
         (pred.has "user")
         (pred.eq [ "user" ] "v-u1")
@@ -148,7 +151,7 @@ in
     # A placed guard reached only UNDER A BOUND OCCURRENCE (a vertex bound to `u1` reaching the plain
     # `Pplaced`) is neither minted nor declined at the node: its binding there is undecided
     # (den-hoag-vy2fy), so gen-delivery refuses its site as sealed. Reached through the node's own static
-    # closure it is minted over both users, alone or beside the bound path. RED (minting it on the
+    # closure it is minted over both users, alone or beside the bound path, in either member order. RED (minting it on the
     # vertex's account, as the static-node rule does a named guard): `bound` reads 2 instances.
     test-a-placed-guard-under-a-bound-occurrence-is-not-minted =
       let
@@ -164,12 +167,28 @@ in
             "Pplaced"
             "memPlaced"
           ]);
+          # the member SET decides, never its order (gate C2)
+          mixedRev = count (relTwo [
+            "memPlaced"
+            "Pplaced"
+          ]);
+          diamond = count (relTwo [
+            "D"
+            "memPlaced"
+          ]);
+          diamondRev = count (relTwo [
+            "memPlaced"
+            "D"
+          ]);
         };
         expected = {
           bound = 0;
           boundDeclined = false;
           unbound = 2;
           mixed = 2;
+          mixedRev = 2;
+          diamond = 2;
+          diamondRev = 2;
         };
       };
     # A1: the placed guard is a node, its site a local edge to it, its parent the host; the relation
