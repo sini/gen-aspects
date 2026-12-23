@@ -104,11 +104,6 @@ let
   # is memory, not the evaluator stack, so no moving ceiling sits under the constant; the budget only
   # has to be far above any include nesting written as configuration.
   includeSitesMaxDepth = 256;
-  # A vertex's AUTHORED body, the one identity and the include sites are computed from: `fired`, which
-  # `instancesFor` publishes beside the presented `entry` (lib/types.nix `presentEntry`). A vertex
-  # stating only `entry` was built by hand and never presented, so its `entry` is that body; `none`
-  # where it states neither.
-  bodyOf = v: none: v.fired or v.entry or none;
 
   # A parametric declaration's context-free include element is resolved once, at the declaration
   # (`declSites` below), so a refusal there is the declaration's: it names the aspect and the
@@ -1132,11 +1127,15 @@ rec {
             }
         else
           null;
-      # One vertex's applied sightings; a vertex whose `includes` refuses contributes none.
+      # One vertex's applied sightings; a vertex whose `includes` refuses contributes none. They are read
+      # off its AUTHORED body, `fired`, which `instancesFor` publishes beside the presented `entry`
+      # (lib/types.nix `presentEntry`), so presenting moves no id; a vertex stating only `entry` was built
+      # by hand and never presented, so its `entry` is that body. Spelled as two selects, not a helper's
+      # application, which costs two thunks per vertex on every walk.
       appliedRecsOf =
         vertices: iid:
         let
-          e = bodyOf vertices.${iid} null;
+          e = vertices.${iid}.fired or vertices.${iid}.entry or null;
           l = listOr (e.includes or includesDefault);
           recs = recsFromWith appliedNamed true iid null null [ ] [ ] [ ] l;
           # What `classing` forces of a vertex, at any depth: its record spine, addresses and `name`
@@ -1459,7 +1458,7 @@ rec {
     else
       iid:
       let
-        e = bodyOf instances.vertices.${iid} { };
+        e = instances.vertices.${iid}.fired or instances.vertices.${iid}.entry or { };
       in
       if builtins.isAttrs e then at iid e else [ ]
   );

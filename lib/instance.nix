@@ -519,6 +519,12 @@ let
           )
         );
 
+      vertexFields = {
+        formals = null;
+        entry = null;
+        fired = null;
+        scope = null;
+      };
       # ── a vertex: one record per mint, whose body is classified once ──
       mintOne =
         a: t:
@@ -727,14 +733,9 @@ let
       );
     in
     builtins.seq containmentChecked {
-      vertices = builtins.mapAttrs (_: m: {
-        inherit (m)
-          formals
-          entry
-          fired
-          scope
-          ;
-      }) final.seen;
+      # a vertex's published fields, shared with its mint record rather than re-selected, so publishing
+      # `fired` beside `entry` allocates nothing per vertex
+      vertices = builtins.mapAttrs (_: builtins.intersectAttrs vertexFields) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
       inherit reaches nestedAt containment;
       # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
