@@ -278,9 +278,11 @@ let
       containment = { };
     } scopes;
   vertexCount = rr: builtins.length (builtins.attrNames rr.vertices);
+  # the instance's authored class content, read off the fired body (`entry` presents it as the class
+  # option's fold, a module)
   marksAt =
     rr: n: a:
-    map (id: rr.vertices.${id}.entry.classOne.marks) rr.reaches.${n}.${a};
+    map (id: rr.vertices.${id}.fired.classOne.marks) rr.reaches.${n}.${a};
   siblings = placed {
     x = marked "x";
     y = marked "y";

@@ -71,6 +71,7 @@
   GT,
   graphCore,
   aspectId,
+  presentEntry,
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
@@ -106,6 +107,7 @@ let
     cnf:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
+      present = presentEntry cnf;
     in
     scope: aspect: context: sources: value:
     let
@@ -152,12 +154,20 @@ let
       refuse "was handed a source for formal(s) `${names notIdentity}` that is not an identity (`<kind>:<sha256>`); hand the identity of the entity or argument binding that supplied it, never its value."
     else
       let
-        fired = applyGuardScopedCore { inherit context sources scope; } value;
+        firing = applyGuardScopedCore { inherit context sources scope; } value;
       in
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
-        entry = fired.value;
-        inherit (fired) scope;
+        # the fired body with its class values in the class option's representation (`presentEntry`),
+        # labelled by the aspect's own coordinates, never the instance id
+        entry = present {
+          loc = value.meta.loc or [ "<instance>" ];
+          file = value.meta.file or "<unknown-file>";
+        } firing.value;
+        # the fired body as authored: identity (the applied stratum's sightings, digests and joins) and
+        # the include sites are computed from it, so presenting `entry` moves no id
+        fired = firing.value;
+        inherit (firing) scope;
         inherit formals;
       };
   instancesForRecord = prelude.door {
@@ -518,7 +528,7 @@ let
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
           };
-          targets = locals (core.instanceSites a i.entry);
+          targets = locals (core.instanceSites a i.fired);
           params = builtins.filter (r: mintable nodeData.${r}) targets;
         in
         {
@@ -526,6 +536,7 @@ let
             id
             formals
             entry
+            fired
             scope
             ;
           inherit tuple params;
@@ -720,6 +731,7 @@ let
         inherit (m)
           formals
           entry
+          fired
           scope
           ;
       }) final.seen;

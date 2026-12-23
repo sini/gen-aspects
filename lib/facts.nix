@@ -104,6 +104,11 @@ let
   # is memory, not the evaluator stack, so no moving ceiling sits under the constant; the budget only
   # has to be far above any include nesting written as configuration.
   includeSitesMaxDepth = 256;
+  # A vertex's AUTHORED body, the one identity and the include sites are computed from: `fired`, which
+  # `instancesFor` publishes beside the presented `entry` (lib/types.nix `presentEntry`). A vertex
+  # stating only `entry` was built by hand and never presented, so its `entry` is that body; `none`
+  # where it states neither.
+  bodyOf = v: none: v.fired or v.entry or none;
 
   # A parametric declaration's context-free include element is resolved once, at the declaration
   # (`declSites` below), so a refusal there is the declaration's: it names the aspect and the
@@ -1131,7 +1136,7 @@ rec {
       appliedRecsOf =
         vertices: iid:
         let
-          e = vertices.${iid}.entry or null;
+          e = bodyOf vertices.${iid} null;
           l = listOr (e.includes or includesDefault);
           recs = recsFromWith appliedNamed true iid null null [ ] [ ] [ ] l;
           # What `classing` forces of a vertex, at any depth: its record spine, addresses and `name`
@@ -1454,7 +1459,7 @@ rec {
     else
       iid:
       let
-        e = instances.vertices.${iid}.entry or { };
+        e = bodyOf instances.vertices.${iid} { };
       in
       if builtins.isAttrs e then at iid e else [ ]
   );

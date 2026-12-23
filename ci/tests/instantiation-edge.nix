@@ -179,7 +179,8 @@ let
     let
       x = wRel p;
     in
-    map (i: x.vertices.${i}.entry.nixos.marks) x.reaches.server.p;
+    # the authored class content, off the fired body (`entry` presents it as the class option's fold)
+    map (i: x.vertices.${i}.fired.nixos.marks) x.reaches.server.p;
 in
 {
   flake.tests.instantiation-edge = {
@@ -335,8 +336,10 @@ in
         oneEach = true;
         e1 = [ "e" ];
         isNode = true;
+        # `entry` presented (the class option's representation), `fired` as authored (den-hoag-ciixa)
         vertexFields = [
           "entry"
+          "fired"
           "formals"
           "scope"
         ];

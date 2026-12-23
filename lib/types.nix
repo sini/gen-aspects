@@ -1483,6 +1483,99 @@ let
   hasClassContent =
     v: v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
 
+  # A class key's option type, ONE binding: the static aspect's class option (`classOptions`, below)
+  # and an instance's class value (`presentEntry`) are folded by it, so the two cannot disagree.
+  classValueType = t.nullOr t.deferredModule;
+
+  # presentEntry cnf { loc; file; } entry : an applied entry (an instance's fired body) with each
+  # class VALUE in the class option's representation (den-hoag-ciixa A). A static aspect's class value
+  # reaches a reader as its class option's definition merge of its definitions; an instance's fired
+  # body is data the aspect type never merged, so its class values were the bare authored values,
+  # one or two import levels shallower than a static twin's. A terminal defines an option's values in
+  # reverse breadth-first order over the import tree, so equal delivery positions became different
+  # definition positions, and applied content was defined after every static module whatever its
+  # declared order. Presenting it here, at the producer, gives every reader of the instance relation
+  # one representation.
+  #
+  # THE FOLD IS THE CLASS OPTION'S DEFINITION MERGE (gen-merge `mergeDefs`) of the one definition, not
+  # a copy of its output shape: properties are discharged as the static option discharges them (a
+  # `mkIf false` value is `null`, the class's representable absence; `mkIf true v` is `v`'s fold; a
+  # `mkMerge` folds its contents), the priority passes run, and the value takes `classValueType`'s
+  # fold. It is applied at the entry's own class keys and, recursively, at the class keys of its
+  # KEY-LESS inline content (an applied body's literals, which the type never stamped). Typed content
+  # (a keyed element) was merged by the aspect type already, and every other element (a reference, a
+  # guard leaf, a term, a property-wrapped element) carries no class key at this level, so they are
+  # returned as they are. Nothing else is touched, so an element with no class key and no `includes`
+  # is the same value.
+  #
+  # THE LABEL. `loc` is the aspect's path and `file` the file it was declared in, the static option's
+  # two coordinates: the definition is labelled `<file>, via option <loc>.<class>` (inline content
+  # `<loc>.includes.<i>…<class>`), as the static fold labels its own; no instance id is written into
+  # blame. A `_file` or `key` the authored module carries is kept: the fold sets only its default.
+  #
+  # LAZINESS: the entry's key set and each element's are read where they are read; a class value is
+  # folded only when it is read, and its body is never forced (the fold wraps it in `imports`).
+  # IDENTITY is not computed from this: the relation keeps the fired body beside it (`fired`).
+  presentEntry =
+    cnf:
+    let
+      category = keyCategory cnf;
+      plain =
+        e:
+        builtins.isAttrs e
+        && !(e ? key)
+        && !(e ? _type)
+        && !(e.__guard or false)
+        && !(e ? __bodyTerm)
+        && !(e.__keyRef or false);
+      go =
+        loc: file: e:
+        let
+          cls = builtins.filter (k: category k == "class") (builtins.attrNames e);
+          inc = e.includes;
+          hasInc = e ? includes;
+        in
+        if cls == [ ] && !hasInc then
+          e
+        else
+          e
+          // prelude.genAttrs cls (
+            k:
+            merge.mergeDefs (loc ++ [ k ]) classValueType [
+              {
+                inherit file;
+                value = e.${k};
+              }
+            ]
+          )
+          // (
+            if hasInc then
+              {
+                includes =
+                  if builtins.isList inc then
+                    prelude.imap0 (
+                      i: x:
+                      if plain x then
+                        go (
+                          loc
+                          ++ [
+                            "includes"
+                            (toString i)
+                          ]
+                        ) file x
+                      else
+                        x
+                    ) inc
+                  else
+                    inc;
+              }
+            else
+              { }
+          );
+    in
+    { loc, file }:
+    e: if plain e then go loc file e else e;
+
   # The `includes` option's declared default, ONE binding: `graphFacts` reads it for a member of a
   # directly-supplied registry, which bypasses this type and so lacks the key the type always supplies.
   includesDefault = [ ];
@@ -1544,7 +1637,7 @@ let
         merge.mkOption {
           description = "Class content (deferred module); `null` when the class is declared but never given content";
           default = null;
-          type = t.nullOr t.deferredModule;
+          type = classValueType;
         }
       );
       channelOptions = prelude.genAttrs (keyOf "channel") (
@@ -1950,6 +2043,7 @@ in
     canTake
     aspectId
     hasClassContent
+    presentEntry
     includesDefault
     namedSegment
     isTypedAspect
