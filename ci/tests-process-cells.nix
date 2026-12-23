@@ -588,6 +588,27 @@ let
     children-site-gen = childrenSites "gen";
     children-site-twin = childrenSites "twin";
     children-site-none = childrenSites "none";
+
+    # `facts.registry`'s cost in nesting depth (den-hoag-12kb5 U1): a chain of `n` nested aspects, each
+    # carrying a declared channel value that holds `name`, the shape a cnf-aware walk must skip at every
+    # level. The value is the number of registry keys, `n`.
+    registry-depth =
+      let
+        d = builtins.fromJSON n;
+        cnf.keySemantics = {
+          T.category = "class";
+          chan.category = "channel";
+        };
+        level =
+          i:
+          {
+            name = "l${toString i}";
+            chan.name = "payload";
+          }
+          // (if i < d then { c = level (i + 1); } else { });
+        r = (ga.projectionFacts cnf { root = level 1; }).registry;
+      in
+      builtins.deepSeq (builtins.attrNames r) (builtins.length (builtins.attrNames r));
   };
   childrenSites =
     arm:

@@ -266,16 +266,26 @@ rec {
         in
         c ? id_hash && (v.id_hash or null) == c.id_hash && (v.key or null) == c.key;
 
-      resolveRef =
-        prelude.identifierOf
-          {
-            hint = "key";
-            form = "an aspect value carrying its string 'key'";
-          }
-          {
-            entries = localNodes;
-            inherit isCanonical;
-          };
+      # THE REFERENCES VIEW (G1): this library's instance of gen-prelude's `identifierOf`, published as
+      # data, the options it is applied with and the registry record it resolves over (gen-prelude's own
+      # `{ entries; isCanonical; }` shape, so the comparison stays this library's and the operation stays
+      # gen-prelude's). A consumer resolves a query value with
+      # `prelude.identifierOf facts.references.options facts.references.registry`, bound once per facts
+      # record: gen-prelude builds its by-hint index in the registry binding, so an application per call
+      # rebuilds it on every miss.
+      references = {
+        options = {
+          hint = "key";
+          form = "an aspect value carrying its string 'key'";
+        };
+        registry = {
+          entries = localNodes;
+          inherit isCanonical;
+        };
+      };
+      # The include position resolves through the published view, so a consumer's verdict on a value and
+      # an include position's verdict on the same value are one binding.
+      resolveRef = prelude.identifierOf references.options references.registry;
       # A reference that resolved: the registry answers the local key, the edge names the node id.
       # Forced before the record is built, so a refusal reaches every relation that reads the kind,
       # not only the one that reads the target.
@@ -1460,10 +1470,18 @@ rec {
       deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
       # The placed guards' ids, as a set: the instance relation mints one only at node scope (lib/instance.nix).
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
+      # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
+      # the cnf-aware walk (`walked`: `walkSkipping` with the declared-key predicate), so a declared value
+      # is never read as a node and never forced. It is `localNodes`, the registry the include references
+      # resolve against: one walk, one registry, read two ways (here, and `references` above). Its spine
+      # forces the walk only; no entry value is forced. An attrset, so it carries no walk order.
+      registry = localNodes;
     in
     {
       facts = {
         inherit
+          registry
+          references
           nodes
           parentOf
           placedGuards

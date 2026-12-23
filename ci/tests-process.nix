@@ -410,6 +410,28 @@
           [ $((100000 * gen1)) -le $((102111 * twin1)) ] && [ $((100000 * gen2)) -le $((102111 * twin2)) ] \
             || die children-site "the bundle costs more than 1.02111 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
 
+          # den-hoag-12kb5 U1: `facts.registry` is linear in nesting depth. registryAt <d> runs
+          # `registry-depth` at depth d and leaves `thunks` set, read as above.
+          registryAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm registry-depth "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die registry-depth "d=$1: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die registry-depth "d=$1: expected $1 registry keys, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die registry-depth "d=$1: could not measure, no statistics written"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die registry-depth "d=$1: could not measure, no nrThunks in the statistics"
+          }
+          registryAt 10; r10=$thunks
+          registryAt 80; r80=$thunks
+          echo "registry-depth: thunks $r10 / $r80 at d = 10 / 80"
+          # Linear in depth is at most 8 times the d = 10 count whatever the constant term. A registry
+          # that re-reads each entry's ancestors is quadratic and exceeds the bound with this fixture's
+          # constant term (planted at the U1 build: 2572 / 102567 thunks, about 40 times, on Nix 2.36.0).
+          [ "$r80" -le $((10 * r10)) ] \
+            || die registry-depth "the registry grows faster than linear in depth: $r10 / $r80 thunks at d = 10 / 80"
+
           # den-hoag-vt1wn (lib/walk.nix): H3 keeps its finite answer, and the walk's open limitations
           # (S1, S3, S4) still die on the stack-overflow channel, which tryEval cannot contain, so each
           # is witnessed in its own process. A limitation that answers fails its cell: it is never
@@ -429,8 +451,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "89" ] || die runner "expected 89 evaluations, ran $ran"
-          echo "tests-process: 25 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "91" ] || die runner "expected 91 evaluations, ran $ran"
+          echo "tests-process: 26 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
