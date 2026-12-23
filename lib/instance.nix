@@ -71,6 +71,7 @@
   GT,
   graphCore,
   aspectId,
+  labelEntry,
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
@@ -106,6 +107,7 @@ let
     cnf:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
+      labelled = labelEntry cnf;
     in
     scope: aspect: context: sources: value:
     let
@@ -156,7 +158,13 @@ let
       in
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
-        entry = fired.value;
+        # the fired body with each class value placed and labelled in place (`labelEntry`): a class-root
+        # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
+        # import level added. Identity (`id`) reads none of it.
+        entry = labelled {
+          loc = value.meta.loc or [ "<instance>" ];
+          file = value.meta.file or "<unknown-file>";
+        } fired.value;
         inherit (fired) scope;
         inherit formals;
       };

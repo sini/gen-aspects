@@ -2377,4 +2377,33 @@ in
           exactly "identity: a derivation in an identity position; kind \"guard-carrier\", label \"fragments\""
         );
   };
+
+  # den-hoag-ciixa (gate K-1): a non-Boolean class-root `mkIf` in an applied body refuses at the mint with
+  # gen-merge's own text (`dischargeIn`), a thrown error, as the terminal refuses it at base. RED a bare
+  # `if` on the condition: `expected a Boolean but found a string`, a type error.
+  flake.testsError.applied-class-values.test-a-non-Boolean-condition-refuses-with-gen-merges-text =
+    let
+      entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      cnf.keySemantics = {
+        classOne.category = "class";
+        classTwo.category = "class";
+      };
+      as =
+        (mkSchemaEval {
+          modules = [
+            {
+              config.aspects.dNB = aspects.guard (aspects.pred.has "host") {
+                classOne = genMerge.mkIf "yes" { l = [ "nb" ]; };
+              };
+            }
+          ];
+        }).config.aspects;
+    in
+    thrown
+      (aspects.instanceOf cnf { } {
+        aspect = aspects.aspectId [ "probe" ] { name = "dNB"; };
+        context.host = "h1";
+        sources.host = entity "h1";
+      } as.dNB).entry.classOne
+      (exactly "‘mkIf’ called with a non-Boolean condition");
 }

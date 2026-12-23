@@ -1532,6 +1532,109 @@ let
   hasClassContent =
     v: v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
 
+  # labelEntry cnf { loc; file; } entry : an applied entry (an instance's fired body) with each class
+  # value placed and labelled IN PLACE. Two steps per class value, in order:
+  #   1. a class-ROOT `mkIf` is discharged (`true` -> its content, recursively; `false` -> null, the
+  #      class's absence), and nothing else: `mkOverride`, `mkOrder` and `mkMerge` stay at the root,
+  #      because they rank against sibling definitions and the terminal ranks them, as at base;
+  #   2. the value takes the static fold's label, `<file>, via option <loc>.<class>` (inline content
+  #      `<loc>.includes.<i>.<class>`), with no import level added, so its definition depth and order
+  #      are the authored value's. A value carrying `_file` keeps it; a function's result is labelled
+  #      (a lambda becomes a functor); a root `mkOverride` becomes `{ _file; config = v; }`, nixpkgs'
+  #      own `loadModule` reading of it; any other `_type` root, null, a path or a string is returned
+  #      as it is.
+  # Covered: the entry's own class keys and, recursively, those of its key-less unnamed plain inline
+  # `includes` elements. Named content, guards, references, terms and keyed elements are as authored.
+  labelEntry =
+    cnf:
+    let
+      category = keyCategory cnf;
+      label =
+        F: v:
+        if builtins.isAttrs v then
+          if v ? _file then
+            v
+          else if v ? __functor then
+            v // { __functor = self: a: label F (v.__functor self a); }
+          else if v ? _type then
+            if v._type == "override" then
+              {
+                _file = F;
+                config = v;
+              }
+            else
+              v
+          else
+            v // { _file = F; }
+        else if builtins.isFunction v then
+          {
+            __functionArgs = builtins.functionArgs v;
+            __functor = _: a: label F (v a);
+          }
+        else
+          v;
+      # named content is identified by its value (its sightings join by structure), so it is left
+      # as authored: a label would split one class into one per labelled site
+      plain =
+        e:
+        builtins.isAttrs e
+        && !(e ? key)
+        && !(e ? name)
+        && !(e ? _type)
+        && !(e.__guard or false)
+        && !(e ? __bodyTerm)
+        && !(e.__keyRef or false);
+      # a class-key `mkIf` is a condition on the class DEFINITION, discharged where the class option
+      # would discharge it; it ranks against no sibling, so no order or precedence moves
+      discharge =
+        v:
+        if builtins.isAttrs v && (v._type or null) == "if" then
+          # gen-merge `dischargeIn`'s arm: a bare `if` on a non-Boolean is a type error `tryEval` cannot catch
+          if v.condition == true then
+            discharge v.content
+          else if v.condition == false then
+            null
+          else
+            throw "‘mkIf’ called with a non-Boolean condition"
+        else
+          v;
+      go =
+        loc: file: e:
+        let
+          cls = builtins.filter (k: category k == "class") (builtins.attrNames e);
+          inc = e.includes;
+        in
+        if cls == [ ] && !(e ? includes) then
+          e
+        else
+          e
+          // prelude.genAttrs cls (
+            k: label "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}" (discharge e.${k})
+          )
+          // (
+            if e ? includes && builtins.isList inc then
+              {
+                includes = prelude.imap0 (
+                  i: x:
+                  if plain x then
+                    go (
+                      loc
+                      ++ [
+                        "includes"
+                        (toString i)
+                      ]
+                    ) file x
+                  else
+                    x
+                ) inc;
+              }
+            else
+              { }
+          );
+    in
+    { loc, file }:
+    e: if plain e then go loc file e else e;
+
   # The `includes` option's declared default, ONE binding: `graphFacts` reads it for a member of a
   # directly-supplied registry, which bypasses this type and so lacks the key the type always supplies.
   includesDefault = [ ];
@@ -1999,6 +2102,7 @@ in
     canTake
     aspectId
     hasClassContent
+    labelEntry
     includesDefault
     namedSegment
     isTypedAspect
