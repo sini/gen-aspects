@@ -6,7 +6,8 @@
 # aspect no node reaches, whose class value is a `throw` (or an `import`, or a costly expression),
 # then aborted every `graphFacts` reader, and through it gen-delivery's `project`. The walk now skips
 # class-category keys INSIDE an aspect (`walk.nix` `walkSkipping`): a class key's value holds neither
-# a nested aspect nor a guard leaf, so the node set is unchanged.
+# a nested aspect nor a guard leaf, so the node set is unchanged. Channel and facet keys are skipped
+# the same way (`declared-key-walk.nix`).
 #
 # The skip applies below the top level only: the registry's own keys are aspect NAMES, so an aspect
 # named like a class key is still a node (`test-aspect-named-like-a-class-key-is-a-node`).
