@@ -77,7 +77,7 @@ let
       T
       cnfDoor
       ;
-    inherit (types) GT;
+    inherit (types) GT classContentType;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor;

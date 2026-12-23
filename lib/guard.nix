@@ -9,6 +9,7 @@
   merge,
   T,
   GT,
+  classContentType,
 }:
 let
   tm = T.term;
@@ -78,59 +79,99 @@ let
       # where they share the closure.
       applyGuardScoped =
         let
-          # A guard carrier's content law over its survivors. Plain attrsets fold as `lazyAttrsOf
-          # anything`, bound once, where `applyGuardScoped` is first forced: not in a let the library's
-          # load builds (a member-load cost), and not per firing (building the type cost more than the
-          # fold it runs; den-hoag-15wnx, measured against nixpkgs' same fold). Every other survivor list
-          # (a scalar or list body at a freeform field, a construction carrying `__mint`, a mix) takes
-          # `anything`, whose own arms are the same law; the test is `anything`'s own attrset-arm test.
-          fields = merge.types.lazyAttrsOf merge.types.anything;
+          # A guard carrier's content law over its survivors: the position's DECLARED law (ADR-0039, T4 the
+          # reference; Artemis 01MAGVJFBS), read from first-order facts the carrier holds (`meta.classKeys`,
+          # `meta.declared`; lib/types.nix `mkGuardCarrier`). Over plain-attrset survivors, per key:
+          # - a class key folds by the class's declared type (`classContentType`), so its survivors stay
+          #   separate module definitions, each with its own `_file`, as T4's do;
+          # - `includes` folds by `listOf raw`, which concatenates; elements are carried as written;
+          # - any other declared key (a channel, a facet, `meta`, ...) folds by `anything`, unchanged: its
+          #   payload is not an aspect position, whatever key names it holds;
+          # - an undeclared key is a nested aspect position (the freeform slot) and folds by this same law.
+          # Survivors that are not all plain attrsets (a scalar or list body, a construction carrying
+          # `__mint`, a mix) take `anything` whole.
+          # Order matches T4 at DEPTH-0 class keys only. Known gaps, unmoved from main: class keys at a
+          # nested position, `includes` across fragments, typed channel/facet lists and `mkBefore`/`mkAfter`
+          # on a typed fragment's `includes` reach their fold in an order T4 does not use.
+          includesType = merge.types.listOf merge.types.raw;
           contentLaw =
-            loc: defs:
-            if
-              builtins.all (d: builtins.isAttrs d.value) defs
-              && !((builtins.head defs).value ? __mint && builtins.all (d: d.value ? __mint) defs)
-            then
-              fields.merge loc defs
-            else
-              merge.types.anything.merge loc defs;
+            classKeys: declared:
+            let
+              law =
+                loc: defs:
+                if
+                  builtins.all (d: builtins.isAttrs d.value) defs
+                  && !((builtins.head defs).value ? __mint && builtins.all (d: d.value ? __mint) defs)
+                then
+                  builtins.listToAttrs (
+                    map (
+                      k:
+                      let
+                        at = loc ++ [ k ];
+                        ds = builtins.concatMap (
+                          d: if d.value ? ${k} then [ (d // { value = d.value.${k}; }) ] else [ ]
+                        ) defs;
+                      in
+                      {
+                        name = k;
+                        value =
+                          if builtins.elem k classKeys then
+                            merge.mergeDefs at classContentType (prelude.reverseList ds)
+                          else if k == "includes" then
+                            merge.mergeDefs at includesType ds
+                          else if builtins.elem k declared then
+                            merge.mergeDefs at merge.types.anything ds
+                          else
+                            merge.mergeDefs at self ds;
+                      }
+                    ) (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) defs))
+                  )
+                else
+                  merge.types.anything.merge loc defs;
+              self = merge.types.defineType {
+                name = "aspectGuardContent";
+                mergeDefs = law;
+              };
+            in
+            law;
         in
         args: g:
         if g ? fragments then
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
-            survivors = builtins.filter (r: r.value != null) (map (dischargeFragment args loc) g.fragments);
-            values = map (r: r.value) survivors;
+            files = g.meta.files or (map (_: null) g.fragments);
+            fired = prelude.genList (i: {
+              r = dischargeFragment args loc (builtins.elemAt g.fragments i);
+              file = builtins.elemAt files i;
+            }) (builtins.length g.fragments);
+            kept = builtins.filter (x: x.r.value != null) fired;
+            survivors = map (x: x.r) kept;
           in
           {
             value =
               if survivors == [ ] then
                 null
               else
-                # The module system's own law for untyped content (`types.anything`): lists concatenate,
-                # attrsets merge per key, equal scalars agree, and a conflicting scalar is refused by name
-                # (ADR-0025 item 1). `mergeDefaultOption` folds attrsets with `//`, which drops a
-                # definition's keys without a message (den-hoag-ywlww).
+                # The position's declared law (`contentLaw`), not a pre-merge of the content: a conflicting
+                # scalar is still refused by name (ADR-0025 item 1), and `mergeDefaultOption`'s `//`, which
+                # drops a definition's keys without a message, is never used (den-hoag-ywlww).
                 #
-                # Plain attrset survivors' fields fold as `lazyAttrsOf anything` (den-hoag-15wnx). Each
-                # field's definitions take gen-merge's spine, so a property marker a raw fragment holds at a
-                # nested key is discharged at fire time, where a fired record's content can meet its
+                # Each key's definitions take gen-merge's spine, so a property marker a raw fragment holds at
+                # a nested key is discharged at fire time, where a fired record's content can meet its
                 # priority. So is the coerced fragment's: its typed body keeps, at each nested key and at
                 # each declared `includes`, the priority that selected its winners (gen-merge
                 # `partialAttrsOf`, den-hoag-fjdnf; `partialSubmodule`, den-hoag-5ov3p), and an `includes`
                 # nobody wrote is its declared default at `mkOptionDefault`, so the typed half, the
                 # remainders and the fired content meet in one priority pass, as T4's definitions do; one
-                # survivor takes the law as several do, because the law is not the identity
-                # on one definition. The field level is LAZY, as the aspect type's own freeform slot (T4)
-                # is: a field whose every definition discharges to nothing is kept and refused by name
-                # where it is read, and reading one field never forces another (ADR-0010 §4(a),
-                # per-field substitution). Below the fields `anything` is nixpkgs' own, strict key set
-                # and all. Survivors that are not plain attrsets take `anything` whole (`contentLaw`).
-                contentLaw loc (
-                  map (v: {
-                    file = g.meta.file or "<unknown>";
-                    value = v;
-                  }) values
+                # survivor takes the law as several do, because the law is not the identity on one
+                # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
+                # is strict and each key's value a thunk, but reading one class key has been measured to force
+                # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
+                contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) loc (
+                  map (x: {
+                    file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                    value = x.r.value;
+                  }) kept
                 );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
           }

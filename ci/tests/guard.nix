@@ -15,6 +15,19 @@ let
   # A guard placed at aspect `name`, where it meets its cnf and is checked.
   placed =
     name: g: (mkSchemaEval { modules = [ { config.aspects.${name} = g; } ]; }).config.aspects.${name};
+  # A carrier's class values are class MODULE content (lib/guard.nix `contentLaw`: each class key by its
+  # declared type), so a cell reads each through nixpkgs' class evaluation, freeform, `_module` dropped.
+  asClasses = builtins.mapAttrs (
+    _: m:
+    removeAttrs
+      (lib.evalModules {
+        modules = [
+          { freeformType = lib.types.lazyAttrsOf lib.types.anything; }
+          m
+        ];
+      }).config
+      [ "_module" ]
+  );
   ctxCortex = {
     thimble.name = "cortex";
     class = "nixos";
@@ -408,7 +421,7 @@ in
     {
       # (iii) discharge at a context where exactly one guard fires yields that fragment's body
       # alone.
-      expr = gv.applyGuard { thimble.name = "cortex"; } carrier;
+      expr = asClasses (gv.applyGuard { thimble.name = "cortex"; } carrier);
       expected = {
         classOne.setting = "x";
       };
@@ -603,7 +616,7 @@ in
     in
     {
       # guard does not fire ("vault" != "cortex") -> the unconditional fragment's body alone.
-      expr = gv.applyGuard { thimble.name = "vault"; } carrier;
+      expr = asClasses (gv.applyGuard { thimble.name = "vault"; } carrier);
       expected = {
         classTwo.other = "y";
       };
