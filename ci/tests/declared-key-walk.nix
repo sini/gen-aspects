@@ -4,7 +4,8 @@
 #
 # - FORCING. Reading a declared option merges it, and the merge forces each definition to WHNF. An
 #   included aspect whose `settings` facet definition throws then aborted every `graphFacts` reader,
-#   on a build that never reads `settings` (`test-throwing-facet-definition-is-not-forced`).
+#   on a build that never reads `settings` (`test-throwing-facet-definition-is-not-forced`); a channel
+#   definition did the same (`test-throwing-channel-definition-is-not-forced`).
 # - MISCLASSIFICATION. The walk takes any attrset carrying `name` as a nested aspect (`walk.nix`
 #   `isNestedAspect`), so a channel or facet VALUE with a `name` attribute became a node
 #   (`test-name-carrying-declared-value-is-not-a-node`).
@@ -68,6 +69,20 @@ let
     )
   ];
 
+  # The lazyw arm (125vw gate P2): the same forcing case at a declared CHANNEL key, its default raw option.
+  lazywEval = evalOf [
+    (
+      { config, ... }:
+      {
+        config.aspects.attr-host = {
+          quirks = throw "channel-decl-fired";
+          nixos.networking.hostName = "plain";
+        };
+        config.aspects.igloo.includes = [ config.aspects.attr-host ];
+      }
+    )
+  ];
+
   # f4yqv's arm: an attrset carrying `name` at a declared facet and at a declared channel.
   nameEval = evalOf [
     {
@@ -96,6 +111,22 @@ in
       nodes = [
         "igloo"
         "microvm-host"
+      ];
+      throwReachable = true;
+    };
+  };
+
+  flake.tests.declared-key-walk.test-throwing-channel-definition-is-not-forced = {
+    expr = {
+      nodes = nodesOf lazywEval;
+      # Positive control, same fixture: the throw IS reachable when `quirks` is read.
+      throwReachable =
+        !(builtins.tryEval (builtins.seq lazywEval.config.aspects.attr-host.quirks null)).success;
+    };
+    expected = {
+      nodes = [
+        "attr-host"
+        "igloo"
       ];
       throwReachable = true;
     };
