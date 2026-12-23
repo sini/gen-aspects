@@ -5,6 +5,7 @@
 # as a source (the doors' cells are in ci/tests-error.nix, `instance-doors`; the relation's source
 # door is ci/tests/source-door.nix).
 {
+  lib,
   aspects,
   genIdentity,
   genAlgebra,
@@ -281,6 +282,19 @@ let
   marksAt =
     rr: n: a:
     map (id: rr.vertices.${id}.entry.classOne.marks) rr.reaches.${n}.${a};
+  # A CARRIER's class value is class module content (lib/guard.nix `contentLaw`), so it is read as a class
+  # reads it: nixpkgs' class evaluation, the class declaring `marks` a list (a declared concatenation).
+  classMarks =
+    m:
+    (lib.evalModules {
+      modules = [
+        { options.marks = lib.mkOption { type = lib.types.listOf lib.types.str; }; }
+        m
+      ];
+    }).config.marks;
+  classMarksAt =
+    rr: n: a:
+    map (id: classMarks rr.vertices.${id}.entry.classOne) rr.reaches.${n}.${a};
   siblings = placed {
     x = marked "x";
     y = marked "y";
@@ -939,12 +953,27 @@ in
             y.classOne = _: { };
           }
         ];
+        # T4: the same two definitions per key with no guard, read by the same class
+        t4 = placedMods [
+          {
+            x.classOne.marks = [ "x1" ];
+            y.classOne.marks = [ "y1" ];
+          }
+          {
+            x.classOne.marks = [ "x2" ];
+            y.classOne.marks = [ "y2" ];
+          }
+        ];
       in
       {
         expr = {
           vertices = vertexCount rr;
-          x = marksAt rr "n" "x";
-          y = marksAt rr "n" "y";
+          x = classMarksAt rr "n" "x";
+          y = classMarksAt rr "n" "y";
+          t4 = {
+            x = classMarks t4.x.classOne;
+            y = classMarks t4.y.classOne;
+          };
           ctlFunctionFragment = aspects.aspectId [ ] carrFn.x != aspects.aspectId [ ] carrFn.y;
         };
         expected = {
@@ -961,6 +990,16 @@ in
               "y1"
             ]
           ];
+          t4 = {
+            x = [
+              "x2"
+              "x1"
+            ];
+            y = [
+              "y2"
+              "y1"
+            ];
+          };
           ctlFunctionFragment = true;
         };
       };
