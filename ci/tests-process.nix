@@ -253,21 +253,21 @@
           # the slowly growing term Lix reads on every applied fixture, its unnamed control included.
           [ $((100 * (f3 - f2))) -le $((210 * (f2 - f1))) ] \
             || die applied-factory "thunks grow faster than linear in n: $f1 / $f2 / $f3 at n = 100 / 200 / 400"
-          # What the classes cost ONE host's read, at 16 and 128 hosts: the named arm less the unnamed
-          # control. An applied id is a function of the reader's own sightings, so it is the same at both
-          # fleet sizes; classing over every vertex for each reader grows with the fleet.
+          # Compare fleets that differ at every vertex so a named-content walk cannot cancel.
+          # Unnamed content costs five extra thunks per host. Pin that slope in both directions
+          # by removing it before comparing the residuals. Common work still cancels.
           onehostAt() {
             appliedAt applied-onehost "$1"; a=$thunks
             appliedAt applied-onehost-unnamed "$1"; b=$thunks
-            [ $((b)) -gt 0 ] || die applied-onehost "n=$1: could not measure"
-            o=$((a - b))
+            o=$((a - b + 5 * $1))
+            echo "applied-onehost: n=$1 named=$a unnamed=$b adjusted=$o"
+            [ "$b" -gt 0 ] && [ "$o" -gt 0 ] \
+              || die applied-onehost "n=$1: expected a positive control and adjusted cost"
           }
           onehostAt 16; o1=$o; h1=$a
           onehostAt 128; o2=$o; h2=$a
-          echo "applied-onehost: the classes cost one host $o1 / $o2 thunks at 16 / 128 hosts"
-          [ "$o1" -gt 0 ] || die applied-onehost "could not measure: the classes cost one host nothing ($o1)"
-          [ $((100 * o2)) -le $((101 * o1)) ] \
-            || die applied-onehost "one host's classes grow with the fleet: $o1 / $o2 thunks at 16 / 128 hosts"
+          [ $((100 * o2)) -le $((101 * o1)) ] && [ $((100 * o1)) -le $((101 * o2)) ] \
+            || die applied-onehost "adjusted costs differ by more than 1%: $o1 / $o2 at 16 / 128 hosts"
           # What walking every OTHER vertex's site structure costs per extra host (a consumer projecting every
           # instance walks them all): the lift arm less the one-host read, between 16 and 128 hosts. A
           # bound, not a ratio: the walk is 36 thunks per vertex on all three evaluators against the bound

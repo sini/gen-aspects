@@ -150,9 +150,8 @@ let
       }) k
     );
   };
-  # n hosts reaching ONE guard that includes its context's `host` value, so each host's instance fires
-  # its own value (the factory's content i, named, or the same without a `name`) and the declarations do
-  # not grow with the fleet; only the first host's sites are read.
+  # One guard includes the host value supplied by each instance. Read only the first host's
+  # targets while varying the number of hosts, with one fixed set of declarations.
   # `stamped`: each host's value is typed content another evaluation of the aspect type stamped (its
   # `meta.sighting`), as a framework handing typed values to a context does.
   # `lift`: also walk every vertex's site STRUCTURE (each site's kind, whether it names a node, its nested
@@ -162,16 +161,16 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # The control renames `name` to `nm`: the same body shape, so every reader but the classes
-      # does the same work.
+      # Build unnamed content directly. Removing name and adding nm costs two thunks per host.
       v =
         m:
         if named then
           wide m 0
         else
-          builtins.removeAttrs (wide m 0) [ "name" ]
-          // {
+          {
             nm = "t";
+            T.marks = [ m ];
+            extra = { };
           };
       as =
         (spiedDoored.evalModuleTree { } [
@@ -507,7 +506,7 @@ let
     # attributes wide, reached by n hosts; the runner reads the slope in hosts of `applied-mixed-w16` and
     # of `applied-fnmixed` (the same values holding a lambda). `applied-onehost`: n hosts, each reaching
     # its own guard's content, only the first host read, against `applied-onehost-unnamed` (the same
-    # without a `name`, the control); the runner reads what the classes cost one host at two fleet sizes.
+    # without a `name` on any host). Compare the differential at two fleet sizes.
     applied-factory = appliedSites (
       let
         ix = builtins.genList (i: "a${toString i}") (builtins.fromJSON n);
