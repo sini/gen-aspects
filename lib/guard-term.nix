@@ -741,6 +741,10 @@ let
           inherit (g.__served) value;
           inherit (args) scope;
         }
+      # A checked record is returned as it is, never checked again, so a `//` copy that writes a plain value
+      # over a checked guard's `body` reaches here with no term to resolve (`?` reads nothing it tests).
+      else if !(g.body ? __bodyTerm) then
+        throw "gen-aspects.guard: ${at}: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`."
       else if isDoorBody g.body && isRefusal b then
         throw (render at b.left)
       else if isDoorBody g.body then
