@@ -148,27 +148,40 @@ let
 in
 {
   flake.tests.placed-guard = {
-    test-a-shared-named-value-with-a-placed-guard-refuses-catchably =
+    test-a-shared-named-value-with-a-placed-guard-never-aborts =
       let
         f = import ../placed-guard-pair.nix { inherit aspects genMerge; };
-        count = name: builtins.length (builtins.concatLists (builtins.attrValues (f.only name)));
+        returns = names: builtins.isBool (builtins.tryEval (builtins.deepSeq (f.pair names) true)).success;
+        alone = {
+          outer = [ 50 ];
+          fired = [ 7 ];
+        };
       in
       {
         expr = {
-          caught = !(builtins.tryEval (builtins.deepSeq f.pair true)).success;
-          alone = map count [
+          both = returns [
+            "a"
+            "b"
+          ];
+          second = returns [ "b" ];
+          alone = map f.only [
             "a"
             "b"
           ];
           inherit (f) plain;
         };
         expected = {
-          caught = true;
+          both = true;
+          second = true;
           alone = [
-            1
-            1
+            alone
+            alone
           ];
-          plain = { };
+          plain = {
+            outer = [ 50 ];
+            nested = [ 7 ];
+            fired = [ ];
+          };
         };
       };
 
