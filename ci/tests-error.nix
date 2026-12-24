@@ -2520,4 +2520,45 @@ in
             )
           );
     };
+
+  # den-hoag-a2fqb: a merged include element is judged from its freeform kind record, and a key the type
+  # itself refused raises the TYPE'S text at the site: the closed-key gate's (decided before the member's
+  # kind, so an undeclared nested aspect under `closedKeys` is refused, not admitted), and the context
+  # closure's. RED: the kind fold skipping the gate: the first returns; a renderer of its own: both texts
+  # differ.
+  flake.testsError.freeform-kinds =
+    let
+      tree =
+        c: defs:
+        (mkSchemaEval (
+          removeAttrs c [ "keySemantics" ]
+          // {
+            fixtureKeySemantics = c.keySemantics;
+            modules = [ { config.aspects = defs; } ];
+          }
+        )).config.aspects;
+      sitesOf =
+        c: defs:
+        let
+          f = aspects.graphFacts c (tree c defs);
+        in
+        map (s: s.kind) f.includeSitesOf.${f.nodeIdOf.${aspects.pathKey [ "x" ]}};
+      kcnf.keySemantics.T.category = "class";
+      ending = msg: lib.escapeRegex msg + "$";
+    in
+    {
+      test-under-closed-keys-the-site-raises-the-gate =
+        thrown
+          (sitesOf (kcnf // { closedKeys = true; }) {
+            x.includes = [ { nest.T.marks = [ "n" ]; } ];
+          })
+          (
+            ending "undeclared aspect key 'nest' (closed-key gate on; declare it in keySemantics or list it in freeformKeys)"
+          );
+      test-a-closure-at-an-undeclared-key-raises-the-type =
+        thrown (sitesOf kcnf { x.includes = [ { fn = x: x; } ]; })
+          (
+            ending ".fn`: a context closure reached a gen-aspects-typed position. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, or write it as a guard term (`guard (pred.has <coordinate>) <body>`). If the closure sits in the result of a module function written at an aspect position (`{ config, ... }: { includes = [ ({ thimble, ... }: …) ]; }`), the lowering reaches it only where the framework mounts gen-rules' registration table inside the aspect submodule (`cnf.aspectModules`); without that mount the closure arrives here unlowered. A closure that reads none of the module function's arguments can also be written beside the function instead of inside it."
+          );
+    };
 }
