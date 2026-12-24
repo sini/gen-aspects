@@ -30,7 +30,10 @@ in
         _type = "foo";
         content = unforced;
       };
-      unknownTypeOption = isWrappedElem { _type = "option"; };
+      unknownTypeOption = isWrappedElem {
+        _type = "option";
+        content = unforced;
+      };
       untyped = isWrappedElem { content = unforced; };
       list = isWrappedElem [ (genMerge.mkOverride 50 unforced) ];
       functor = isWrappedElem { __functor = _self: x: x; };
