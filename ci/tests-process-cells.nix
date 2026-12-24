@@ -151,7 +151,7 @@ let
     );
   };
   # n hosts reaching ONE guard that includes its context's `host` value, so each host's instance fires
-  # its own value (the factory's content i, named, or the same without a `name`) and the declarations do
+  # its own value (the factory's content i) and the declarations do
   # not grow with the fleet; only the first host's sites are read.
   # `stamped`: each host's value is typed content another evaluation of the aspect type stamped (its
   # `meta.sighting`), as a framework handing typed values to a context does.
@@ -162,11 +162,10 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # The control renames `name` to `nm`: the same body shape, so every reader but the classes
-      # does the same work.
+      # Rename only the reader's value. Renaming the fleet adds seven control thunks per extra host.
       v =
         m:
-        if named then
+        if m != builtins.head ix || named then
           wide m 0
         else
           builtins.removeAttrs (wide m 0) [ "name" ]
@@ -491,7 +490,7 @@ let
     # attributes wide, reached by n hosts; the runner reads the slope in hosts of `applied-mixed-w16` and
     # of `applied-fnmixed` (the same values holding a lambda). `applied-onehost`: n hosts, each reaching
     # its own guard's content, only the first host read, against `applied-onehost-unnamed` (the same
-    # without a `name`, the control); the runner reads what the classes cost one host at two fleet sizes.
+    # without a `name` on the first host only); the runner reads what the classes cost one host at two fleet sizes.
     applied-factory = appliedSites (
       let
         ix = builtins.genList (i: "a${toString i}") (builtins.fromJSON n);

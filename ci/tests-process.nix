@@ -221,15 +221,15 @@
           onehostAt() {
             appliedAt applied-onehost "$1"; a=$thunks
             appliedAt applied-onehost-unnamed "$1"; b=$thunks
-            [ $((b)) -gt 0 ] || die applied-onehost "n=$1: could not measure"
             o=$((a - b))
+            [ "$b" -gt 0 ] && [ "$o" -gt 0 ] \
+              || die applied-onehost "n=$1: expected positive control and class cost ($a - $b = $o)"
           }
           onehostAt 16; o1=$o; h1=$a
           onehostAt 128; o2=$o; h2=$a
           echo "applied-onehost: the classes cost one host $o1 / $o2 thunks at 16 / 128 hosts"
-          [ "$o1" -gt 0 ] || die applied-onehost "could not measure: the classes cost one host nothing ($o1)"
-          [ $((100 * o2)) -le $((101 * o1)) ] \
-            || die applied-onehost "one host's classes grow with the fleet: $o1 / $o2 thunks at 16 / 128 hosts"
+          [ $((100 * o2)) -le $((101 * o1)) ] && [ $((100 * o1)) -le $((101 * o2)) ] \
+            || die applied-onehost "one host's class costs differ by more than 1%: $o1 / $o2 thunks at 16 / 128 hosts"
           # What walking every OTHER vertex's site structure costs per extra host (a consumer projecting every
           # instance walks them all): the lift arm less the one-host read, between 16 and 128 hosts. A
           # bound, not a ratio: the walk is 36 thunks per vertex on all three evaluators against the bound
