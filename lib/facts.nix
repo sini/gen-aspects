@@ -192,6 +192,10 @@ rec {
     memberKeyRefusal
     ;
 
+  # `isWrappedElem v`, re-exported from `lib/default.nix`: the one wrapper test, so a consumer asks it
+  # here rather than restating the `_type` set.
+  inherit isWrappedElem;
+
   # `graphFacts cnf aspects` →
   #   { nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
   #     nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; }
