@@ -52,7 +52,7 @@ let
     {
       inherit (rel.reaches) tux;
       outer = numbers facts.nodeData.${site.target}.nixos;
-      fired = builtins.concatMap (v: v.entry.nixos.num) (builtins.attrValues rel.vertices);
+      fired = builtins.concatMap (v: numbers v.entry.nixos) (builtins.attrValues rel.vertices);
       nested = numbers facts.nodeData.${(builtins.head site.sites).target}.nixos;
     };
   guard = aspects.guard (aspects.pred.has "user") part;

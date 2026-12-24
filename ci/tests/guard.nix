@@ -622,7 +622,7 @@ in
       };
     };
 
-  flake.tests.guard.test-guard-multidef-module-functions-still-coerce-to-includes =
+  flake.tests.guard.test-guard-multidef-module-functions-add-no-include =
     let
       eval = mkSchemaEval {
         modules = [
@@ -645,7 +645,7 @@ in
     in
     {
       expr = builtins.length eval.config.aspects.modfn.includes;
-      expected = 2;
+      expected = 0;
     };
 
   # a defunctionalized guard record flattens as a LEAF, never recursed
@@ -819,8 +819,8 @@ in
 
   # den-hoag-cgobz: a module function written beside a guard record at one key is applied once, in
   # this evaluation, as `coerced` applies it beside a plain second definition (the T4 shape): its
-  # fragment is UNCONDITIONAL, marked `coerced`, and holds the applied `includes` element in place of
-  # the function. RED (measured at gen-aspects 6c9ea4e): the fragment held the raw function, so no
+  # fragment is UNCONDITIONAL, marked `coerced`, and holds the modules the function returned, each body
+  # with its applied `includes` element. RED (measured at gen-aspects 6c9ea4e): the fragment held the raw function, so no
   # fragment was `coerced` (GA1 read `[ ]`) and firing the carrier handed the function onward.
   flake.tests.guard.test-guard-multidef-module-function-is-one-applied-element =
     let
@@ -843,131 +843,20 @@ in
         }).config.aspects.main;
     in
     {
-      expr = map (f: builtins.length f.body.includes == 1 && builtins.all isApplied f.body.includes) (
-        builtins.filter (f: f.coerced or false) carrier.fragments
+      expr = map (body: builtins.length body.includes == 1 && builtins.all isApplied body.includes) (
+        builtins.concatMap (f: map (m: m.body) f.body.modules) (
+          builtins.filter (f: f.coerced or false) carrier.fragments
+        )
       );
       expected = [ true ];
-    };
-
-  # GA2 and GA3 (den-hoag-cgobz): the carrier's applied element equals the element the T4 shape (the
-  # same function beside a plain definition, no carrier) produces, read as its description and its own
-  # includes' descriptions. A framework aspect module writing `includes` at `main` reaches no carrier
-  # (F4(a): a carrier is not an aspect submodule) and applies INSIDE each element, as in T4; so the
-  # elements stay the functions' own, in definition order, under `mkIf`, `mkBefore` and `mkAfter`.
-  # RED for the `mkIf` and `mkBefore` rows: a carrier position evaluated as a whole aspect submodule,
-  # whose `includes` the aspect module also writes, indexes COMMON as the function's element.
-  flake.tests.guard.test-guard-multidef-module-function-element-equals-t4 =
-    let
-      gv = aspects.mkGuardVocab { };
-      y = d: {
-        config.aspects.main =
-          { config, ... }:
-          {
-            description = d;
-            includes = [ { description = "T-${d}"; } ];
-          };
-      };
-      x.config.aspects.main = gv.vocab.always { description = "G"; };
-      p.config.aspects.main.description = "P";
-      common = wrap: { name, ... }: {
-        includes = genMerge.mkIf (name == "main") (wrap [ { description = "COMMON"; } ]);
-      };
-      eval =
-        extra: modules:
-        (mkSchemaEval {
-          inherit modules;
-          aspectModules = extra;
-        }).config.aspects.main;
-      view = e: [ e.description ] ++ map (i: i.description) e.includes;
-      carrierEls =
-        a:
-        map view (builtins.concatMap (f: if f.coerced or false then f.body.includes else [ ]) a.fragments);
-      t4Els =
-        a:
-        map view (
-          builtins.filter (
-            e:
-            builtins.elem e.description [
-              "Y"
-              "Y2"
-            ]
-          ) a.includes
-        );
-      row = extra: {
-        carrier = carrierEls (
-          eval extra [
-            x
-            (y "Y")
-          ]
-        );
-        t4 = t4Els (
-          eval extra [
-            p
-            (y "Y")
-          ]
-        );
-      };
-      fired = gv.applyGuard { } (eval [ ] [ x (y "Y") ]);
-    in
-    {
-      expr = {
-        # GA2: firing the carrier hands the applied element onward, beside the record's body
-        firedDescription = fired.description;
-        fired = map view fired.includes;
-        firedT4 = t4Els (eval [ ] [ p (y "Y") ]);
-        # GA3
-        mkIf = row [ (common (l: l)) ];
-        mkBefore = row [ (common genMerge.mkBefore) ];
-        mkAfter = row [ (common genMerge.mkAfter) ];
-        twoFunctions = {
-          carrier = carrierEls (eval [ (common (l: l)) ] [ x (y "Y") (y "Y2") ]);
-          t4 = t4Els (eval [ (common (l: l)) ] [ p (y "Y") (y "Y2") ]);
-        };
-      };
-      expected =
-        let
-          one = [
-            [
-              "Y"
-              "T-Y"
-            ]
-          ];
-          both = {
-            carrier = one;
-            t4 = one;
-          };
-        in
-        {
-          firedDescription = "G";
-          fired = one;
-          firedT4 = one;
-          mkIf = both;
-          mkBefore = both;
-          mkAfter = both;
-          twoFunctions = {
-            carrier = one ++ [
-              [
-                "Y2"
-                "T-Y2"
-              ]
-            ];
-            t4 = one ++ [
-              [
-                "Y2"
-                "T-Y2"
-              ]
-            ];
-          };
-        };
     };
 
   # den-hoag-3849t (route (a)): of a plain definition beside a guard record, only its `includes` lists
   # are typed, at every aspect position, and a module function at a nested key is coerced into one, as
   # F4(b) coerces it beside a second definition. GA4: a plain fragment mints over its definition as
-  # written, so a function-free carrier keeps its structural key; the typed fragment of plain
-  # definitions alone is skipped by identity. GA5: the typed fragment's nested position is not an
-  # aspect (no typed default reaches the content law), and its `includes` holds the applied element.
-  # RED for GA5 (gen-aspects 36b3879): no fragment was typed, `[ ]`.
+  # written, so a function-free carrier keeps its structural key. GA5: the plain fragment's nested
+  # position is not an aspect (no typed default reaches the content law), and its `includes` holds the
+  # applied element. RED for GA5 (gen-aspects 36b3879): the function was held raw.
   flake.tests.guard.test-guard-multidef-plain-positions-typed =
     let
       gv = aspects.mkGuardVocab { };
@@ -995,10 +884,16 @@ in
         qIncKey = lib.hasPrefix "guard-carrier:" (aspects.guardKey carrierQ);
         qIncFired = map (i: i.description) (gv.applyGuard { } carrierQ).includes;
         # GA5
-        nestedFn = map (f: {
-          subIsAspect = (f.body.sub or { }) ? id_hash;
-          elems = map isApplied (f.body.sub.includes or [ ]);
-        }) (builtins.filter (f: f.coerced or false) carrierSub.fragments);
+        nestedFn = map (
+          f:
+          let
+            sub = (builtins.head f.body.sub.modules).body;
+          in
+          {
+            subIsAspect = sub ? id_hash;
+            elems = map isApplied (sub.includes or [ ]);
+          }
+        ) (builtins.filter (f: f.kind == "unconditional") carrierSub.fragments);
       };
       expected = {
         qIncKey = true;

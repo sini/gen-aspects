@@ -667,7 +667,7 @@ let
         n
         // flags
         // {
-          entry = d: n.entry (coerce d);
+          entry = d: (flags.entry or n.entry) (coerce d);
         };
     in
     merge.types.defineType (
@@ -693,9 +693,377 @@ let
       }
     );
 
+  # a property wrapper is projected through and kept, so the content law discharges it as T4 would
+  isContentV =
+    v:
+    builtins.isAttrs v
+    && builtins.elem (v._type or null) [
+      "if"
+      "override"
+      "order"
+    ];
+  isMergeV = v: builtins.isAttrs v && (v._type or null) == "merge";
+  # A LEAF is one `includes` list as written, below its properties. It is told from every other leaf of
+  # its position by its TAG: the index of its definition, then the `mkMerge` branches it stands under.
+  # The tag travels as the list's own field, never as a step, so an element keeps its declaration address.
+  # A value that is no list is handed on untagged and refused by the list type.
+  tagged =
+    tag: v:
+    if builtins.isList v then
+      {
+        __leaf = builtins.toJSON tag;
+        items = v;
+      }
+    else
+      v;
+  mapLeaf =
+    leaf: tag: v:
+    if isContentV v then
+      v // { content = mapLeaf leaf tag v.content; }
+    else if isMergeV v then
+      v // { contents = prelude.imap0 (i: mapLeaf leaf (tag ++ [ i ])) v.contents; }
+    else if builtins.isAttrs v && (v._type or null) == "definition" then
+      v // { value = mapLeaf leaf tag v.value; }
+    else
+      leaf tag v;
+  # `listOf` over tagged leaves: the elements fold as `listOf` folds them, at the same addresses, and
+  # the value holds them by leaf instead of joined.
+  leavesOf =
+    element:
+    let
+      list = t.listOf element;
+      untag = d: if d.value ? __leaf then d // { value = d.value.items; } else d;
+      byLeaf =
+        fold: loc: defs:
+        let
+          ds = map untag defs;
+          items = fold loc ds;
+          tags = map (e: (builtins.elemAt defs (builtins.head e.step)).value.__leaf) (list.split loc ds);
+        in
+        builtins.mapAttrs (_: map (i: builtins.elemAt items i)) (
+          builtins.groupBy (builtins.elemAt tags) (prelude.genList (i: i) (builtins.length items))
+        );
+    in
+    merge.types.defineType (
+      list
+      // {
+        admits = v: v ? __leaf || list.admits v;
+        split = loc: defs: list.split loc (map untag defs);
+        mergeDefs = {
+          __functor = _: byLeaf list.mergeDefs;
+          container = "listOf";
+          threaded = ev: byLeaf (list.mergeDefs.threaded ev);
+        };
+      }
+    );
+  leafOf =
+    node: tag: _:
+    (unwrapped (node.includes or { })).${builtins.toJSON tag} or [ ];
+  # a partial fold's value without the priority that selected it
+  unwrapped = v: if v ? _type then unwrapped v.content else v;
+  # A typed tree as plain data (`carrierPositions`): each position's elements and its nested positions, no
+  # property and no leaf in it. Both fields are lazy, so asking for a tree reads nothing of it. The priorities
+  # and conditions are the ones the typed fold itself resolved, among the plain definitions alone.
+  # `returned` holds, at the position a module function stands, the attrsets it returned (`returnedAt`), for a
+  # reader that keeps a table of its own in them (gen-rules' registrations).
+  plainPositions = node: {
+    returned = [ ];
+    includes =
+      if node == null then
+        [ ]
+      else
+        builtins.concatLists (builtins.attrValues (unwrapped (node.includes or { })));
+    nested =
+      if node == null then
+        { }
+      else
+        prelude.mapAttrs (_: v: plainPositions (unwrapped v)) (
+          removeAttrs node [
+            "includes"
+            "_module"
+          ]
+        );
+  };
+  unitedPositions = ps: {
+    includes = builtins.concatMap (p: p.includes) ps;
+    returned = builtins.concatMap (p: p.returned) ps;
+    nested = builtins.zipAttrsWith (_: unitedPositions) (map (p: p.nested) ps);
+  };
+  carrierPositions =
+    v: if builtins.isAttrs v && (v.__guard or false) && v ? fragments then v.positions else null;
+
+  # THE ARGUMENTS OF A CARRIER'S MODULE FUNCTIONS. A guard fires after the aspect is evaluated, so beside one a
+  # module function takes its arguments from an evaluation of the aspect over its unconditional definitions
+  # (`settledOf`): every aspect of that evaluation publishes the arguments its modules receive. The function is
+  # then applied where it is written, and its result stands there, so nothing has to be found again.
+  argumentsKey = "gen-aspects:arguments";
+  argumentsModule =
+    { config, options, ... }@args:
+    {
+      key = argumentsKey;
+      options.${argumentsKey} = merge.mkOption {
+        internal = true;
+        type = t.raw;
+      };
+      config.${argumentsKey} = args;
+    };
+  moduleKeys = [
+    "_class"
+    "_file"
+    "key"
+    "disabledModules"
+    "require"
+    "imports"
+    "freeformType"
+  ];
+  moduleKeySet = prelude.genAttrs moduleKeys (_: null);
+  # The published evaluation holds one name more in each aspect's `config`. A module function applied there is handed its
+  # arguments without it, at every depth, and so is one it imports: what it computes from their names (a module
+  # argument, an option's value) is then what the clean evaluation computes.
+  unpublished =
+    v:
+    if builtins.isList v then
+      map unpublished v
+    else if builtins.isAttrs v && v ? ${argumentsKey} then
+      builtins.mapAttrs (_: unpublished) (removeAttrs v [ argumentsKey ])
+    else
+      v;
+  unpublishedArguments =
+    args:
+    let
+      config = unpublished args.config // {
+        _module = args.config._module // {
+          args = args.config._module.args // {
+            aspect = config;
+          };
+        };
+      };
+    in
+    args
+    // {
+      inherit config;
+      options = removeAttrs args.options [ argumentsKey ];
+    }
+    // (if args ? aspect then { aspect = config; } else { });
+  unpublishedModule =
+    m:
+    if builtins.isPath m || builtins.isString m then
+      (
+        let
+          inner = unpublishedModule (import m);
+          keyed =
+            r:
+            {
+              key = toString m;
+              _file = toString m;
+            }
+            // r;
+        in
+        if builtins.isAttrs inner && inner ? __functor then
+          inner // { __functor = _: args: keyed (inner.__functor inner args); }
+        else
+          keyed inner
+      )
+    else if prelude.isFunction m then
+      (if builtins.isAttrs m then m else { })
+      // {
+        # `config` and `options` are asked for, so that they can be cleaned; a function that names neither may still take
+        # them through `args@`
+        __functionArgs = prelude.functionArgs m;
+        __functor = _: args: unpublishedModule (m (unpublishedArguments args));
+      }
+    else if builtins.isAttrs m && (m ? imports || m ? require) then
+      removeAttrs m [ "require" ]
+      // {
+        imports = map unpublishedModule (m.require or [ ] ++ m.imports or [ ]);
+      }
+    else
+      m;
+  # a module's keys are checked by the evaluation its arguments come from
+  moduleConfig =
+    r: if r ? config || r ? options then r.config or { } else builtins.removeAttrs r moduleKeys;
+  # `f` applied as the module system applies it
+  applyTo =
+    args: f:
+    f (
+      args // prelude.mapAttrs (n: _: args.${n} or args.config._module.args.${n}) (prelude.functionArgs f)
+    );
+  # The modules `m` stands for: itself, then what it imports, each with its depth, the keys from `m` down to it
+  # (`via`), the keys it disables, and its `id`: the key the module system collects it under, or, below a keyed
+  # module, its place there; `null` where only its own function holds it.
+  modulesOf =
+    args: file0: m0:
+    let
+      isPathLike = m: builtins.isPath m || builtins.isString m;
+      text = x: builtins.unsafeDiscardStringContext (toString x);
+      keyOf = m: text (if isPathLike m then m else m.key);
+      go =
+        depth: via: file: id0: m:
+        let
+          loaded = if isPathLike m then import m else m;
+          r = if prelude.isFunction loaded then applyTo args loaded else loaded;
+          key =
+            if r ? key then
+              text r.key
+            else if isPathLike m then
+              text m
+            else
+              null;
+          id = if key != null then "key ${key}" else id0;
+          via' = via ++ prelude.optional (key != null) key;
+          file' = r._file or (if isPathLike m then toString m else file);
+        in
+        [
+          {
+            inherit depth id r;
+            via = via';
+            file = file';
+            disables = map keyOf (r.disabledModules or [ ]);
+          }
+        ]
+        ++ builtins.concatLists (
+          prelude.imap0 (
+            i: go (depth + 1) via' file' (if id == null then null else "${id} import ${toString i}")
+          ) (r.require or [ ] ++ r.imports or [ ])
+        );
+    in
+    go 0 [ ] file0 null m0;
+  inherit (import ./push-down.nix { inherit prelude merge; })
+    returnedModules
+    isReturned
+    standing
+    ;
+
+  # A guard under a condition or a merge its definition's priority left standing (`mkForce (mkIf c <guard>)`). The module
+  # system hands a property down to the keys, and a guard record's keys are not an aspect's. So such a definition is
+  # taken apart into the ones standing in it, each guard whole. It is done only where a guard stands in one.
+  guardUnder =
+    v:
+    if isContentV v && v._type == "if" then
+      guardUnder v.content
+    else if isMergeV v then
+      builtins.any guardUnder v.contents
+    else
+      builtins.isAttrs v && v.__guard or false == true;
+  guardUnderProperty = d: isProperty d.value && guardUnder d.value;
+  partsOf =
+    v:
+    if isContentV v && v._type == "if" then
+      if v.condition then partsOf v.content else [ ]
+    else if isMergeV v then
+      builtins.concatMap partsOf v.contents
+    else
+      [ v ];
+  # one definition as those standing in it; where none stands, the aspect nobody wrote into
+  apart =
+    d:
+    if guardUnderProperty d then
+      (
+        let
+          vs = partsOf d.value;
+        in
+        if vs == [ ] then [ (d // { value = { }; }) ] else map (value: d // { inherit value; }) vs
+      )
+    else
+      [ d ];
+  # the same as one definition, where no guard is left in it
+  joinedApart =
+    d:
+    let
+      ds = apart d;
+    in
+    if builtins.length ds == 1 then
+      builtins.head ds
+    else
+      d // { value = merge.mkMerge (map (p: p.value) ds); };
+
+  isProperty = v: isContentV v || isMergeV v;
+  # a condition that fails
+  isOff = v: v._type == "if" && !v.condition;
+  holdsFunction =
+    isModuleFn: v:
+    if isContentV v then
+      holdsFunction isModuleFn v.content
+    else if isMergeV v then
+      builtins.any (holdsFunction isModuleFn) v.contents
+    else
+      builtins.isFunction v && isModuleFn v;
+  # A module function under properties, as ONE module at its own depth whose content carries them.
+  stackedModule =
+    isModuleFn:
+    let
+      go =
+        under: args: x:
+        if builtins.isFunction x && isModuleFn x then
+          (
+            let
+              r = applyTo args x;
+            in
+            (if r ? config || r ? options then r else builtins.intersectAttrs moduleKeySet r)
+            // {
+              config = under (moduleConfig r);
+            }
+          )
+        else if isContentV x then
+          if x._type == "if" && !x.condition then
+            { config = under { }; }
+          else
+            go (c: under (x // { content = c; })) args x.content
+        else if isMergeV x then
+          (
+            let
+              rs = map (go under args) x.contents;
+            in
+            # a key no module carries stays, for the module system to refuse
+            removeAttrs (builtins.foldl' (acc: r: acc // r) { } rs) [ "require" ]
+            // {
+              config = merge.mkMerge (map (r: r.config) rs);
+              options = builtins.foldl' (acc: r: acc // r.options or { }) { } rs;
+              imports = builtins.concatMap (r: r.require or [ ] ++ r.imports or [ ]) rs;
+            }
+          )
+        else
+          { config = under x; };
+    in
+    x: { config, ... }@args: go (c: c) args x;
+  # A module the evaluation applies must name its keys before any option is read, so a function that reads what it
+  # decides is a cycle nothing can catch: its trace names the way out.
+  inAspect =
+    file:
+    builtins.addErrorContext "while applying a module function written as a definition of an aspect, in ${toString file}. If this is an infinite recursion, the function reads, through the configuration around it, something of its own aspect that it helps to decide: its keys, its `imports`, or a key it writes. Write `lib.mkIf <condition> { … }` in place of `if <condition> then { … } else { }` or `lib.optionalAttrs`, with a condition that reads only keys the function does not write.";
+
+  # A MODULE FUNCTION IS A DEFINITION OF ITS ASPECT, and stands where a plain definition stands. The
+  # submodule's own `entry` imports a function (`{ imports = [ f ]; }`, as nixpkgs does), one level below
+  # an attrset definition; the module system reads shallow modules first, so its content would change
+  # place. Here the function IS the seed module: applied by its own formals, its result carries the
+  # definition's file.
+  # The module system discharges a priority or an order, then reads what is left as a definition: a condition or a
+  # merge standing there is a record to it, and a function below one is never applied. So a function under
+  # stacked properties is the seed too, its result carrying them (`stackedModule`).
+  placedEntry =
+    isModuleFn: entry: d:
+    if isProperty d.value && holdsFunction isModuleFn d.value then
+      { config, ... }@args:
+      let
+        file = toString (d.file or "<def>");
+      in
+      { _file = file; } // inAspect file (stackedModule isModuleFn d.value args)
+    else if builtins.isFunction d.value then
+      {
+        __functionArgs = prelude.functionArgs d.value;
+        __functor =
+          _: args:
+          let
+            r = inAspect (d.file or "<def>") (d.value args);
+          in
+          if builtins.isAttrs r then { _file = toString (d.file or "<def>"); } // r else r;
+      }
+    else
+      entry d;
+
   # Palmer's flat type. One type, dispatch in merge, no recursive type construction.
-  # A union (above) over its two nesting members: the plain aspect submodule, and the element that
-  # coerces a function definition among several to `{ includes = [ f ]; }`.
+  # A union (above) over its two nesting members: the plain aspect submodule, and the same submodule
+  # whose function definitions stand at a plain definition's depth (`placedEntry`).
   #
   # `nesting` is the position's relation to its nearest DECLARATION SITE, carried by the type rather
   # than read off the path (den-hoag-nwshf). `null`: the position is itself declared, which is every
@@ -706,25 +1074,84 @@ let
   # through the freeform slot. A scalar or list at a `deep` position is the orphan leaf `orphanLeaf`
   # refuses; how the key is spelled plays no part.
   aspectType = cnf: aspectTypeAt cnf null;
-  aspectTypeAt =
-    cnf: nesting:
+  publishingCnf =
+    cnf:
+    extendCnf cnf { aspectModules = cnf.aspectModules ++ [ argumentsModule ]; }
+    // {
+      publishing = true;
+    };
+  # What the aspect modules of a cnf define themselves, `{ <key> = <priority, or null for nothing>; }`, over the class
+  # keys, the declared keys, `includes`, `description` and every option such a module declares: read from an aspect
+  # nobody wrote into. Their content reaches no guard carrier, so its content law asks here whether a value it hands
+  # out would be short of theirs.
+  contributionsOf =
+    cnf:
     let
+      nobodys =
+        (aspectType (if cnf.publishing or false then cnf else publishingCnf cnf)).merge
+          [ "<aspect modules>" ]
+          [
+            {
+              file = "<aspect modules>";
+              value = { };
+            }
+          ];
+      inherit (nobodys.${argumentsKey}) options;
+      priorityOf =
+        k:
+        let
+          r = builtins.tryEval (
+            # an option's own default is no contribution
+            if
+              (options.${k}.isDefined or false)
+              && options.${k}.highestPrio < (merge.mkOptionDefault null).priority
+            then
+              options.${k}.highestPrio
+            else
+              null
+          );
+        in
+        if r.success then r.value else null;
+    in
+    if
+      cnf.aspectModules == [ ]
+      && cnf.schemaDefs == null
+      && !(builtins.any (e: builtins.isAttrs e && e ? module) (builtins.attrValues cnf.keySemantics))
+    then
+      { }
+    else
+      # the aspect type's own other options (`name`, `key`, `meta`, ..) it defines itself, for a carrier too
+      builtins.mapAttrs (k: _: priorityOf k) (
+        removeAttrs options (
+          [
+            argumentsKey
+            "_module"
+          ]
+          ++ builtins.filter (k: !(cnf.keySemantics ? ${k}) && k != "includes" && k != "description") (
+            builtins.attrNames (
+              (aspectSubmodule (extendCnf cnf { aspectModules = [ ]; } // { schemaDefs = null; })).getSubOptions
+                [ ]
+            )
+          )
+        )
+      );
+  aspectTypeAt =
+    cnf0: nesting:
+    let
+      # what the aspect modules define, evaluated once for a type and every position nested in it, and only if read;
+      # outside the vocabulary, so no identity reads it
+      cnf = if cnf0 ? contributed then cnf0 else cnf0 // { contributed = contributionsOf cnf0; };
       sub = aspectSubmoduleAt cnf nesting;
     in
     aspectTypeOver cnf nesting [
       sub
-      (entryCoerced sub (
-        d:
-        if builtins.isFunction d.value then
-          d
-          // {
-            value = {
-              includes = [ d.value ];
-            };
-          }
-        else
-          d
-      ))
+      (entryCoercedWith {
+        entry =
+          let
+            placed = placedEntry (mkIsModuleFn cnf) sub.nests.entry;
+          in
+          if cnf.publishing or false then d: unpublishedModule (placed d) else placed;
+      } sub (d: d))
     ];
   aspectTypeOver =
     cnf: nesting: alternatives:
@@ -755,6 +1182,7 @@ let
         d:
         builtins.isAttrs d.value
         && d.value ? __functor
+
         && prelude.isFunction d.value
         && !(isModuleFn d.value)
         # a malformed `__functionArgs` declares no formals: left to the freeform read, as for a module function
@@ -804,36 +1232,45 @@ let
             kind = "unconditional";
             body = d.value;
           };
-      # A module function among guard-shaped siblings keeps today's `includes` coercion (F4(b): guard
-      # functions join the carrier, module functions do not), and is applied once, in this evaluation,
-      # as `coerced` applies it beside a plain second definition: each in its own element of the
-      # carrier's `includes`, so its tables are that element's and the root reaches them (S1;
-      # den-hoag-cgobz). A plain definition contributes its POSITIONS (`positionsOf`, den-hoag-3849t):
-      # the `includes` list at each of its aspect positions, and a module function at a nested key in
-      # the same coercion, one level down. A guard record contributes nothing here.
+      # The typed tree of a carrier: of every definition that is not a guard record, its POSITIONS
+      # (`positionsOf`), the `includes` list at each of its aspect positions. A module function
+      # contributes the positions of what it returned, at the place it was written, so the closures in it
+      # register in one table and the root reaches them (S1; den-hoag-cgobz).
       carrierCoerced =
-        loc:
-        entryCoerced carrierSub (
-          d:
-          d
-          // {
-            value =
-              if builtins.isFunction d.value then
-                { includes = [ d.value ]; }
-              else if isGuardRecordDef d || !(builtins.isAttrs d.value) || isDrv d.value then
-                { }
-              else
-                positionsOf loc 0 loc d.value;
-          }
+        loc: defs0: values:
+        entryCoercedWith { index = true; } carrierSub (
+          if !(builtins.any guardUnderProperty defs0) then
+            d: d // { value = positionsIn loc [ d.index ] (builtins.elemAt values d.index); }
+          else
+            let
+              sizes = map (d: builtins.length (apart d)) defs0;
+              startOf = i: builtins.foldl' (n: k: n + builtins.elemAt sizes k) 0 (prelude.genList (k: k) i);
+            in
+            d:
+            d
+            // {
+              value = merge.mkMerge (
+                prelude.genList (
+                  k:
+                  let
+                    at = startOf d.index + k;
+                  in
+                  positionsIn loc [ at ] (builtins.elemAt values at)
+                ) (builtins.elemAt sizes d.index)
+              );
+            }
         );
       # ROUTE (a) (den-hoag-3849t): of a plain definition beside a guard, only its `includes` lists are
-      # typed, at every aspect position, and a module function at a nested key is coerced into one.
+      # typed, at every aspect position.
       # The carrier's content law (lib/guard.nix `contentLaw`) folds `includes` by its declared list,
       # which concatenates without entering its elements, a class key by its declared type and any other
       # key per key; so the typed contribution adds nothing a definition did not write, apart from an
       # empty `includes` at a nested position, and no typed default can meet a fired value. Every other
       # value stays its raw fragment (`remainderOf`).
       declaredKeys = sub.getSubOptions [ ];
+      # what the aspect modules of this type define themselves, the schema's among them; read only by a carrier's
+      # content law
+      contributed = cnf.contributed or (contributionsOf cnf);
       # the vocabulary a guard placed at this position is judged under
       guardVocab = keyVocab cnf (builtins.attrNames declaredKeys) // {
         inherit nesting;
@@ -854,71 +1291,127 @@ let
       # neither, and is held raw, as the freeform read leaves it.
       isRefusedFunctor = v: isFunctorModuleDef { value = v; } || isFunctorClosureDef { value = v; };
       isCoercible = v: builtins.isFunction v || isRefusedFunctor v;
-      # a property wrapper is projected through and kept, so the typed child discharges it as T4 would
-      isContentV =
-        v:
-        builtins.isAttrs v
-        && builtins.elem (v._type or null) [
-          "if"
-          "override"
-          "order"
-        ];
-      isMergeV = v: builtins.isAttrs v && (v._type or null) == "merge";
-      # a nested value's positions: a module function is coerced, a property is projected through
+      # a nested value's positions: a property is projected through
       # keeping its wrapper, a plain node recurses, and anything else has none. Every call spends one
       # unit of `identityDepth`, property wrappers included (a wrapper holding itself is a cycle with no
       # `positionsOf` frame); `root` is the carrier's aspect, which the refusal names.
+      # A module function's positions are those of the modules it returned. They are told without applying it.
       posVal =
-        root: depth: loc: x:
+        root: depth: tag: x:
         if depth > identityDepth then
           throw (positionsDepthRefusal root)
+        else if isReturned x then
+          merge.mkMerge (prelude.imap0 (i: m: posVal root (depth + 1) (tag ++ [ i ]) m.body) x.modules)
         else if isCoercible x then
-          { includes = [ x ]; }
+          { includes = tagged tag [ x ]; }
         else if isContentV x then
           (
             let
-              c = posVal root (depth + 1) loc x.content;
+              c = posVal root (depth + 1) tag x.content;
             in
             if c == { } then { } else x // { content = c; }
           )
         else if isMergeV x then
           (
             let
-              cs = builtins.filter (c: c != { }) (map (posVal root (depth + 1) loc) x.contents);
+              cs = builtins.filter (c: c != { }) (
+                prelude.imap0 (i: posVal root (depth + 1) (tag ++ [ i ])) x.contents
+              );
             in
             if cs == [ ] then { } else x // { contents = cs; }
           )
         else if isPlainNode x then
-          positionsOf root depth loc x
+          positionsOf root depth tag x
         else
           { };
-      remVal =
-        x:
-        if isContentV x then
-          x // { content = remVal x.content; }
-        else if isMergeV x then
-          x // { contents = map remVal x.contents; }
+      # the `includes` lists of a plain value's aspect positions
+      positionsOf =
+        root: depth: tag: v:
+        prelude.optionalAttrs (v ? includes) { includes = mapLeaf tagged tag v.includes; }
+        // prelude.filterAttrs (_: x: x != { }) (
+          prelude.mapAttrs (_: posVal root (depth + 1) tag) (prelude.filterAttrs (k: _: isNestedKey k) v)
+        );
+      isApplied = x: builtins.isFunction x && isModuleFn x;
+      # The aspect over its unconditional definitions alone, evaluated as any aspect is, for the arguments its
+      # module functions receive. It is read only where a function is applied, so a carrier without one never
+      # evaluates it. `config` in such a function is THIS aspect, so it holds no guard's content.
+      # `clean` is that evaluation, `published` the same with the arguments published: what it publishes shows as a
+      # name of its `config`, so a function takes `config` from the first and the rest from the second.
+      settledOf =
+        loc: defs:
+        let
+          plain = builtins.filter (d: !(isGuardRecordDef d) && !(isDrv d.value)) defs;
+          evaluated = {
+            clean = (aspectTypeAt cnf nesting).merge loc plain;
+            published = (aspectTypeAt (publishingCnf cnf) nesting).merge loc plain;
+          };
+        in
+        kind: evaluated.${kind};
+      # the arguments of the aspect at `loc` in the settled evaluation `v` of the aspect at `root`
+      argumentsAt =
+        root: v: loc:
+        let
+          inner = kind: w: if builtins.isAttrs w && w ? fragments then w.settled kind else w;
+          under =
+            kind:
+            builtins.foldl' (w: k: if builtins.isAttrs w && w ? ${k} then inner kind w.${k} else null)
+              (inner kind (v kind))
+              (
+                prelude.genList (i: builtins.elemAt loc (i + builtins.length root)) (
+                  builtins.length loc - builtins.length root
+                )
+              );
+          at = under "published";
+          args = at.${argumentsKey};
+          config = under "clean" // {
+            _module = args.config._module // {
+              args = args.config._module.args // {
+                aspect = config;
+              };
+            };
+          };
+        in
+        if builtins.isAttrs at && at ? ${argumentsKey} then
+          args
+          // {
+            inherit config;
+            options = removeAttrs args.options [ argumentsKey ];
+          }
+        else
+          throw "gen-aspects: internal: aspect `${prelude.concatStringsSep "." loc}`: a module function beside a guard is read where the aspect's own evaluation holds no such aspect, so it has no arguments. This is a fault in gen-aspects, not in the function; please report it with the definitions of this aspect.";
+      # A PLAIN DEFINITION AS ITS FRAGMENT'S BODY: the value as written, every property where it stands, with
+      # each leaf holding its typed elements. `node` is the typed tree at this position (`null` where it has
+      # none). A leaf the plain definitions alone already outrank is empty there, and is outranked again when
+      # the fragments fold. An `includes` nobody wrote is the declared default, at `mkOptionDefault`.
+      typedVal =
+        node: tag: x:
+        if isReturned x then
+          x
+          // {
+            modules = prelude.imap0 (i: m: m // { body = typedVal node (tag ++ [ i ]) m.body; }) x.modules;
+          }
         else if isCoercible x then
-          { }
+          { includes = leafOf node tag null; }
+        else if isContentV x then
+          x // { content = typedVal node tag x.content; }
+        else if isMergeV x then
+          x // { contents = prelude.imap0 (i: typedVal node (tag ++ [ i ])) x.contents; }
         else if isPlainNode x then
-          remainderOf x
+          typedOf node tag x
         else
           x;
-      # the `includes` lists of a plain value's aspect positions, and its nested module functions coerced
-      positionsOf =
-        root: depth: loc: v:
-        prelude.optionalAttrs (v ? includes) { inherit (v) includes; }
-        // prelude.filterAttrs (_: x: x != { }) (
-          prelude.mapAttrs (k: posVal root (depth + 1) (loc ++ [ k ])) (
-            prelude.filterAttrs (k: _: isNestedKey k) v
-          )
-        );
-      # the rest of it, held raw: every declared key and every value that is not a position
-      remainderOf =
-        v:
-        prelude.mapAttrs (k: x: if isNestedKey k then remVal x else x) (
-          prelude.filterAttrs (k: x: k != "includes" && !(isNestedKey k && isCoercible x)) v
-        );
+      typedOf =
+        node: tag: v:
+        prelude.optionalAttrs (node != null) { includes = merge.mkOptionDefault includesDefault; }
+        // prelude.mapAttrs (
+          k: x:
+          if k == "includes" then
+            mapLeaf (leafOf node) tag x
+          else if isNestedKey k then
+            typedVal (if node != null && node ? ${k} then unwrapped node.${k} else null) tag x
+          else
+            x
+        ) v;
       # The position its module functions are applied at declares `includes` alone, typed as every
       # aspect's is, and imports no aspect module, so the coerced definitions are the list's only
       # contributors and each adds exactly one element, in definition order (den-hoag-cgobz C1). A
@@ -935,31 +1428,28 @@ let
         # under their priority, and with no definition the declared default at `mkOptionDefault`.
         freeformType = merge.partialAttrsOf carrierSub;
         options.includes = merge.mkOption {
-          type = t.listOf (includesElemType cnf);
+          type = leavesOf (includesElemType cnf);
           default = includesDefault;
         };
       };
-      # the child's value as data: `_module` dropped at every level
-      positionsData =
-        v:
-        if v ? _type then
-          v // { content = positionsData v.content; }
-        else
-          prelude.mapAttrs (k: x: if k == "includes" then x else positionsData x) (
-            removeAttrs v [ "_module" ]
-          );
       # The carrier's member. Its one position, adding no step, holds its module functions under
       # `carrierCoerced`, so gen-merge evaluates their elements in this evaluation (a nested tree is a
       # child of the one evaluation that holds it, selected by its fold's split).
       carrierType = merge.types.defineType {
         name = "aspectGuardCarrier";
-        split = loc: defs: [
-          {
-            step = [ ];
-            inherit loc defs;
-            type = carrierCoerced loc;
-          }
-        ];
+        split =
+          loc: defs0:
+          let
+            defs = builtins.concatMap apart defs0;
+          in
+          [
+            {
+              step = [ ];
+              inherit loc;
+              defs = defs0;
+              type = carrierCoerced loc defs0 (valuesOf loc (settledOf loc defs) defs);
+            }
+          ];
         mergeDefs = {
           __functor =
             _: loc: defs:
@@ -969,115 +1459,333 @@ let
             mkGuardCarrier (m: m.mergeDefs.threaded ev loc) loc defs;
         };
       };
-      # Each definition becomes a fragment, in order. The typed positions of every module function and
-      # plain definition form ONE unconditional `coerced` fragment, placed at the first definition that
-      # is not a guard record, and only when there is a position; each plain definition also keeps its
-      # remainder as an unconditional fragment, minted over the definition as written (`decl`). A carrier
-      # carried by value splices its own fragments.
+      # Each definition becomes ONE fragment, in order. A module function's is what it returned, applied in the
+      # aspect's own evaluation (`settledOf`), and is applied only where its body is read; a plain
+      # definition's is the definition as written, minted over itself (`decl`). In both the `includes`
+      # lists are typed (`typedOf`), from the one typed tree. A carrier carried by value splices its own
+      # fragments. `settled` is read by an enclosing carrier whose functions stand inside this one.
       mkGuardCarrier =
-        fold: loc: defs:
+        fold: loc: defs0:
         let
-          built = carrierFragments fold loc defs;
+          defs = builtins.concatMap apart defs0;
+          settled = settledOf loc defs;
+          # the typed tree is folded over the definitions the evaluation was handed
+          built = carrierFragments (values: fold (carrierCoerced loc defs0 values) defs0) loc settled defs;
         in
         {
+          inherit settled;
           __guard = true;
-          fragments = map (p: p.f) built;
+          fragments = map (p: p.f) built.fragments;
+          inherit (built) positions;
           meta = {
             inherit loc;
             file = (builtins.head defs).file or "<unknown>";
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
             inherit (guardVocab) classKeys declared;
+            # whether a module function stands among the definitions
+            functions = builtins.any (d: !(isGuardRecordDef d) && holdsFunctionIn 0 d.value) defs;
+            inherit contributed;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
-            files = map (p: p.file) built;
+            files = map (p: p.file) built.fragments;
           };
           name = prelude.last loc;
         };
-      carrierFragments =
-        fold: loc: defs:
+      # Whether a module function stands anywhere in a definition. Past the walk's budget the answer is yes, and the
+      # walk that follows refuses by name.
+      holdsFunctionIn =
+        depth: x:
+        depth > identityDepth
+        || isApplied x
+        || isContentV x && holdsFunctionIn (depth + 1) x.content
+        || isMergeV x && builtins.any (holdsFunctionIn (depth + 1)) x.contents
+        ||
+          isPlainNode x
+          && builtins.any (k: isNestedKey k && holdsFunctionIn (depth + 1) x.${k}) (builtins.attrNames x);
+      # the definitions of a carrier, its module functions applied; a guard record and a derivation hold none
+      valuesOf =
+        loc: settled: defs:
         let
-          typed = {
-            kind = "unconditional";
-            coerced = true;
-            # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
-            # only one holding a module function's element is opaque
-            ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
-            body = positionsData (fold (carrierCoerced loc) defs);
-          };
-          isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
-          hasTyped = builtins.any (
-            d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
-          ) defs;
-        in
-        (builtins.foldl'
-          (
-            acc: d:
-            if isGuardRecordDef d then
-              acc
-              // {
-                fs =
-                  acc.fs
-                  ++ (
-                    if isCarrierValue d.value then
-                      prelude.genList (i: {
-                        f = builtins.elemAt d.value.fragments i;
-                        file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
-                      }) (builtins.length d.value.fragments)
+          # bound here, not beside the type: an aspect without a guard pays nothing for them
+          # A definition with every module function in it replaced by the modules it returned (`standing` reads them),
+          # each under the properties it was written under. `args loc` are the arguments of the aspect at `loc`.
+          # In a function's `result` a condition is asked before what stands under it is opened: `config` is known there.
+          # A function is applied only where its definition STANDS among all the unconditional definitions of its
+          # position (`standingAt`): one under a false condition, or outranked, returns nothing, and neither does one
+          # below such a definition. So the functions applied here are those the settled evaluation applies too.
+          applied =
+            result: args: file: loc: at: x:
+            let
+              here =
+                state: x:
+                if isApplied x then
+                  returnedModules (if state.live && state.priority == at.highest then modules x else [ nothing ])
+                else if isContentV x then
+                  x // { content = if result && isOff x then { } else here (stepped state x) x.content; }
+                else if isMergeV x then
+                  x // { contents = map (here state) x.contents; }
+                else if isPlainNode x then
+                  prelude.mapAttrs (
+                    k: v:
+                    if isNestedKey k then
+                      applied result args file (loc ++ [ k ]) (
+                        if state.live && state.priority == at.highest then at.nested.${k} else noneStands
+                      ) v
                     else
-                      [
-                        {
-                          f = toFragment loc d;
-                          file = d.file or null;
-                        }
-                      ]
-                  );
+                      v
+                  ) x
+                else
+                  x;
+              modules =
+                f:
+                let
+                  ms = modulesOf (args loc) file f;
+                  declaredHere = builtins.concatMap (m: builtins.attrNames (m.r.options or { })) ms;
+                  dropped = [ "_module" ] ++ declaredHere;
+                  clean =
+                    v:
+                    if isContentV v then
+                      v // { content = clean v.content; }
+                    else if isMergeV v then
+                      v // { contents = map clean v.contents; }
+                    else if builtins.isAttrs v then
+                      builtins.removeAttrs v dropped
+                    else
+                      v;
+                  # what stands in a function's result stands at the function's own position
+                  inResult =
+                    file: v:
+                    if isContentV v then
+                      v // { content = if isOff v then { } else inResult file v.content; }
+                    else if isMergeV v then
+                      v // { contents = map (inResult file) v.contents; }
+                    else if isPlainNode v then
+                      prelude.mapAttrs (
+                        k: w: if isNestedKey k then applied true args file (loc ++ [ k ]) at.nested.${k} w else w
+                      ) v
+                    else
+                      v;
+                in
+                map (m: removeAttrs m [ "r" ] // { body = inResult m.file (clean (moduleConfig m.r)); }) ms
+                # an option the function declares folds by its own type, in the aspect's evaluation
+                ++ prelude.optional (declaredHere != [ ]) (
+                  nothing
+                  // {
+                    inherit file;
+                    body = prelude.genAttrs declaredHere (k: (args loc).config.${k});
+                  }
+                );
+            in
+            here unread x;
+          # the module a function that does not stand returned
+          nothing = {
+            depth = 0;
+            id = null;
+            via = [ ];
+            disables = [ ];
+            file = null;
+            body = { };
+          };
+          # How the module system reads a definition: conditions first, then ONE priority; what is left under that
+          # priority, or under an order, belongs to the content.
+          unread = {
+            live = true;
+            priority = 100;
+            read = false;
+          };
+          stepped =
+            state: x:
+            # a condition is asked wherever it stands, also under the priority: what it switches off is not applied
+            if x._type == "if" then
+              state // { live = state.live && x.condition; }
+            else if state.read then
+              state
+            else if x._type == "override" then
+              state
+              // {
+                inherit (x) priority;
+                read = true;
               }
             else
-              {
-                placed = true;
-                fs =
-                  acc.fs
-                  ++ (
-                    if acc.placed || !hasTyped then
-                      [ ]
-                    else
-                      [
-                        {
-                          f = typed;
-                          file = null;
-                        }
-                      ]
-                  )
-                  ++ (
-                    if builtins.isFunction d.value then
-                      [ ]
-                    else if isPlainDef d then
-                      [
-                        {
-                          f = {
+              state // { read = true; };
+          # The definitions of one position, all but the guards' own content: the priority that stands, and the same for
+          # each nested key of those that stand. A guard is a definition like any other here, and holds no key. Lazy:
+          # only a module function asks, so a carrier without one reads no condition here.
+          standingAt =
+            loc: values:
+            let
+              leaves =
+                state: x:
+                if isContentV x && !(state.read && x._type == "if") then
+                  leaves (stepped state x) x.content
+                else if isMergeV x && !state.read then
+                  builtins.concatMap (leaves state) x.contents
+                else
+                  [ (state // { inherit x; }) ];
+              live = builtins.filter (l: l.live) (builtins.concatMap (leaves unread) values);
+              highest = builtins.foldl' (p: l: if p == null || l.priority < p then l.priority else p) null live;
+              bodies = map (d: d.value) (
+                standing loc (
+                  map (l: {
+                    file = null;
+                    value = l.x;
+                  }) (builtins.filter (l: l.priority == highest) live)
+                )
+              );
+            in
+            {
+              inherit highest;
+              nested = builtins.zipAttrsWith (k: standingAt (loc ++ [ k ])) (
+                map (prelude.filterAttrs (k: _: isNestedKey k)) (builtins.filter isPlainNode bodies)
+              );
+            };
+          noneStands = {
+            highest = null;
+            nested = { };
+          };
+          values = map (
+            d:
+            if isGuardRecordDef d || isDrv d.value || !(holdsFunctionIn 0 d.value) then
+              d.value
+            else
+              applied false (argumentsAt loc settled) (d.file or null) loc at d.value
+          ) defs;
+          # the priorities at the aspect's own key are settled before its type is asked
+          at = standingAt loc values;
+        in
+        values;
+      # the positions of one definition of a carrier
+      positionsIn =
+        loc: tag: x:
+        if isReturned x then
+          posVal loc 0 tag x
+        else if !(builtins.isAttrs x) || x.__guard or false || isDrv x then
+          { }
+        else if isProperty x then
+          posVal loc 0 tag x
+        else
+          positionsOf loc 0 tag x;
+      carrierFragments =
+        fold: loc: settled: defs:
+        let
+          values = valuesOf loc settled defs;
+          hasTyped = builtins.any (x: positionsIn loc [ ] x != { }) values;
+          tree = if hasTyped then unwrapped (fold values) else null;
+          byValue = builtins.filter isCarrierValue (map (d: d.value) defs);
+          held = builtins.filter holdsReturned values;
+          own =
+            plainPositions tree
+            // prelude.optionalAttrs (held != [ ]) (
+              let
+                plain = plainPositions tree;
+              in
+              unitedPositions [
+                plain
+                (returnedPositions loc values)
+              ]
+            );
+        in
+        {
+          positions =
+            if byValue == [ ] then own else unitedPositions ([ own ] ++ map (v: v.positions) byValue);
+          # the walk for a position is made where the fragments are read, so a value past the budget is refused
+          # there by name, at the key and at the firing alike
+          fragments = builtins.seq hasTyped (
+            prelude.concatLists (
+              prelude.imap0 (
+                i: d:
+                let
+                  x = builtins.elemAt values i;
+                in
+                if isCarrierValue d.value then
+                  prelude.genList (j: {
+                    f = builtins.elemAt d.value.fragments j;
+                    file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) j;
+                  }) (builtins.length d.value.fragments)
+                else
+                  [
+                    {
+                      f =
+                        if isReturned x then
+                          {
                             kind = "unconditional";
-                            body = remainderOf d.value;
+                            coerced = true;
+                            body = typedVal tree [ i ] x;
+                          }
+                        else if !(isGuardRecordDef d) && builtins.isAttrs x && !(isDrv x) then
+                          {
+                            kind = "unconditional";
+                            body = if isProperty x then typedVal tree [ i ] x else typedOf tree [ i ] x;
                             decl = d.value;
-                          };
-                          file = d.file or null;
-                        }
-                      ]
-                    else
-                      [
-                        {
-                          f = toFragment loc d;
-                          file = d.file or null;
-                        }
-                      ]
-                  );
-              }
-          )
+                          }
+                        else
+                          toFragment loc d;
+                      file = d.file or null;
+                    }
+                  ]
+              ) defs
+            )
+          );
+        };
+      # whether a module function stands in a value, told without applying one
+      holdsReturned =
+        x:
+        isReturned x
+        || isContentV x && holdsReturned x.content
+        || isMergeV x && builtins.any holdsReturned x.contents
+        || isPlainNode x && builtins.any (k: isNestedKey k && holdsReturned x.${k}) (builtins.attrNames x);
+      # What the module functions of a carrier returned, as positions (`carrierPositions`), each where it stands, so a
+      # reader asks the deepest position first and reads no list above it. The unconditional definitions fold by
+      # their own priorities and conditions, so a function none of them serves is not applied.
+      returnedPositions =
+        loc: values:
+        returnedLaw.mergeDefs loc (
+          map (value: {
+            file = "<unknown>";
+            inherit value;
+          }) (builtins.filter holdsReturned values)
+        );
+      returnedLaw = merge.types.defineType {
+        name = "aspectReturnedModules";
+        mergeDefs =
+          loc: defs:
+          let
+            ms = standing loc defs;
+          in
           {
-            placed = false;
-            fs = [ ];
-          }
-          defs
-        ).fs;
+            includes = [ ];
+            returned = builtins.concatMap (d: builtins.concatMap contentsOf d.returned) ms;
+            nested =
+              prelude.genAttrs
+                (prelude.unique (
+                  builtins.concatMap (
+                    d: builtins.filter (k: isNestedKey k && holdsReturned d.value.${k}) (builtins.attrNames d.value)
+                  ) (builtins.filter (d: builtins.isAttrs d.value) ms)
+                ))
+                (
+                  k:
+                  # a key whose definitions are all discharged is read as the aspect's own evaluation reads it (`orEmpty`)
+                  merge.mergeDefs (loc ++ [ k ]) returnedLaw (
+                    orEmpty k (
+                      builtins.concatMap (
+                        d: prelude.optional (builtins.isAttrs d.value && d.value ? ${k}) (d // { value = d.value.${k}; })
+                      ) ms
+                    )
+                  )
+                );
+          };
+      };
+      # a value's attrsets, read through every property, whatever its condition or priority
+      contentsOf =
+        v:
+        if isContentV v then
+          contentsOf v.content
+        else if isMergeV v then
+          builtins.concatMap contentsOf v.contents
+        else if builtins.isAttrs v then
+          [ v ]
+        else
+          [ ];
       # Design Section 3: a context closure handed to gen-aspects is refused by name, naming the gen-rules
       # door and the remedy (ADR-0025). gen-aspects holds terms only. The last sentences state when a
       # closure inside an aspect-position module function's result is lowered: only where the framework
@@ -1111,7 +1819,19 @@ let
         loc: r: "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: " + refusalReachedText r;
       dispatch =
         loc: defs:
-        if builtins.any isFunctorModuleDef defs then
+        # read per aspect, so nothing is bound where no guard stands under a property
+        if builtins.any guardUnderProperty defs then
+          (
+            let
+              resolved = builtins.concatMap apart defs;
+              r = dispatch loc resolved;
+            in
+            if r ? value || builtins.any isGuardRecordDef resolved then
+              r
+            else
+              { member = entryCoercedWith { } r.member joinedApart; }
+          )
+        else if builtins.any isFunctorModuleDef defs then
           { value = throw (functorModuleRefusal loc); }
         else if builtins.any isFunctorClosureDef defs then
           { value = throw (functorClosureRefusal loc); }
@@ -1164,8 +1884,8 @@ let
             }
           else if isTypedAspect v then
             { value = v; }
-          else if builtins.isFunction v then
-            { member = sub; }
+          else if builtins.isFunction v || isProperty v && holdsFunction isModuleFn v then
+            { member = coerced; }
           else if builtins.isAttrs v then
             { member = sub; }
           else
@@ -1236,20 +1956,10 @@ let
     let
       sub = includeEntryCoerced (aspectSubmodule cnf) stampUnnamed;
     in
+    # an include element is one definition, so both members are the stamping one
     merge.either (aspectTypeOver cnf null [
       sub
-      (entryCoerced sub (
-        d:
-        if builtins.isFunction d.value then
-          d
-          // {
-            value = {
-              includes = [ d.value ];
-            };
-          }
-        else
-          d
-      ))
+      sub
     ]) (aspectSubmodule cnf);
 
   # Closed-key typo-gate (design decision 2, opt-in). With `cnf.closedKeys` on, an UNDECLARED aspect key
@@ -1651,44 +2361,35 @@ let
   hasClassContent =
     v: v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
 
-  # labelEntry cnf { loc; file; } entry : an applied entry (an instance's fired body) with each class
-  # value placed and labelled IN PLACE. Two steps per class value, in order:
+  # labelEntry cnf { loc; file; folded; } entry : an applied entry (an instance's fired body) with each
+  # class value placed and labelled. Two steps per class value, in order:
   #   1. a class-ROOT `mkIf` is discharged (`true` -> its content, recursively; `false` -> null, the
   #      class's absence), and nothing else: `mkOverride`, `mkOrder` and `mkMerge` stay at the root,
-  #      because they rank against sibling definitions and the terminal ranks them, as at base;
-  #   2. the value takes the static fold's label, `<file>, via option <loc>.<class>` (inline content
-  #      `<loc>.includes.<i>.<class>`), with no import level added, so its definition depth and order
-  #      are the authored value's. A value carrying `_file` keeps it; a function's result is labelled
-  #      (a lambda becomes a functor); a root `mkOverride` becomes `{ _file; config = v; }`, nixpkgs'
-  #      own `loadModule` reading of it; any other `_type` root, null, a path or a string is returned
-  #      as it is.
+  #      because they rank against sibling definitions and the terminal ranks them;
+  #   2. the value takes the shape the static fold gives one definition (gen-merge `deferredModule`):
+  #      `{ imports = [ { _file = "<file>, via option <loc>.<class>"; imports = [ v ]; } ]; }`, inline
+  #      content at `<loc>.includes.<i>.<class>`. So a part stands at one import depth whether a plain
+  #      definition or a function wrote it, and a terminal, which reads shallow modules first, keeps the
+  #      authored order. The value itself is as authored: its own `_file`, function or root `mkOverride`
+  #      is read by the module system. A value with no content (`hasClassContent`) is returned as it is.
+  # `folded`: the entry is a guard carrier's, whose own class keys lib/guard.nix `contentLaw` has already
+  # folded by the class's declared type; its raw `includes` elements are not.
   # Covered: the entry's own class keys and, recursively, those of its key-less unnamed plain inline
   # `includes` elements. Named content, guards, references, terms and keyed elements are as authored.
   labelEntry =
     cnf:
     let
       category = keyCategory cnf;
-      label =
+      place =
         F: v:
-        if builtins.isAttrs v then
-          if v ? _file then
-            v
-          else if v ? __functor then
-            v // { __functor = self: a: label F (v.__functor self a); }
-          else if v ? _type then
-            if v._type == "override" then
+        if hasClassContent v then
+          {
+            imports = [
               {
                 _file = F;
-                config = v;
+                imports = [ v ];
               }
-            else
-              v
-          else
-            v // { _file = F; }
-        else if builtins.isFunction v then
-          {
-            __functionArgs = builtins.functionArgs v;
-            __functor = _: a: label F (v a);
+            ];
           }
         else
           v;
@@ -1718,7 +2419,7 @@ let
         else
           v;
       go =
-        loc: file: e:
+        folded: loc: file: e:
         let
           cls = builtins.filter (k: category k == "class") (builtins.attrNames e);
           inc = e.includes;
@@ -1728,7 +2429,11 @@ let
         else
           e
           // prelude.genAttrs cls (
-            k: label "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}" (discharge e.${k})
+            k:
+            if folded then
+              e.${k}
+            else
+              place "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}" (discharge e.${k})
           )
           // (
             if e ? includes && builtins.isList inc then
@@ -1736,7 +2441,7 @@ let
                 includes = prelude.imap0 (
                   i: x:
                   if plain x then
-                    go (
+                    go false (
                       loc
                       ++ [
                         "includes"
@@ -1751,8 +2456,12 @@ let
               { }
           );
     in
-    { loc, file }:
-    e: if plain e then go loc file e else e;
+    {
+      loc,
+      file,
+      folded,
+    }:
+    e: if plain e then go folded loc file e else e;
 
   # The `includes` option's declared default, ONE binding: `graphFacts` reads it for a member of a
   # directly-supplied registry, which bypasses this type and so lacks the key the type always supplies.
@@ -2259,7 +2968,7 @@ in
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.
-  inherit unnamedSite siteRefusal;
+  inherit unnamedSite siteRefusal carrierPositions;
   # For the ci-side cells straddling the guard carrier's positions budget and asserting its refusal's
   # text, NOT re-exported from `lib/default.nix`: a consumer reads the refusal, never renders it.
   inherit identityDepth positionsDepthRefusal;

@@ -1,0 +1,1037 @@
+# A module function is a definition of its aspect: beside other definitions it gives what its body gives when
+# written plain, in place, order, priority and value, with or without a guard among them. Each cell that can
+# be, is compared with that plain twin (`f` the identity); the literal beside it keeps both from moving at once.
+#
+# RED at gen-aspects 2a3bc6d5: every cell but those marked CONTROL. There the function became an unnamed include of
+# the aspect, so its content was a child's.
+{
+  aspects,
+  genMerge,
+  lib,
+  mkSchemaEval,
+  ...
+}:
+let
+  inherit (aspects) guard pred mkGuardVocab;
+  inherit (genMerge)
+    mkBefore
+    mkDefault
+    mkForce
+    mkIf
+    mkMerge
+    mkOption
+    types
+    ;
+  keySemantics.nixos.category = "class";
+  fn = body: { lib, ... }: body;
+  id = body: body;
+  L = n: { nixos.l = [ n ]; };
+  evalWith =
+    aspectModules: defs:
+    (mkSchemaEval {
+      inherit aspectModules keySemantics;
+      modules = map (d: { config.aspects.main = d; }) defs;
+    }).config.aspects.main;
+  aspect = evalWith [ ];
+  g = guard (pred.has "host");
+  fired =
+    a:
+    if a.__guard or false then
+      (mkGuardVocab { inherit keySemantics; }).applyGuard { host.name = "x"; } a
+    else
+      a;
+  list =
+    m:
+    if m == null then
+      [ ]
+    else
+      (lib.evalModules {
+        modules = [
+          {
+            options.l = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+            };
+          }
+          m
+        ];
+      }).config.l;
+  own = defs: list ((fired (aspect defs)).nixos or null);
+  incs = defs: (fired (aspect defs)).includes;
+  sub = defs: list ((fired (aspect defs)).sub.nixos or null);
+  # the program, and its plain twin
+  both = read: program: {
+    function = read (program fn);
+    plain = read (program id);
+  };
+  same = v: {
+    function = v;
+    plain = v;
+  };
+in
+{
+  flake.tests.module-function-place = {
+    test-before-a-plain-definition = {
+      expr = both own (f: [
+        (f (L "m"))
+        (L "p")
+      ]);
+      expected = same [
+        "p"
+        "m"
+      ];
+    };
+    # CONTROL: right before too, and wrong where the function is imported one level down
+    test-after-a-plain-definition = {
+      expr = both own (f: [
+        (L "p")
+        (f (L "m"))
+      ]);
+      expected = same [
+        "m"
+        "p"
+      ];
+    };
+    test-beside-a-guard = {
+      expr = both own (f: [
+        (f (L "m"))
+        (g (L "g"))
+        (L "p")
+      ]);
+      expected = same [
+        "p"
+        "g"
+        "m"
+      ];
+    };
+    test-its-list-priorities-count = {
+      expr = {
+        before = both incs (f: [
+          (f { includes = mkBefore [ "m" ]; })
+          { includes = [ "p" ]; }
+          (g { includes = [ "g" ]; })
+        ]);
+        force = both incs (f: [
+          (f { includes = mkForce [ "m" ]; })
+          { includes = [ "p" ]; }
+        ]);
+      };
+      expected = {
+        before = same [
+          "m"
+          "p"
+          "g"
+        ];
+        force = same [ "m" ];
+      };
+    };
+    test-config-and-name-are-the-aspects = {
+      expr = own [
+        (L "p" // { description = "D"; })
+        ({ config, aspect, ... }: L "${aspect.name}-${config.description}")
+        (g (L "g"))
+      ];
+      expected = [
+        "g"
+        "main-D"
+        "p"
+      ];
+    };
+    test-a-returned-import-stands-after-every-definition = {
+      expr = own [
+        (g (L "g"))
+        (fn {
+          imports = [ (L "i") ];
+          config = L "m";
+        })
+        (L "p")
+      ];
+      expected = [
+        "p"
+        "m"
+        "g"
+        "i"
+      ];
+    };
+    test-an-option-it-declares-takes-a-siblings-value = {
+      expr = own [
+        (
+          { config, ... }:
+          {
+            options.foo = mkOption {
+              type = types.int;
+              default = 3;
+            };
+            config = L "foo${toString config.foo}";
+          }
+        )
+        (L "p" // { foo = 4; })
+        (g (L "g"))
+      ];
+      expected = [
+        "g"
+        "p"
+        "foo4"
+      ];
+    };
+    test-at-a-nested-key-beside-a-guard = {
+      expr = {
+        among = both sub (f: [
+          { sub = f (L "m"); }
+          { sub = L "p"; }
+          (g { sub = L "g"; })
+        ]);
+        # the function's condition fails, or it stands alone under a low priority
+        off = both sub (f: [
+          (L "p" // { sub = mkIf false (f (L "m")); })
+          (g { sub = L "g"; })
+        ]);
+        default = both sub (f: [
+          (L "p" // { sub = mkDefault (f (L "m")); })
+          (g (L "g"))
+        ]);
+      };
+      expected = {
+        among = same [
+          "m"
+          "p"
+          "g"
+        ];
+        off = same [ "g" ];
+        default = same [ "m" ];
+      };
+    };
+    # A property left standing once a definition's priority is taken off: the content law reads the aspect under
+    # it, never the property record. RED before: `sub` was the record's own keys, and its content was lost.
+    test-a-stacked-property-at-a-nested-key-beside-a-guard = {
+      expr =
+        let
+          under =
+            wrap:
+            both sub (f: [
+              { sub = wrap (f (L "m")); }
+              (g (L "g"))
+            ]);
+        in
+        {
+          forceMerge = under (v: mkForce (mkMerge [ v ]));
+          forceIf = under (v: mkForce (mkIf true v));
+          defaultMerge = under (v: mkDefault (mkMerge [ v ]));
+        };
+      expected = {
+        forceMerge = same [ "m" ];
+        forceIf = same [ "m" ];
+        defaultMerge = same [ "m" ];
+      };
+    };
+    # `returned` stands where the function stands, so its reader asks no list above it
+    test-what-a-function-returned-stands-at-its-position = {
+      expr =
+        let
+          p = aspects.carrierPositions (aspect [
+            { sub = fn (L "m"); }
+            { includes = throw "the aspect's own list was read"; }
+            (g (L "g"))
+          ]);
+        in
+        {
+          above = p.returned;
+          there = map builtins.attrNames p.nested.sub.returned;
+        };
+      expected = {
+        above = [ ];
+        there = [ [ "nixos" ] ];
+      };
+    };
+    test-alone-beside-an-aspect-module = {
+      expr = both (defs: list (evalWith [ (L "am") ] defs).nixos) (f: [ (f (L "m")) ]);
+      expected = same [
+        "m"
+        "am"
+      ];
+    };
+    # CONTROL: reading the fragments of a carrier applies no function
+    test-listing-a-carriers-fragments-applies-no-function = {
+      expr =
+        map (f: f.kind)
+          (aspect [
+            (L "p")
+            (fn (throw "applied"))
+            (g (L "g"))
+          ]).fragments;
+      expected = [
+        "record"
+        "unconditional"
+        "unconditional"
+      ];
+    };
+    # A returned import stands after every definition of its position, at every level, and one two functions
+    # share arrives once. RED before (a nested position): the import stood ahead of its importer.
+    test-a-returned-import-stands-last-at-a-nested-key = {
+      expr =
+        let
+          imp = fn {
+            imports = [
+              {
+                imports = [ (L "ii") ];
+                config = L "i";
+              }
+            ];
+            config = L "m";
+          };
+          at =
+            guarded:
+            [
+              { sub = L "p"; }
+              { sub = imp; }
+            ]
+            ++ lib.optional guarded (g {
+              sub = L "g";
+            });
+          low = defs: list ((fired (aspect defs)).sub.low.nixos or null);
+        in
+        {
+          alone = sub (at false);
+          guarded = sub (at true);
+          deeper = low [
+            { sub.low = imp; }
+            (g (L "g"))
+          ];
+        };
+      expected = {
+        alone = [
+          "p"
+          "m"
+          "i"
+          "ii"
+        ];
+        guarded = [
+          "p"
+          "m"
+          "g"
+          "i"
+          "ii"
+        ];
+        deeper = [
+          "m"
+          "i"
+          "ii"
+        ];
+      };
+    };
+    # CONTROL: one module two functions import under one key arrives once, beside a guard as without one
+    test-a-module-two-functions-import-under-one-key-arrives-once = {
+      expr =
+        let
+          keyed =
+            own:
+            fn {
+              imports = [ (L "x" // { key = "K"; }) ];
+              config = L own;
+            };
+          defs = [
+            (keyed "m")
+            (L "p")
+            (keyed "n")
+          ];
+        in
+        {
+          alone = own defs;
+          guarded = own (defs ++ [ (g { }) ]);
+        };
+      expected =
+        let
+          v = [
+            "n"
+            "p"
+            "m"
+            "x"
+          ];
+        in
+        {
+          alone = v;
+          guarded = v;
+        };
+    };
+    # What a module may not say is refused beside a guard as without one. RED before: it was gone, with no message.
+    test-what-a-module-may-not-say-is-refused-beside-a-guard = {
+      expr =
+        let
+          refused = v: !(builtins.tryEval (builtins.deepSeq v null)).success;
+          each = defs: {
+            alone = refused (own defs);
+            guarded = refused (own (defs ++ [ (g (L "g")) ]));
+          };
+        in
+        {
+          beside-options = each [
+            (fn (
+              L "m"
+              // {
+                options.foo = mkOption {
+                  type = types.int;
+                  default = 3;
+                };
+              }
+            ))
+            (L "p")
+          ];
+          beside-config = each [
+            (fn {
+              config = L "m";
+              confg = L "z";
+            })
+            (L "p")
+          ];
+          control = each [
+            (fn (L "m"))
+            (L "p")
+          ];
+        };
+      expected =
+        let
+          both' = v: {
+            alone = v;
+            guarded = v;
+          };
+        in
+        {
+          beside-options = both' true;
+          beside-config = both' true;
+          control = both' false;
+        };
+    };
+    # The arguments are those of the aspect the function stands in, at every level, with every unconditional
+    # definition in them, and the same with a guard as without
+    test-a-functions-arguments-are-its-own-aspects = {
+      expr =
+        let
+          say =
+            { config, aspect, ... }:
+            L "${aspect.name}:${config.description}:${toString (builtins.length config.includes)}:${toString (config.foo or "-")}";
+          defs = [
+            say
+            { sub = say; }
+            { sub.low = say; }
+            {
+              sub = { lib, ... }: {
+                options.foo = mkOption {
+                  type = types.int;
+                  default = 3;
+                };
+              };
+            }
+            {
+              description = "top";
+              includes = [ { name = "a"; } ];
+              sub.description = "mid";
+              sub.low.description = "low";
+              sub.low.includes = [
+                { name = "b"; }
+                { name = "c"; }
+              ];
+            }
+          ];
+          read =
+            defs:
+            let
+              a = fired (aspect defs);
+            in
+            map (v: list (v.nixos or null)) [
+              a
+              (a.sub or { })
+              (a.sub.low or { })
+            ];
+        in
+        {
+          alone = read defs;
+          guarded = read (defs ++ [ (g { includes = [ ]; }) ]);
+        };
+      expected =
+        let
+          v = [
+            [ "main:top:1:-" ]
+            [ "sub:mid:0:3" ]
+            [ "low:low:2:-" ]
+          ];
+        in
+        {
+          alone = v;
+          guarded = v;
+        };
+    };
+    # What an ASPECT MODULE defines reaches no aspect with a guard. A value it would be part of is refused by name where
+    # it used to be whole: a declared key, and class content beside a module function (which a child carried before). One
+    # that a stronger definition decides is complete without it. RED before: handed out short, with no message.
+    test-an-aspect-modules-contribution-is-never-dropped-in-silence =
+      let
+        ks = keySemantics // {
+          chan = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+            };
+          };
+        };
+        read =
+          contribution: k: defs:
+          builtins.tryEval (
+            let
+              v =
+                (
+                  (mkGuardVocab {
+                    keySemantics = ks;
+                    aspectModules = [ contribution ];
+                  }).applyGuard
+                    { host.name = "x"; }
+                    (mkSchemaEval {
+                      keySemantics = ks;
+                      aspectModules = [ contribution ];
+                      modules = map (d: { config.aspects.main = d; }) (defs ++ [ (g (L "g")) ]);
+                    }).config.aspects.main
+                ).${k};
+              r = if k == "nixos" then list v else v;
+            in
+            builtins.deepSeq r r
+          );
+        refused = x: !x.success;
+        chan = { name, ... }: { config.chan = [ "m-${name}" ]; };
+        mild = { name, ... }: { config.chan = mkDefault [ "m-${name}" ]; };
+      in
+      {
+        expr = {
+          declared = both (d: refused (read chan "chan" d)) (f: [ (f { chan = [ "l" ]; }) ]);
+          outranked = both (d: (read chan "chan" d).value) (f: [ (f { chan = mkForce [ "l" ]; }) ]);
+          default = both (d: (read mild "chan" d).value) (f: [ (f { chan = [ "l" ]; }) ]);
+          class = both (d: refused (read (L "am") "nixos" d)) (f: [ (f (L "m")) ]);
+          other = both (d: (read chan "nixos" d).value) (f: [ (f (L "m")) ]);
+        };
+        expected = {
+          declared = same true;
+          outranked = same [ "l" ];
+          default = same [ "l" ];
+          # the plain form has always been short here, on main too
+          class = {
+            function = true;
+            plain = false;
+          };
+          other = same [
+            "g"
+            "m"
+          ];
+        };
+      };
+    # The same at a NESTED aspect, and for a module the SCHEMA declares (`schema.aspect`), which only the aspect's own
+    # type knows. RED before: `[ "l" ]`, without the module's part and without a message.
+    # `off`: below a guard, a lone nested guard whose declared key is switched off is refused; before, the raw `mkIf` came out.
+    test-a-nested-aspect-says-what-it-would-lose =
+      let
+        ks = keySemantics // {
+          chan = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+            };
+          };
+        };
+        read =
+          {
+            contribution ? { },
+            schema ? { },
+          }:
+          k: defs:
+          let
+            fire =
+              a:
+              if a.__guard or false then
+                (mkGuardVocab { keySemantics = ks; }).applyGuard { host.name = "x"; } a
+              else
+                a;
+            main =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = [ contribution ];
+                modules = [ { config.schema.aspect = schema; } ] ++ map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            v = (fire (fire main).sub).${k};
+          in
+          builtins.tryEval (builtins.deepSeq v v);
+        refused = x: !x.success;
+        nested = k: f: [
+          (g (L "g"))
+          (f { sub.${k} = [ "l" ]; })
+          { sub = g (L "h"); }
+        ];
+        contribution = { name, ... }: { config.chan = [ "m-${name}" ]; };
+        schema =
+          { name, ... }:
+          {
+            options.own = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+            };
+            config.own = [ "s-${name}" ];
+          };
+      in
+      {
+        expr = {
+          module = both (d: refused (read { inherit contribution; } "chan" d)) (nested "chan");
+          schema = both (d: refused (read { inherit schema; } "own" d)) (nested "own");
+          neither = both (d: (read { } "chan" d).value) (nested "chan");
+          off = refused (
+            read { } "chan" [
+              (g (L "g"))
+              (L "a")
+              { sub = g { chan = mkIf false [ "l" ]; }; }
+            ]
+          );
+        };
+        expected = {
+          module = same true;
+          schema = same true;
+          neither = same [ "l" ];
+          off = true;
+        };
+      };
+    # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
+    # RED before, at main for the plain form: the two were one record, and `p` was gone.
+    test-a-nested-guard-beside-a-definition-keeps-both = {
+      expr =
+        let
+          at =
+            above:
+            both (defs: list ((fired ((fired (aspect defs)).sub)).nixos or null)) (f: [
+              above
+              (f { sub = g (L "s"); })
+              { sub = L "p"; }
+              { sub = g (L "t"); }
+            ]);
+        in
+        {
+          guarded = at (g (L "g"));
+          alone = at (L "g");
+        };
+      expected =
+        let
+          v = same [
+            "s"
+            "p"
+            "t"
+          ];
+        in
+        {
+          guarded = v;
+          alone = v;
+        };
+    };
+    # A definition that loses on priority, or stands under a false condition, is never applied: a guard, a plain
+    # definition or another function above it, whatever the level. RED before: the function was applied to register its
+    # closures, so its throw, or the lack of an aspect to take arguments from, refused the reading.
+    test-a-function-that-does-not-stand-is-never-applied = {
+      expr =
+        let
+          bad = fn (throw "applied");
+          at = defs: list ((fired ((fired (aspect defs)).sub)).nixos or null);
+          above = g (L "g");
+          each = v: strong: {
+            guarded = at [
+              above
+              { sub = v; }
+              { sub = strong; }
+            ];
+            alone = at [
+              { sub = v; }
+              { sub = strong; }
+            ];
+          };
+        in
+        {
+          under-a-guard = each bad (mkForce (g (L "s")));
+          under-a-plain = each bad (mkForce (L "s"));
+          under-a-function = each bad (mkForce (fn (L "s")));
+          mild = each bad (genMerge.mkOverride 60 (g (L "s")));
+          by-default = each (mkDefault bad) (L "s");
+          false-condition = each (mkIf false bad) (L "s");
+          false-under-a-priority = each (mkDefault (mkIf false bad)) (L "s");
+          deeper = {
+            guarded = at [
+              above
+              { sub = fn { low = bad; }; }
+              { sub = mkForce (L "s"); }
+            ];
+            alone = at [
+              { sub = fn { low = bad; }; }
+              { sub = mkForce (L "s"); }
+            ];
+          };
+        };
+      expected =
+        lib.genAttrs
+          [
+            "under-a-guard"
+            "under-a-plain"
+            "under-a-function"
+            "mild"
+            "by-default"
+            "false-condition"
+            "false-under-a-priority"
+            "deeper"
+          ]
+          (_: {
+            guarded = [ "s" ];
+            alone = [ "s" ];
+          });
+    };
+    # The evaluation a function's arguments come from shows no name of its own. RED before: one name more in
+    # `config` and in `options` beside a guard.
+    test-a-function-sees-the-same-names-beside-a-guard = {
+      expr =
+        let
+          names =
+            {
+              config,
+              options,
+              aspect,
+              ...
+            }:
+            L (
+              lib.concatStringsSep " " (
+                builtins.attrNames config
+                ++ builtins.attrNames options
+                ++ builtins.attrNames aspect
+                ++ builtins.attrNames config.sub
+              )
+            );
+          defs = [
+            names
+            { sub.description = "S"; }
+          ];
+        in
+        own (defs ++ [ (g { }) ]) == own (defs ++ [ { } ]);
+      expected = true;
+    };
+    # Under a priority, conditions and merges are resolved first, beside a guard as without one; what is left must be
+    # definitions. RED before: two lists aborted past `tryEval`, and `mkIf false [ 1 ]` read as `[ 1 ]`. A false condition
+    # leaves nothing to judge, so it is empty beside a guard.
+    test-a-value-under-a-stacked-property-beside-a-guard = {
+      expr =
+        let
+          read =
+            v:
+            builtins.tryEval (
+              let
+                s =
+                  (fired (aspect [
+                    { sub = v; }
+                    (g (L "g"))
+                  ])).sub;
+              in
+              builtins.deepSeq s s
+            );
+          refused = v: !(read v).success;
+        in
+        {
+          lists = refused (
+            mkForce (mkMerge [
+              [ 1 ]
+              [ 2 ]
+            ])
+          );
+          one-list = refused (mkForce (mkMerge [ [ 1 ] ]));
+          beside-an-attrset = refused (
+            mkForce (mkMerge [
+              (L "s")
+              [ 1 ]
+            ])
+          );
+          list = refused (mkForce (mkIf true [ 1 ]));
+          scalar = refused (mkDefault (mkIf true 5));
+          off = (read (mkForce (mkIf false [ 1 ]))).value;
+          control = sub [
+            { sub = mkForce (mkIf true (L "s")); }
+            (g (L "g"))
+          ];
+        };
+      expected = {
+        lists = true;
+        one-list = true;
+        beside-an-attrset = true;
+        list = true;
+        scalar = true;
+        off = { };
+        control = [ "s" ];
+      };
+    };
+    # any priority stands where no definition has a stronger one
+    test-a-function-under-a-very-low-priority-stands-alone = {
+      expr = both sub (f: [
+        { sub = genMerge.mkOverride 2000000 (f (L "m")); }
+        (g (L "g"))
+      ]);
+      expected = same [ "m" ];
+    };
+    # A guard under a priority over a condition: served where the condition holds, empty where it does not, with a guard
+    # above or without, plain or written by a module function. RED before: refused in every column but the function's
+    # at main, where it sat in a child.
+    test-a-guard-under-a-stacked-condition = {
+      expr =
+        let
+          at = defs: list ((fired ((fired (aspect defs)).sub or { })).nixos or null);
+          each = v: {
+            above = both at (f: [
+              (g (L "g"))
+              (f { sub = v; })
+              { sub = L "p"; }
+            ]);
+            alone = both at (f: [ (f { sub = v; }) ]);
+            beside = both at (f: [
+              (f { sub = v; })
+              { sub = g (L "t"); }
+            ]);
+          };
+          s = g (L "s");
+        in
+        {
+          holds = each (mkForce (mkIf true s));
+          off = each (mkForce (mkIf false s));
+        };
+      expected = {
+        holds = {
+          above = same [ "s" ];
+          alone = same [ "s" ];
+          beside = same [ "s" ];
+        };
+        off = {
+          above = same [ ];
+          alone = same [ ];
+          beside = same [ ];
+        };
+      };
+    };
+    # The same for a merge: each definition in it stands, a guard among them, with a guard above or without. RED before:
+    # refused with none above, and by a module function for every reader of the tree.
+    test-a-guard-in-a-stacked-merge = {
+      expr =
+        let
+          at = defs: list ((fired ((fired (aspect defs)).sub or { })).nixos or null);
+          each = v: {
+            above = both at (f: [
+              (g (L "g"))
+              (f { sub = v; })
+              { sub = L "p"; }
+            ]);
+            alone = both at (f: [
+              (f { sub = v; })
+              { sub = L "p"; }
+            ]);
+          };
+          s = g (L "s");
+        in
+        {
+          both-parts = each (
+            mkForce (mkMerge [
+              s
+              (L "q")
+            ])
+          );
+          one-off = each (
+            mkForce (mkMerge [
+              (mkIf false s)
+              (L "q")
+            ])
+          );
+          own-priority = each (
+            mkForce (mkMerge [
+              s
+              { nixos = mkForce (L "q").nixos; }
+            ])
+          );
+          none = each (mkForce (mkMerge [ (mkIf false s) ]));
+        };
+      expected =
+        lib.mapAttrs
+          (_: v: {
+            above = same v;
+            alone = same v;
+          })
+          {
+            both-parts = [
+              "s"
+              "q"
+            ];
+            one-off = [ "q" ];
+            own-priority = [ "q" ];
+            none = [ ];
+          };
+    };
+    # What a function computes from the names of `config` is the same beside a guard: a module argument, handed on, and an
+    # option's value read through `options`. RED before: one name too many, and `options` against `config`.
+    test-a-value-made-from-the-names-of-config-is-the-same-beside-a-guard = {
+      expr =
+        let
+          defs = [
+            (
+              { config, ... }:
+              {
+                imports = [
+                  ({ config, ... }: { _module.args.pkgs = toString (builtins.length (builtins.attrNames config)); })
+                ];
+                config.description = toString (builtins.length (builtins.attrNames config));
+              }
+            )
+            (
+              { config, options, ... }:
+              L "${config._module.args.pkgs}/${options.description.value}/${config.description}"
+            )
+          ];
+        in
+        own (defs ++ [ (g { }) ]) == own (defs ++ [ { } ]);
+      expected = true;
+    };
+    # A condition INSIDE a priority or an order is asked too: what it switches off is not applied. RED before, beside a
+    # guard: the function was applied, and its throw refused the reading.
+    test-a-function-switched-off-inside-a-property-is-never-applied = {
+      expr =
+        let
+          bad = fn (throw "applied");
+          off = mkIf false bad;
+          at =
+            above: defs:
+            list (
+              (fired ((fired (aspect (map (v: { sub = v; }) defs ++ [ above ]))).sub or { })).nixos or null
+            );
+          each = defs: {
+            guarded = at (g (L "g")) defs;
+            alone = at { } defs;
+          };
+        in
+        {
+          force = each [
+            (mkForce off)
+            (mkForce (L "p"))
+          ];
+          outranks = each [
+            (mkForce off)
+            (L "p")
+          ];
+          default = each [
+            (mkDefault off)
+            (mkDefault (L "p"))
+          ];
+          order = each [
+            (mkBefore off)
+            (L "p")
+          ];
+          merge = each [
+            (mkForce (mkMerge [
+              (L "p")
+              off
+            ]))
+          ];
+        };
+      expected =
+        let
+          v = l: {
+            guarded = l;
+            alone = l;
+          };
+        in
+        {
+          force = v [ "p" ];
+          outranks = v [ ];
+          default = v [ "p" ];
+          order = v [ "p" ];
+          merge = v [ "p" ];
+        };
+    };
+    # An order or a priority on a guard inside another property is refused by name. RED before: the definition beside the
+    # guard was lost, with no message.
+    test-an-order-on-a-guard-inside-a-property-is-refused = {
+      expr =
+        let
+          s = g (L "s");
+          refused =
+            defs:
+            !(builtins.tryEval (
+              let
+                v = (fired ((fired (aspect (map (v: { sub = v; }) defs ++ [ (g (L "g")) ]))).sub)).nixos;
+              in
+              builtins.deepSeq (list v) null
+            )).success;
+        in
+        {
+          before = refused [
+            (mkForce (mkMerge [
+              (mkBefore s)
+              (L "p")
+            ]))
+          ];
+          default = refused [
+            (mkForce (mkMerge [
+              (L "p")
+              (mkDefault s)
+            ]))
+          ];
+          condition = refused [
+            (mkForce (mkIf true (mkBefore s)))
+            (mkForce (L "p"))
+          ];
+          control = refused [
+            (mkForce (mkMerge [
+              s
+              (L "p")
+            ]))
+          ];
+        };
+      expected = {
+        before = true;
+        default = true;
+        condition = true;
+        control = false;
+      };
+    };
+    # The body of a guard that stands ALONE at a nested key, beside a guard above, is read as with a sibling: a property
+    # in it is discharged. RED before: `low` was handed out as the property record.
+    test-a-lone-nested-guards-body-is-discharged = {
+      expr =
+        let
+          at =
+            more: body:
+            (fired (
+              (fired (
+                aspect (
+                  [
+                    { sub = g body; }
+                    (g (L "g"))
+                  ]
+                  ++ more
+                )
+              )).sub
+            ));
+          low = more: v: list ((at more { low = v; }).low.nixos or null);
+        in
+        {
+          force = low [ ] (mkForce (L "x"));
+          condition = low [ ] (mkIf true (L "x"));
+          merge = low [ ] (mkMerge [
+            (L "x")
+            (L "y")
+          ]);
+          sibling = low [ { sub = L "p"; } ] (mkForce (L "x"));
+          includes = (at [ ] { includes = mkForce [ "a" ]; }).includes;
+        };
+      expected = {
+        force = [ "x" ];
+        condition = [ "x" ];
+        merge = [
+          "x"
+          "y"
+        ];
+        sibling = [ "x" ];
+        includes = [ "a" ];
+      };
+    };
+  };
+}

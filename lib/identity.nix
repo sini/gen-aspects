@@ -115,10 +115,9 @@ let
   # `guard-carrier`.
   #
   # ADR-0034's sealed limb: a fragment's total tag is `coerced` (absent reads `false`). A coerced
-  # fragment holding a module function's applied element (`ofFunctions`, den-hoag-cgobz) is sealed: it
+  # fragment holds a module function's applied element (den-hoag-cgobz) and is sealed: it
   # has no identity, and the carrier holding one refuses by name when its identity is demanded, never a
-  # site-local fallback. A typed fragment of plain definitions alone repeats what their `decl`s mint,
-  # so it is skipped (den-hoag-3849t). A placed carrier's declaration key is its declared path
+  # site-local fallback. A placed carrier's declaration key is its declared path
   # (`rawKeyOf`), so only a demand for the TERM's identity reaches this refusal.
   sealedCarrierRefusal =
     g:
@@ -130,7 +129,7 @@ let
   fragmentToken =
     g: f:
     if f.coerced or false then
-      (if f.ofFunctions or true then throw (sealedCarrierRefusal g) else "skip")
+      throw (sealedCarrierRefusal g)
     else if f.kind == "record" then
       { guard = termGuardId f; }
     else
@@ -139,7 +138,7 @@ let
   carrierKey =
     g:
     let
-      toks = builtins.filter (t: t != "skip") (map (fragmentToken g) g.fragments);
+      toks = map (fragmentToken g) g.fragments;
     in
     hashIdentity "guard-carrier" [ "fragments" ] (l: { fragments = toks; }.${l});
 

@@ -14,6 +14,32 @@
 }:
 let
   tm = T.term;
+  inherit (import ./push-down.nix { inherit prelude merge; }) standing;
+  includesType = merge.types.listOf merge.types.raw;
+  # The `includes` of a carrier's fragments that hold no guard, folded as the content law folds them, so
+  # the declared sites stand at the positions the fired list has (`facts.nix` `declInfo`).
+  unconditionalIncludes =
+    loc: fragments:
+    merge.mergeDefs (loc ++ [ "includes" ]) includesType (
+      builtins.concatMap
+        (
+          d:
+          if builtins.isAttrs d.value && d.value ? includes then
+            [ (d // { value = d.value.includes; }) ]
+          else
+            [ ]
+        )
+        (
+          prelude.reverseList (
+            standing loc (
+              map (f: {
+                file = "<unknown>";
+                value = f.body;
+              }) (builtins.filter (f: f.kind or null != "record") fragments)
+            )
+          )
+        )
+    );
 
   # The condition vocabulary (design Section 3): constructors emitting terms of the one algebra.
   # `class` and `tagEq` read this library's own context fields and lower to the core `eq`.
@@ -91,16 +117,137 @@ let
           # - an undeclared key is a nested aspect position (the freeform slot) and folds by this same law.
           # Survivors that are not all plain attrsets (a scalar or list body, a construction carrying
           # `__mint`, a mix) take `anything` whole.
-          # Order matches T4 at DEPTH-0 class keys only. Known gaps, unmoved from main: class keys at a
-          # nested position, `includes` across fragments, typed channel/facet lists and `mkBefore`/`mkAfter`
-          # on a typed fragment's `includes` reach their fold in an order T4 does not use.
-          includesType = merge.types.listOf merge.types.raw;
+          # ORDER: an aspect is a module evaluation, which reads its definitions last first, once per level.
+          # The law turns the list once per level too, for class content, `includes` and nested positions, so
+          # each fold receives what T4's receives: the definitions in T4's order, each with the priorities it
+          # was written with. Known gaps: a declared channel or facet (below); and reading one class key can
+          # force a sibling that throws.
           contentLaw =
-            classKeys: declared:
+            classKeys: declared: functions: contributed: root:
             let
-              law =
-                loc: defs:
+              # AN ASPECT MODULE'S OWN CONTRIBUTION is not among the fragments: it belongs to the aspect as reached, and
+              # is evaluated for none. A value it would be part of is refused by name, never handed out short: a declared
+              # key's always; class content and `includes` where a module function stands beside the guard. A definition
+              # that outranks the module's is complete without it.
+              complete =
+                at: k: ds: v:
+                # asked last, and one key at a time: it evaluates the modules, once per cnf
                 if
+                  (functions || !(builtins.elem k classKeys || k == "includes"))
+                  && contributed.${k} or null != null
+                  && !(strongest ds != null && strongest ds < contributed.${k})
+                then
+                  throw "gen-aspects: aspect `${merge.showOption at}`: an aspect module (`cnf.aspectModules`, or a facet's `module`) defines this key, and a guard stands among the aspect's definitions. What such a module defines does not reach an aspect with a guard, so the value would be incomplete. Write it in a definition of the aspect, or give the guarded content an aspect of its own and include it."
+                else
+                  v;
+              # the priority the definitions stand at, null where none does
+              strongest =
+                ds:
+                builtins.foldl' (p: q: if p == null || q < p then q else p) null (
+                  builtins.concatMap (d: prioritiesIn d.value) ds
+                );
+              prioritiesIn =
+                v:
+                if !(builtins.isAttrs v) || !(v ? _type) then
+                  [ 100 ]
+                else if v._type == "if" then
+                  if v.condition then prioritiesIn v.content else [ ]
+                else if v._type == "merge" then
+                  builtins.concatMap prioritiesIn v.contents
+                else if v._type == "override" then
+                  [ v.priority ]
+                else
+                  [ 100 ];
+              isGuardValue = v: builtins.isAttrs v && v ? __guard && !(v ? _type) && v.__guard == true;
+              nestedGuard =
+                loc: defs:
+                let
+                  file = (builtins.head defs).file or "<unknown>";
+                  named =
+                    v:
+                    v
+                    // {
+                      name = prelude.last loc;
+                      meta = (v.meta or { }) // {
+                        inherit loc file;
+                      };
+                    };
+                  fragmentsOf =
+                    d:
+                    if !(isGuardValue d.value) then
+                      [
+                        {
+                          f = {
+                            kind = "unconditional";
+                            body = d.value;
+                          };
+                          inherit (d) file;
+                        }
+                      ]
+                    else if d.value ? fragments then
+                      prelude.imap0 (i: f: {
+                        inherit f;
+                        file = builtins.elemAt (d.value.meta.files or (map (_: d.file) d.value.fragments)) i;
+                      }) d.value.fragments
+                    else
+                      let
+                        g = checked loc d.value;
+                      in
+                      [
+                        {
+                          f = {
+                            kind = "record";
+                            guard = g;
+                            inherit (g) condition body __mint;
+                          };
+                          inherit (d) file;
+                        }
+                      ];
+                  fs = builtins.concatMap fragmentsOf defs;
+                in
+                # A lone guard is a carrier of one fragment too: its body then folds by the content law, which takes a
+                # property in it down to the keys. Handed on as written, a reader would meet the property record.
+                if builtins.length defs == 1 && (builtins.head defs).value ? fragments then
+                  named (builtins.head defs).value
+                else
+                  named {
+                    __guard = true;
+                    fragments = map (x: x.f) fs;
+                    # its positions are the enclosing carrier's, where a loader reads them
+                    positions = {
+                      includes = [ ];
+                      returned = [ ];
+                      nested = { };
+                    };
+                    meta = {
+                      inherit
+                        classKeys
+                        declared
+                        functions
+                        contributed
+                        ;
+                      files = map (x: x.file) fs;
+                    };
+                  };
+              law =
+                loc: defs0:
+                let
+                  # A definition may be an aspect UNDER a property once its own priority is taken off
+                  # (`mkForce (mkMerge [ .. ])`), or a module function's result: its keys are read as T4's
+                  # evaluation reads them.
+                  defs =
+                    let
+                      ds = standing loc defs0;
+                    in
+                    if ds == [ ] then [ ((builtins.head defs0) // { value = { }; }) ] else ds;
+                  turned = prelude.reverseList defs;
+                in
+                if loc != root && builtins.any (d: isGuardValue d.value) defs then
+                  # A guard among the definitions of a nested key: the value is the guard, or the carrier, the key holds
+                  # where no guard stands above it (lib/types.nix `mkGuardCarrier`), to be fired where it is read. Folded
+                  # as an attrset, the guard's own keys and a sibling's would be one record and the sibling lost.
+                  nestedGuard loc defs
+                else if
                   builtins.all (d: builtins.isAttrs d.value) defs
                   && !((builtins.head defs).value ? __mint && builtins.all (d: d.value ? __mint) defs)
                 then
@@ -111,17 +258,21 @@ let
                         at = loc ++ [ k ];
                         ds = builtins.concatMap (
                           d: if d.value ? ${k} then [ (d // { value = d.value.${k}; }) ] else [ ]
-                        ) defs;
+                        ) turned;
                       in
                       {
                         name = k;
                         value =
                           if builtins.elem k classKeys then
-                            merge.mergeDefs at classContentType (prelude.reverseList ds)
+                            complete at k ds (merge.mergeDefs at classContentType ds)
                           else if k == "includes" then
-                            merge.mergeDefs at includesType ds
+                            complete at k ds (merge.mergeDefs at includesType ds)
                           else if builtins.elem k declared then
-                            merge.mergeDefs at merge.types.anything ds
+                            # Not turned: `anything` joins the payloads before the key's own type reads them, and a
+                            # module payload is turned again by the evaluation it is handed to, a list is not. The
+                            # order is right for the first and reversed for the second until the key folds by its
+                            # declared type (den-hoag-1olpz).
+                            complete at k ds (merge.mergeDefs at merge.types.anything (prelude.reverseList ds))
                           else
                             merge.mergeDefs at self (orEmpty k ds);
                       }
@@ -174,12 +325,16 @@ let
                 # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
                 # is strict and each key's value a thunk, but reading one class key has been measured to force
                 # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
-                contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) loc (
-                  map (x: {
-                    file = if x.file != null then x.file else g.meta.file or "<unknown>";
-                    value = x.r.value;
-                  }) kept
-                );
+                contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) (g.meta.functions or false)
+                  (g.meta.contributed or { })
+                  loc
+                  loc
+                  (
+                    map (x: {
+                      file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                      value = x.r.value;
+                    }) kept
+                  );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
           }
         else if g.__guard or false then
@@ -220,7 +375,12 @@ let
     };
 in
 {
-  inherit pred guard guardVocabOf;
+  inherit
+    pred
+    guard
+    guardVocabOf
+    unconditionalIncludes
+    ;
   mkGuardVocab = cnfDoor prelude "gen-aspects.mkGuardVocab" (
     cnf: removeAttrs (guardVocabOf cnf) [ "applyGuardScopedCore" ]
   );

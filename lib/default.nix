@@ -54,6 +54,7 @@ let
   walker = (import ./walk.nix).walkWith { inherit (types) isTypedAspect; };
   flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   factsModule = import ./facts.nix {
+    inherit (guardModule) unconditionalIncludes;
     inherit
       prelude
       T
@@ -150,6 +151,20 @@ in
   # predicate `flatten` and `graphFacts` already stop at (`lib/walk.nix`), named here so a consumer
   # reading `graphFacts`' `nodeData` asks this library rather than re-deriving the shape test.
   inherit (import ./walk.nix) isGuardLeaf;
+  # `carrierPositions v` — a reader between gen's own libraries, not a user feature; gen-rules' `viewOf` is its
+  # one caller. For a guard carrier (an aspect defined several times, a guard among the definitions), the
+  # positions of its plain definitions and module functions, as typed in the holding evaluation:
+  # `{ includes = [ element … ]; nested = { <key> = <the same>; … }; returned = [ attrset … ]; }`; `null` for
+  # any other value. An element
+  # is absent exactly where the plain definitions alone exclude it: under a false condition, or outranked by
+  # another plain definition. One that only a fired guard's content would outrank is present, since that is
+  # known only at firing. Elements come in no promised order. `returned`
+  # holds the attrsets the module functions standing at that position returned, read through every property: it
+  # is for a reader that registers something in a module function's result, as gen-rules' table does. A
+  # function under a false condition, or outranked by another plain definition, returns nothing. The record
+  # reads nothing; reading `includes` or `nested` applies the module functions of the carrier, as the plain form
+  # reads its definitions, and reading `returned` those of that position alone.
+  inherit (types) carrierPositions;
   inherit (aspectIdentity)
     aspectPath
     pathKey

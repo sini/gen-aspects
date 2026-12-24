@@ -93,7 +93,7 @@ in
   };
 
   # The cell that tells the derivation arm from a budget-only repair (spec gate C1): under a budget
-  # alone, `override` becomes an `includes` element of a typed fragment (3 fragments) and fires as a
+  # alone, `override` becomes an `includes` element of the plain fragment and fires as a
   # position, not as the function written.
   flake.tests.guard-carrier-walk.test-a-derivation-keeps-its-function-attributes =
     let
@@ -133,7 +133,7 @@ in
     expected = {
       keyRefused = true;
       fireRefused = true;
-      finiteChainFragments = 3;
+      finiteChainFragments = 2;
     };
   };
 
@@ -149,13 +149,13 @@ in
     };
     expected = {
       overBudget = true;
-      withinBudgetFragments = 3;
+      withinBudgetFragments = 2;
       withinBudgetFired = 1;
     };
   };
 
-  # w10: `hasTyped`'s `any` stops at the first positioned definition, so the cyclic one is not walked at
-  # fragment construction. The key is refused by the mint's own depth bound (a no-delta reading against
+  # w10: the test for a position stops at the first positioned definition, so it does not walk the cyclic
+  # one. The key is refused by the mint's own depth bound (a no-delta reading against
   # U3's tip); the fire, which folds every plain definition's positions, is refused by the budget.
   flake.tests.guard-carrier-walk.test-a-cyclic-definition-after-a-positioned-one =
     let

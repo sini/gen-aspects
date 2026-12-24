@@ -69,7 +69,7 @@ in
       };
     };
 
-  flake.tests.multi-def.test-mixed-attrset-and-module-fn-coerces-fn-to-include =
+  flake.tests.multi-def.test-mixed-attrset-and-module-fn-adds-no-include =
     let
       eval = mkSchemaEval {
         modules = [
@@ -85,15 +85,14 @@ in
       };
     in
     {
-      # Mixed defs: function is coerced to { includes = [fn]; }
-      # The attrset content is direct, the function becomes an include
+      # Mixed defs: the function is a definition of the aspect, as the attrset is
       expr = {
         hasIncludes = eval.config.aspects.foo.includes != [ ];
         includeCount = builtins.length eval.config.aspects.foo.includes;
       };
       expected = {
-        hasIncludes = true;
-        includeCount = 1;
+        hasIncludes = false;
+        includeCount = 0;
       };
     };
 

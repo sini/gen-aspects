@@ -50,7 +50,11 @@ let
     rel:
     builtins.mapAttrs (v: x: {
       of = builtins.head rel.instantiates.${v};
-      marks = x.entry.nixos.marks or null;
+      marks =
+        if x.entry ? nixos then
+          (builtins.head (builtins.head x.entry.nixos.imports).imports).marks or null
+        else
+          null;
     }) rel.vertices;
   anon = owner: i: "${owner}/includes/[\"a:1\",\"aspects\",\"${owner}\",\"includes\",${toString i}]";
   # A two-member host: `a` contains users `u1` and `u2`; `memPlaced` is a vertex bound to `u1` that

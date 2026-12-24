@@ -10,10 +10,14 @@
 # content); depth-0 class keys reach their declared type in T4's order and with T4's files (RED: the
 # `reverseList` on a class key's definitions removed).
 #
-# KNOWN GAPS, pinned as they stand so that a repair reds the cell and moves it to the gating set: nested
-# class order, `includes` order across fragments, and a throwing sibling forced when a class key is read.
-# Two more are recorded beside the law in lib/guard.nix and not pinned here: typed channel/facet list
-# order, and `mkBefore`/`mkAfter` on a typed fragment's `includes`.
+# Nested class keys and `includes` take T4's order at every level (RED: the definitions turned only at a
+# top-level class key), each plain definition keeping its place and the priorities written in it (RED: the
+# plain definitions' `includes` joined into one list before the guards fire; one `mkMerge` branch told from
+# another by nothing).
+#
+# KNOWN GAP, pinned as it stands so that a repair reds the cell and moves it to the gating set: a throwing
+# sibling forced when a class key is read. One more is recorded beside the law in lib/guard.nix and not
+# pinned here: typed channel/facet list order.
 {
   lib,
   aspects,
@@ -120,8 +124,8 @@ in
         };
       };
     };
-    # KNOWN GAP: a class key at a nested position folds in the reverse of T4's order.
-    test-known-gap-nested-class-order = {
+    # a class key at a nested position: T4's order, and each definition's own file
+    test-nested-class-order-is-t4s = {
       expr = {
         order = cell (xOf [
           "sub"
@@ -135,8 +139,8 @@ in
       expected = {
         order = {
           carrier = [
-            2
             1
+            2
           ];
           t4 = [
             1
@@ -145,8 +149,8 @@ in
         };
         files = {
           carrier = [
-            "m1.nix, via option dup.sub.classTwo"
             "m0.nix, via option dup.sub.classTwo"
+            "m1.nix, via option dup.sub.classTwo"
           ];
           t4 = [
             "m0.nix, via option dup.sub.classTwo"
@@ -155,16 +159,164 @@ in
         };
       };
     };
-    # KNOWN GAP: `includes` from two guarded fragments concatenate in the reverse of T4's order.
-    test-known-gap-includes-order-across-fragments = {
+    # A plain definition between, before or after guarded ones, with the priorities it was written with. Each
+    # row's answer is written once and both sides must give it.
+    test-a-mix-takes-t4s-order-and-priorities =
+      let
+        inc = l: { includes = map (name: { inherit name; }) l; };
+        els = map (name: {
+          inherit name;
+        });
+        gd = gv.vocab.always;
+        fire =
+          defs:
+          let
+            v =
+              (mkSchemaEval {
+                inherit keySemantics;
+                modules = lib.imap0 mod defs;
+              }).config.aspects.dup;
+          in
+          if v.__guard or false then gv.applyGuard { } v else v;
+        row = sel: want: f: {
+          inherit want;
+          got = {
+            mix = try (sel (fire (f gd)));
+            t4 = try (sel (fire (f (x: x))));
+          };
+        };
+        top = a: names a.includes;
+        sub = a: names a.sub.includes;
+        rows = {
+          plainBetween = row top [ "a" "b" "c" ] (w: [
+            (w (inc [ "a" ]))
+            (inc [ "b" ])
+            (w (inc [ "c" ]))
+          ]);
+          guardBetween = row top [ "a" "b" "c" ] (w: [
+            (inc [ "a" ])
+            (w (inc [ "b" ]))
+            (inc [ "c" ])
+          ]);
+          before = row top [ "b" "a" "c" ] (w: [
+            (w (inc [ "a" ]))
+            { includes = lib.mkBefore (els [ "b" ]); }
+            (w (inc [ "c" ]))
+          ]);
+          mergeBranches = row top [ "a" "b" "c" "z" ] (w: [
+            (w (inc [ "a" ]))
+            {
+              includes = lib.mkMerge [
+                (lib.mkAfter (els [ "z" ]))
+                (els [ "b" ])
+              ];
+            }
+            (w (inc [ "c" ]))
+          ]);
+          nested = row sub [ "c" "b" "a" ] (w: [
+            { sub = inc [ "a" ]; }
+            (w { sub = inc [ "b" ]; })
+            { sub = inc [ "c" ]; }
+          ]);
+          nestedMergeBranches = row sub [ "b" "a" "g" ] (w: [
+            (w { sub = inc [ "g" ]; })
+            {
+              sub = lib.mkMerge [
+                (inc [ "a" ])
+                (inc [ "b" ])
+              ];
+            }
+          ]);
+        };
+      in
+      {
+        expr = lib.mapAttrs (_: r: r.got) rows;
+        expected = lib.mapAttrs (_: r: {
+          mix = r.want;
+          t4 = r.want;
+        }) rows;
+      };
+    # `carrierPositions`, the reader gen-rules calls: plain data, nothing else of the carrier in it. An element
+    # the plain definitions exclude is absent; one only the fired content outranks is present; asking for the
+    # record reads no condition.
+    test-carrier-positions-are-plain-data =
+      let
+        els = map (name: {
+          inherit name;
+        });
+        ev =
+          defs:
+          (mkSchemaEval {
+            inherit keySemantics;
+            modules = lib.imap0 mod defs;
+          }).config.aspects.dup;
+        g = gv.vocab.always;
+        plain = p: {
+          includes = names p.includes;
+          nested = lib.mapAttrs (_: plain) p.nested;
+        };
+        pos = defs: try (plain (aspects.carrierPositions (ev defs)));
+        held = ev [
+          (g { classOne.x = [ 1 ]; })
+          { includes = lib.mkIf (throw "condition") (els [ "a" ]); }
+        ];
+      in
+      {
+        expr = {
+          resolved = pos [
+            (g { includes = lib.mkForce (els [ "fired" ]); })
+            { includes = lib.mkIf false (els [ "off" ]); }
+            {
+              includes = lib.mkBefore (els [ "a" ]);
+              sub = lib.mkForce { includes = els [ "b" ]; };
+              classOne.x = [ 1 ];
+              chan = 1;
+            }
+            { sub.includes = els [ "outranked" ]; }
+          ];
+          record = builtins.attrNames (aspects.carrierPositions held);
+          conditionRead = try (names (aspects.carrierPositions held).includes);
+          noPosition = pos [
+            (g { classOne.x = [ 1 ]; })
+            { classOne.x = [ 2 ]; }
+          ];
+          plainAspect = aspects.carrierPositions (ev [ { includes = els [ "a" ]; } ]);
+          oneGuard = aspects.carrierPositions (ev [ (g { }) ]);
+          notAnAspect = aspects.carrierPositions "a";
+        };
+        expected = {
+          resolved = {
+            includes = [ "a" ];
+            nested.sub = {
+              includes = [ "b" ];
+              nested = { };
+            };
+          };
+          record = [
+            "includes"
+            "nested"
+            "returned"
+          ];
+          conditionRead = "THROWS";
+          noPosition = {
+            includes = [ ];
+            nested = { };
+          };
+          plainAspect = null;
+          oneGuard = null;
+          notAnAspect = null;
+        };
+      };
+    # `includes` from two guarded definitions concatenate in T4's order
+    test-includes-order-across-fragments-is-t4s = {
       expr = cell (a: names a.includes) [
         { includes = [ { name = "a"; } ]; }
         { includes = [ { name = "b"; } ]; }
       ];
       expected = {
         carrier = [
-          "b"
           "a"
+          "b"
         ];
         t4 = [
           "a"

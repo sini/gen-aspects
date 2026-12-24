@@ -159,11 +159,12 @@ let
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
         # the fired body with each class value placed and labelled in place (`labelEntry`): a class-root
-        # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
-        # import level added. Identity (`id`) reads none of it.
+        # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and the
+        # static fold's import depth. Identity (`id`) reads none of it.
         entry = labelled {
           loc = value.meta.loc or [ "<instance>" ];
           file = value.meta.file or "<unknown-file>";
+          folded = carrier;
         } fired.value;
         inherit (fired) scope;
         inherit formals;
