@@ -114,7 +114,10 @@ let
   # body holds `ref <id>` in its place, where `<id>` names its position and its identity; the checked
   # inner record rides beside the body (`__nested`), and the outer's firing resolves the `ref` to it
   # unchanged, so it fires at ITS OWN firing, never at the outer's (as base served it). Its reads are
-  # not the outer's, and its identity enters the outer's preimage through the id.
+  # not the outer's, and its identity enters the outer's preimage through the id. Except at the ROOT: a
+  # guard (or an `mkIf`) that is a guard's WHOLE body, or the root of a door's output, is not nested but
+  # one link of a guard chain, which is one guard (`collapseChain`, `doorChain` below). Below the root the
+  # rule above stands.
   #
   # EVERY DESCENT SPENDS FROM ONE DEPTH BUDGET, and exhaustion refuses by name: a cyclic body (a guard
   # whose body holds itself, a self-referential attrset) is unbounded depth by construction, and an
@@ -332,16 +335,100 @@ let
         ""
     );
 
-  # The declaration check, where a guard meets its `cnf`: the clause (gen-algebra `checkClause`), then
-  # the door reference's position and its identifier's domain. Returns the checked record; identity is
-  # defined for it only.
-  checkGuardAt =
-    cnf: vocab: anchor: at: depth: g:
-    if g.__checked or false then
-      g
+  # A GUARD CHAIN IS ONE GUARD. A guard whose WHOLE body is a guard, or a module-system `mkIf`, is one
+  # sequence of tests over one body, so its normal form is ONE flat n-ary conjunction of the chain's
+  # tests, the outer test first, over the last body in the chain: `guard A (guard B b)` and
+  # `guard A (mkIf true (guard B b))` check, key and fire as `guard (all [ A B ]) b`. Outer first is a
+  # laziness law: `all` resolves through gen-algebra's `scan`, which stops at the first false or the
+  # first refusal, so B is read only where A resolved true. The key is a NORMAL FORM for chains, not an
+  # identity of meaning: the walk adds no structure and erases none (an authored `all [ (all [A B]) C ]`
+  # keeps its own key), and it rewrites one redex, at the root, so a chain nested BELOW another guard's
+  # root keeps the shape it was written in (key(N) = key(F) does not give key(guard C N) =
+  # key(guard C F)). Each link spends one level of the one depth budget.
+  #
+  # A link is a guard record that is not a carrier (no `fragments`), or an `mkIf` (`_type` "if"):
+  #   * an unchecked guard contributes its `condition`, and the walk continues into its `body`;
+  #   * a checked (placed) guard that serves plain data contributes its tests (`__tests`), and the walk
+  #     continues into the data it serves;
+  #   * a checked guard whose body is a door node's (`ref` to a door registration) is folded as the
+  #     unchecked one is, so the placed and the inline door node check alike;
+  #   * any other checked guard (its body holds terms or nested guards) is refused by name
+  #     (`nested-checked-body`): its checked body cannot be folded into another guard's condition;
+  #   * an `mkIf` contributes nothing when its condition is `true`, `not always` when it is `false`, and
+  #     is refused by name (`mkif-condition`) when it is not a Boolean. Its content is the next body.
+  chainLink =
+    b: builtins.isAttrs b && (((b.__guard or false) && !(b ? fragments)) || (b._type or null) == "if");
+  collapseChain =
+    at: depth: g:
+    let
+      go =
+        conds: d: b:
+        if isBodyWrapper b then
+          throw (bodyWrapperRefusal at "the guard's whole body" b)
+        else if !(chainLink b) then
+          {
+            inherit conds d b;
+          }
+        else if d + 1 > maxLiftDepth then
+          throw (depthRefusal at [ ])
+        else if (b.__checked or false) then
+          (
+            if (b.__served or null) != null then
+              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.__served.value
+            else if T.isTerm b.body && isDoorBody b.body then
+              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.body
+            else
+              throw "gen-aspects.guard: ${at}: nested-checked-body: the whole body is a guard already checked elsewhere (a placed guard) whose body holds terms or nested guards, so it cannot be folded into this guard's condition. Write the inner guard inline (`guard <condition> <body>`), or include the placed guard by name (`includes = [ \"<name>\" ]`)."
+          )
+        else if (b._type or null) == "if" then
+          (
+            if !(builtins.isBool b.condition) then
+              throw "gen-aspects.guard: ${at}: mkif-condition: the body's `mkIf` condition is a ${builtins.typeOf b.condition}, not a Boolean; a guard's whole body may be `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
+            else if b.condition then
+              go conds (d + 1) b.content
+            else
+              go (conds ++ [ (tm.not tm.always) ]) (d + 1) b.content
+          )
+        else
+          builtins.seq (prelude.checkRequired
+            "gen-aspects.guard: ${at}, the guard nested ${toString (d + 1 - depth)} deep at `the body`"
+            [
+              "condition"
+              "body"
+            ]
+            b
+          ) (go (conds ++ [ b.condition ]) (d + 1) b.body);
+      r = go [ ] depth g.body;
+    in
+    if r.d == depth then
+      {
+        guard = g;
+        inherit depth;
+        tests = [ g.condition ];
+      }
     else
-      builtins.seq (prelude.checkRequired "gen-aspects.guard: ${at}" [ "condition" "body" ] g) (
+      {
+        guard = g // {
+          condition = if r.conds == [ ] then g.condition else tm.all ([ g.condition ] ++ r.conds);
+          body = r.b;
+        };
+        depth = r.d;
+        tests = [ g.condition ] ++ r.conds;
+      };
+
+  # The declaration check, where a guard meets its `cnf`: the guard chain at its root (above), the clause
+  # (gen-algebra `checkClause`), then the door reference's position and its identifier's domain. Returns
+  # the checked record; identity is defined for it only.
+  checkGuardAt =
+    cnf: vocab: anchor: at: depth0: g0:
+    if g0.__checked or false then
+      g0
+    else
+      builtins.seq (prelude.checkRequired "gen-aspects.guard: ${at}" [ "condition" "body" ] g0) (
         let
+          collapsed = collapseChain at depth0 g0;
+          g = collapsed.guard;
+          depth = collapsed.depth;
           lifted = liftAt cnf vocab anchor at depth [ ] g.body;
           body = lifted.term;
           r = T.checkClause (instanceFor cnf) {
@@ -383,6 +470,7 @@ let
           g
           // {
             __checked = true;
+            __tests = collapsed.tests;
             # The D this guard was checked under; the resolver must read the same one (P3).
             __checkedUnder = declaredFor cnf;
             # The key vocabulary it was checked under, which its firing judges a fired body by.
@@ -450,6 +538,33 @@ let
       ++ T.readCtxHeads g.body
       ++ builtins.concatMap (n: refReads cnf context n.id) (refsIn g.body)
     );
+  # ONE RULE: an inner part fired under an instance reads only coordinates that instance takes (its
+  # instance id's formals, `takes`); `readsNotTaken` answers the coordinates `inner` reads outside them.
+  readsNotTaken =
+    cnf: context: takes: inner:
+    builtins.filter (r: !(builtins.elem r takes)) (derivedReads cnf context inner);
+  # The formals an instance of `g` takes at `context`: the coordinates it reads that the context supplies
+  # (the instance mint's own rule, `lib/instance.nix` `readsOf`).
+  instanceTakes =
+    cnf: context: g:
+    builtins.filter (k: context ? ${k}) (derivedReads cnf context g);
+  readsNotTakenRefusal =
+    at: what: lacks:
+    "gen-aspects.guard: ${at}: returned-reads-not-taken: the function returned ${what} that reads `${builtins.concatStringsSep "`, `" lacks}`, which the function does not take, so its instance would not carry it and every value of it would share one answer. Take the coordinate in the function's pattern.";
+  # A module-system wrapper a guard does not distribute over, as a guard's (or a door output's) WHOLE
+  # body: `mkMerge`, `mkOverride` (`mkForce`, `mkDefault`), `mkOrder`. Refused by name: silently
+  # dropping its definitions is the one wrong answer, and serving it is a carrier split of its own.
+  isBodyWrapper =
+    b:
+    builtins.isAttrs b
+    && builtins.elem (b._type or null) [
+      "merge"
+      "override"
+      "order"
+    ];
+  bodyWrapperRefusal =
+    at: where: b:
+    "gen-aspects.guard: ${at}: whole-body-wrapper: ${where} is a module-system `${b._type}` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body.";
 
   # Each position of `ps` in `v` replaced by what `fireAt` makes of it, in ONE pass: the positions are
   # grouped by their first segment, so a list is rebuilt once however many of its elements are patched
@@ -553,8 +668,28 @@ let
   # every door firing inside it, the nested ones included (the closures of the nodes left in `value`,
   # keyed by nested identifier). Handed back to a later firing of such a node, it is that firing's
   # `captured`, and the fallback is not taken (den-hoag-ohvjc). `fire` is its value.
-  fireScoped =
-    cnf: at: args: g:
+  #
+  # A DOOR'S OUTPUT IS ITS NODE'S BODY, known only at firing, so a guard chain at the output's root is
+  # walked HERE (`doorChain`), at the same firing: an `mkIf` link by its Boolean (`false` delivers `{ }`
+  # and its content is never opened), a guard link checked (which normalizes its own chain, above) and
+  # fired under the same context and the extended scope. The door node's condition already held, so an
+  # empty result is `{ }`, never `null`, which the nested-node callback (`fireAt`) reads as "not fired".
+  # The walk and every firing it re-enters spend from ONE depth budget (`depth`, the levels already
+  # spent above this firing): a door whose output is its own door node is refused by name at the
+  # budget, never walked until the stack overflows. A link the walk fires, and a nested node on the
+  # output's root chain, is part of the node's own body, so it may read only the coordinates the function
+  # takes, which is what its enclosing INSTANCE takes (`readsNotTaken` against the instance's formals):
+  # the instance id is minted over those alone, so a coordinate outside them would give every value of
+  # it one shared answer. A whole-body `mkMerge`/`mkOverride`/`mkOrder`
+  # output is refused by name (`whole-body-wrapper`), as it is in a declared guard's body.
+  # `takes`: the enclosing instance's formals, `null` where this firing is the instance's own (they are
+  # then this guard's, `instanceTakes`); a carrier passes the union over its record fragments.
+  fireScoped = cnf: at: fireScopedTaking cnf at null;
+  fireScopedTaking =
+    cnf: at: takes:
+    fireScopedAt cnf at 0 takes;
+  fireScopedAt =
+    cnf: at: depth: takes0: args: g:
     if g.__checkedUnder != declaredFor cnf then
       throw "gen-aspects.guard: ${at}: one-declared-set: this guard was checked under the declared set ${builtins.toJSON g.__checkedUnder} and is fired under ${builtins.toJSON (declaredFor cnf)}; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
     else
@@ -573,6 +708,7 @@ let
             r = if k.vocab == null then null else undeclaredRefusal false k.vocab k.anchor v;
           in
           if r == null then v else throw r;
+        takes = if takes0 != null then takes0 else instanceTakes cnf args.context g;
         env = envOf cnf (args // { nested = g.__nested or { }; });
         c = T.resolveTerm env g.condition;
         b = T.resolveTerm env g.body;
@@ -635,7 +771,27 @@ let
             pos: x:
             let
               k = nestedKeys keys.vocab keys.anchor pos;
-              r = fireScoped cnf at (args // { inherit scope; }) (checkGuardAt cnf k.vocab k.anchor at 0 x);
+              inner = checkGuardAt cnf k.vocab k.anchor at 0 x;
+              # A nested node on the output's ROOT CHAIN (below `mkIf` links only) is part of the node's
+              # own body, so it reads only what the function takes.
+              prefix =
+                n: builtins.foldl' (v: s: v.${s}) res.output (builtins.genList (i: builtins.elemAt pos i) n);
+              onRootChain =
+                pos != [ ]
+                && builtins.all (s: s == "content") pos
+                && builtins.all (n: ((prefix n)._type or null) == "if") (
+                  builtins.genList (n: n) (builtins.length pos)
+                );
+              lacks = if onRootChain then readsNotTaken cnf args.context takes inner else [ ];
+              r =
+                if lacks != [ ] then
+                  throw (readsNotTakenRefusal at "a function" lacks)
+                else if depth + 1 > maxLiftDepth then
+                  throw (depthRefusal at pos)
+                else
+                  fireScopedAt cnf at (depth + 1) (if onRootChain then takes else null) (
+                    args // { inherit scope; }
+                  ) inner;
             in
             if r.value == null then
               {
@@ -654,10 +810,48 @@ let
         else
           let
             patched = patchAt fireAt [ ] (map (d: d.r.nested.position) decoded) res.output;
+            doorChain =
+              d: v:
+              if isBodyWrapper v then
+                throw (bodyWrapperRefusal at "the door's output" v)
+              else if !(chainLink v) then
+                {
+                  value = judged v;
+                  scope = { };
+                }
+              else if d > maxLiftDepth then
+                throw (depthRefusal at [ ])
+              else if (v._type or null) == "if" then
+                (
+                  if !(builtins.isBool v.condition) then
+                    throw "gen-aspects.guard: ${at}: mkif-condition: the door output's `mkIf` condition is a ${builtins.typeOf v.condition}, not a Boolean; a door may return `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
+                  else if v.condition then
+                    doorChain (d + 1) v.content
+                  else
+                    {
+                      value = { };
+                      scope = { };
+                    }
+                )
+              else
+                let
+                  inner = checkGuardAt cnf keys.vocab keys.anchor at (d + 1) v;
+                  lacks = readsNotTaken cnf args.context takes inner;
+                  r =
+                    if lacks != [ ] then
+                      throw (readsNotTakenRefusal at "a condition" lacks)
+                    else
+                      fireScopedAt cnf at (d + 1) takes (args // { inherit scope; }) inner;
+                in
+                {
+                  value = if r.value == null then { } else r.value;
+                  inherit (r) scope;
+                };
+            chained = doorChain depth patched.value;
           in
           {
-            value = judged patched.value;
-            scope = scope // patched.scope;
+            value = chained.value;
+            scope = scope // patched.scope // chained.scope;
           }
       else
         {
@@ -704,7 +898,10 @@ in
     checkGuard
     checkGuardIn
     derivedReads
+    readsNotTaken
+    instanceTakes
     fire
+    fireScopedTaking
     fireScoped
     decide
     holds

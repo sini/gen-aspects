@@ -477,6 +477,22 @@ let
     guard-fire-true = fireWidth { thimble = "p"; };
     guard-fire-false = fireWidth { };
 
+    # den-hoag-016hl / den-hoag-cg8kg: a guard chain is one guard, checked into one flat `all` at the
+    # declaration check. n guards, each placed, keyed (`guardKey`) and fired where its condition holds:
+    # `-plain` `guard A b`, a guard with no chain (the walk's overhead on the common path); `-nest`
+    # `guard A (guard B b)`; `-flat` the same written `guard (all [ A B ]) b`. The verdict is the
+    # per-guard thunk slope at four sizes, read by the runner: linear in n, and a chain within 5% of its
+    # flat form.
+    guard-chain-plain = chainCost (b: ga.guard chainA b);
+    guard-chain-nest = chainCost (b: ga.guard chainA (ga.guard chainB b));
+    guard-chain-flat = chainCost (
+      b:
+      ga.guard (ga.pred.all [
+        chainA
+        chainB
+      ]) b
+    );
+
     # den-hoag-egkyp: a guard's declaration check costs a constant per body field, its floor. One guard of
     # n plain fields is placed and fired once where its condition FAILS, so the check runs and nothing is
     # delivered (`-check`); `-data` forces the same body with no guard. The verdict is the difference of
@@ -785,6 +801,39 @@ let
       builtins.deepSeq ((ga.mkGuardVocab { }).applyGuard { } g) w
     else
       builtins.deepSeq body w;
+  chainA = ga.pred.eq [ "a" ] "on";
+  chainB = ga.pred.eq [ "b" ] "on";
+  chainCost =
+    mk:
+    let
+      names = builtins.genList (i: "g${toString i}") (builtins.fromJSON n);
+      gv = ga.mkGuardVocab { keySemantics.nixos.category = "class"; };
+      reg =
+        (spiedDoored.evalModuleTree { } [
+          {
+            options.aspects = (ga.mkAspectSchema { keySemantics.nixos.category = "class"; }).mkAspectOption { };
+          }
+          {
+            aspects = builtins.listToAttrs (
+              map (k: {
+                name = k;
+                value = mk {
+                  includes = [ "x${k}" ];
+                  nixos.l = [ k ];
+                };
+              }) names
+            );
+          }
+        ]).config.aspects;
+      work = map (k: [
+        (ga.guardKey reg.${k})
+        (gv.applyGuard {
+          a = "on";
+          b = "on";
+        } reg.${k}).includes
+      ]) names;
+    in
+    builtins.deepSeq work (builtins.length work);
   fireWidth =
     ctx:
     let
