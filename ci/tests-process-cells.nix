@@ -389,6 +389,52 @@ let
     };
 
   cells = {
+    # Every reader holds h and its child ann. Only ann's env can agree.
+    node-door-chain =
+      let
+        entity = name: identity.hashIdentity "entity" [ "name" ] (_: name);
+        h = entity "h";
+        ann = entity "ann";
+        env = entity "env";
+        scopes = builtins.listToAttrs (
+          builtins.genList (i: {
+            name = "reader-${toString i}";
+            value = {
+              members = [ ];
+              sources = {
+                host = h;
+                user = ann;
+                inherit env;
+              };
+            };
+          }) (builtins.fromJSON n)
+        );
+        rel = ga.instancesFor { } { } {
+          suppliers = {
+            ${h}.host = "h";
+            ${ann}.user = "ann";
+            ${entity "outer"}.env = "host";
+            ${env}.env = "user";
+          };
+          containment = {
+            h = {
+              key = "host";
+              identity = h;
+              parent = null;
+              marked = false;
+              bindings.env = entity "outer";
+            };
+            ann = {
+              key = "user";
+              identity = ann;
+              parent = "h";
+              marked = false;
+              bindings.env = env;
+            };
+          };
+        } scopes;
+      in
+      builtins.length (builtins.filter (xs: xs == [ "ann" ]) (builtins.attrValues rel.innermost));
     # den-hoag-3jyxf cell 1 (relocated verbatim, den-hoag-n6dh7 SCC build): a config-decided
     # extraModules list (gen-schema mkInstanceRegistry) — ADMITTED AS an nta CHILD. `evals - doors`
     # is the ruled bridge price (U2-h, one bridge at `schema`); `plain` is 0 when the construction

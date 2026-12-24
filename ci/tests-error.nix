@@ -878,8 +878,14 @@ in
       unsupplied =
         k:
         "key(s) '${k}' name a source that `suppliers` holds no value for under that key; a context value is supplied as `suppliers.<source>.<key>`, never beside the scope.";
+      nodeDoor = import ./node-door.nix { inherit aspects genIdentity; };
+      clash = at "binds `env` to another source than the containment coordinate of an entity it binds; a node reads its entities' coordinates, and a binding is overridden only on a containment record, where it shadows.";
     in
-    {
+    builtins.mapAttrs (_: result: thrown result clash) nodeDoor.refused
+    // {
+      test-node-source-poison-is-live = thrown (nodeDoor.run "agpu" "poison" "ann") (
+        exactly "forced env"
+      );
       # The previous surface's call (scopes in the input's place) names the missing field.
       test-input-missing-suppliers = thrown (aspects.instancesFor { } tree { containment = { }; }) (
         exactly (refusals.missingField "gen-aspects.instancesFor" [ "suppliers" "containment" ] "suppliers")

@@ -259,6 +259,54 @@ let
 in
 {
   flake.tests.nested-fanout = {
+    test-node-agreement-is-independent-of-key-order =
+      let
+        door = import ../node-door.nix { inherit aspects genIdentity; };
+        check =
+          key:
+          let
+            read = door.run key;
+          in
+          {
+            alone = read "alone" "ann";
+            shadow = read "chain" "g";
+            agree = read "agree" "ann";
+            omitted = read "siblings" null;
+            disjoint = read "disjoint" "ann";
+          };
+        both = [
+          "ann"
+          "g"
+        ];
+        result = {
+          alone = [ "ann" ];
+          shadow = [ "g" ];
+          agree = both;
+          omitted = both;
+          disjoint = both;
+        };
+      in
+      {
+        expr = map check [
+          "agpu"
+          "zgpu"
+        ];
+        expected = [
+          result
+          result
+        ];
+      };
+    test-node-conflicts-are-catchable =
+      let
+        door = import ../node-door.nix { inherit aspects genIdentity; };
+      in
+      {
+        expr = map (result: (builtins.tryEval (builtins.deepSeq result null)).success) (
+          builtins.attrValues door.refused
+        );
+        expected = builtins.genList (_: false) 20;
+      };
+
     # M1 (ruling 7). A {host} vertex at host a fans its {user} include over a's users, at the meet.
     # RED (base: a nested instance minted at the vertex's own tuple only): `["outerN@a"]`.
     test-direct-fans-out-at-the-host = {

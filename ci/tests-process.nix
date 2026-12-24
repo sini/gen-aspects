@@ -244,6 +244,15 @@
             thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
             [ -n "$thunks" ] || die "$1" "n=$2: could not measure, no nrThunks in the statistics"
           }
+          # A reader on a single chain must see the deepest binding. Count a
+          # difference so loading the library cannot hide per-reader growth.
+          appliedAt node-door-chain 1
+          [ "$val" = 1 ] || die node-door-chain "expected the one child, got $val"
+          door1=$thunks
+          appliedAt node-door-chain 65
+          [ "$val" = 65 ] || die node-door-chain "expected 65 children, got $val"
+          echo "node-door-chain: $((thunks - door1)) thunks over 64 additional readers"
+          [ $((thunks - door1)) -eq $((88 * 64)) ] || die node-door-chain "expected 88 thunks per additional reader"
           appliedAt applied-factory 100; f1=$thunks
           appliedAt applied-factory 200; f2=$thunks
           appliedAt applied-factory 400; f3=$thunks
@@ -520,8 +529,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "110" ] || die runner "expected 110 evaluations, ran $ran"
-          echo "tests-process: 28 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "112" ] || die runner "expected 112 evaluations, ran $ran"
+          echo "tests-process: 29 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

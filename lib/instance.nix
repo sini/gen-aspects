@@ -248,21 +248,29 @@ let
         else
           let
             t = tupleOf door { inherit (r) sources; };
-            bd = boundOf t.sources;
-            ds = neighbourhood "${door}" t;
-            clash = builtins.filter (k: t.sources ? ${k} && t.sources.${k} != bd.${k}) (builtins.attrNames bd);
+            io = innerOf t.sources;
+            ds = neighbourhood door t io;
+            # An ancestor is already represented in its descendant's coordinate.
+            # Unrelated chains cannot shadow one another, even at unequal depths.
+            coordinates = map (k: chains.${byIdentity.${t.sources.${k}}}.sources) io.inner;
+            clash = builtins.concatMap (
+              coord:
+              builtins.filter (k: t.sources ? ${k} && t.sources.${k} != coord.${k}) (builtins.attrNames coord)
+            ) coordinates;
           in
           # THE NODE DOOR: a node never binds a key against the coordinate of an entity it binds (an
           # override is written on a containment record, where it shadows), and its descendants are
           # checked whether or not a fan-out reads them. A miskeyed entity refuses first.
           if builtins.seq ds (clash != [ ]) then
-            throw "${door}: binds `${builtins.head clash}` to another source than the containment coordinate of an entity it binds; a node reads its entities' coordinates, and a binding is overridden only on a containment record, where it shadows."
+            throw "${door}: binds `${builtins.head (builtins.sort builtins.lessThan clash)}` to another source than the containment coordinate of an entity it binds; a node reads its entities' coordinates, and a binding is overridden only on a containment record, where it shadows."
           else
             builtins.seq (builtins.foldl' (_: d: builtins.seq d null) null ds) (
               t
               // {
                 inherit (r) members;
-                bound = bd;
+                inherit (io) inner;
+                # crosses asks only which names are bound, never for a winning source.
+                bound = builtins.zipAttrsWith (_: _: true) ([ t.sources ] ++ coordinates);
                 descendants = ds;
               }
             );
@@ -430,8 +438,8 @@ let
         };
       neighbourhood =
         door: t:
+        { held, inner }:
         let
-          inherit (innerOf t.sources) held inner;
           miskeyed = builtins.filter (k: entities.${byIdentity.${t.sources.${k}}}.key != k) held;
           maps = map (k: dView.${t.sources.${k}} or { }) inner;
           cands = builtins.attrValues (
@@ -458,19 +466,6 @@ let
           [ ]
         else
           map checked cands;
-      # What a reading node binds (T1's crossed levels): its sources and the coordinate of every entity
-      # it holds, a deeper entity's over its ancestor's, so a shadowing binding reads as it shadows.
-      boundOf =
-        srcs:
-        let
-          held = map (k: byIdentity.${srcs.${k}}) (
-            builtins.filter (k: byIdentity ? ${srcs.${k}}) (builtins.attrNames srcs)
-          );
-          depth = x: builtins.length chains.${x}.up;
-        in
-        builtins.foldl' (acc: x: acc // chains.${x}.sources) srcs (
-          builtins.sort (x: y: depth x < depth y) held
-        );
       sc =
         if !(builtins.isAttrs suppliers) then
           throw "${rdoor}: `suppliers` must be an attrset `<source identity>.<key> = <value>`, not a ${builtins.typeOf suppliers}."
@@ -593,7 +588,9 @@ let
         // {
           # the levels already crossed are the reading node's, never the vertex's
           bound = sc.${n}.bound;
-          descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" t;
+          descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" t (
+            innerOf t.sources
+          );
         };
       childrenOf = s: v: builtins.concatMap (mintsAt s) v.params;
 
@@ -750,8 +747,7 @@ let
       # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
       # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
       innermost = builtins.mapAttrs (
-        _: s:
-        builtins.sort builtins.lessThan (map (k: byIdentity.${s.sources.${k}}) (innerOf s.sources).inner)
+        _: s: builtins.sort builtins.lessThan (map (k: byIdentity.${s.sources.${k}}) s.inner)
       ) sc;
       declined = {
         reaches = builtins.mapAttrs (
