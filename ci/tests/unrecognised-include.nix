@@ -290,6 +290,26 @@ in
     };
   };
 
+  # STRICTNESS (the judgement's cost, stated). To tell a record from a primitive the judgement needs each
+  # undeclared key's value at WHNF (SPEC.md §2 "The rule"; amendment B r3 B3 and Q5), where main left it lazy: a
+  # value that throws there now surfaces at the include site, merged (the kind fold reads its definition) and
+  # raw (the by-value read) alike, instead of staying silent. RED (main 28fe58d0): `[ "content" ]` and
+  # `[ [ "content" ] ]`; the slot writing no record: the static arm reads content; the raw read admitting
+  # without forcing: the fired arm reads content.
+  flake.tests.unrecognised-include.test-an-undeclared-value-that-throws-surfaces-at-the-site = {
+    expr = {
+      static = kindsAt cnf { x.includes = [ { foo = throw "authored"; } ]; } "x";
+      fired = firedKinds cnf {
+        g = fired "tv";
+        c = marked "c";
+      } (ctxOf { tv.foo = throw "authored"; }) "g";
+    };
+    expected = {
+      static = "REFUSED";
+      fired = "REFUSED";
+    };
+  };
+
   # M. The renderer names the aspect, the position, each unrecognised key with its value's type, the
   # correct mechanism, and the orphan leaf's remedy for the vocabulary (extensible or not); without keys
   # it names the value's type. RED: a renderer naming no key, or the closed remedy under an extensible
