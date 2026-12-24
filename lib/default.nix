@@ -150,6 +150,13 @@ in
   # predicate `flatten` and `graphFacts` already stop at (`lib/walk.nix`), named here so a consumer
   # reading `graphFacts`' `nodeData` asks this library rather than re-deriving the shape test.
   inherit (import ./walk.nix) isGuardLeaf;
+  # `isWrappedElem v` — whether a value is a module-system wrapper record: an attrset whose `_type` is
+  # one of `if`, `merge`, `override` or `order` (`mkIf`, `mkMerge`, `mkOverride`, `mkOrder`). It reads
+  # `_type` only, so a wrapper's content stays unforced. `definition` is NOT in the set: a
+  # `mkDefinition` record answers false. It is the test `graphFacts`' resolve refuses a wrapper in a
+  # fired body by (`lib/facts.nix`), named here so a consumer asks this library rather than
+  # re-deriving the shape test.
+  inherit (factsModule) isWrappedElem;
   inherit (aspectIdentity)
     aspectPath
     pathKey
