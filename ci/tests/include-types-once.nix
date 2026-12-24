@@ -1,9 +1,9 @@
 # THE INCLUDE-LIST TYPES ARE BUILT ONCE PER CONFIGURATION, AND NO CONFIGURATION SEES ANOTHER'S.
 #
-# `aspectSubmoduleAt` builds the two list types of `includes` once per cnf (the keyed core's, whose module
-# lists are stated empty, and the framework's own), and `cnfRelation` joins a core with a partner by handing
-# back the partner. What must hold is value-level: every include element carries exactly the options its own
-# framework declares, wherever it is written and whatever else is evaluated beside it.
+# `aspectSubmoduleAt` builds the list type of `includes` once per cnf, and `cnfRelation` joins two
+# declarations' types over their joined module lists. What must hold is value-level: every include element
+# carries exactly the options its own framework declares, wherever it is written and whatever else is
+# evaluated beside it.
 #
 # `read` keeps an element's declared options alone, so an expected value names what each element offers. An
 # undeclared key is a nested aspect, never an int, so a lost option cannot read as a kept one. The cost half
@@ -507,8 +507,8 @@ in
         };
       };
 
-    # The core's statement is the library's own: a caller's `__core` is refused at the door.
-    test-a-callers-core-statement-is-refused = {
+    # A key outside the vocabulary is refused at the door, one spelled as an internal mark included.
+    test-a-key-outside-the-vocabulary-is-refused = {
       expr = map (c: (builtins.tryEval (builtins.seq (aspects.aspectType c) true)).success) [
         one
         (one // { __core = true; })
