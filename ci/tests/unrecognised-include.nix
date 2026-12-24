@@ -310,6 +310,24 @@ in
     };
   };
 
+  # M2's consequence, pinned as current behaviour. A fired body is judged under `keyVocab cnf null` (SPEC.md §2
+  # M2): structural keys and keySemantics only, so an extension option there is an UNDECLARED key, and its value
+  # is forced at WHNF to tell a record from a primitive; a value that throws surfaces. The static twin merged at
+  # the position, where the option is declared, so it is never forced. RED: the raw path skipping the position's
+  # declared names before forcing: the fired arm reads content.
+  flake.tests.unrecognised-include.test-a-declared-extension-key-is-forced-fired-not-static = {
+    expr = {
+      static = kindsAt cnfE { x.includes = [ { ext = throw "authored"; } ]; } "x";
+      fired = firedKinds cnfE {
+        g = fired "tv";
+      } (ctxOf { tv.ext = throw "authored"; }) "g";
+    };
+    expected = {
+      static = [ "content" ];
+      fired = "REFUSED";
+    };
+  };
+
   # M. The renderer names the aspect, the position, each unrecognised key with its value's type, the
   # correct mechanism, and the orphan leaf's remedy for the vocabulary (extensible or not); without keys
   # it names the value's type. RED: a renderer naming no key, or the closed remedy under an extensible
