@@ -2454,4 +2454,143 @@ in
         n: n // { includes = [ "z" ]; }
       )) (exactly (notThatGuard "n"));
     };
+  # A guard chain is one guard (den-hoag-016hl / den-hoag-cg8kg, specs/016hl-cg8kg-nested-guard-normalize-v1.md
+  # §3a row 20): the named refusals of the chain walk, at the declaration check and at a door's return, and
+  # of a wrapped include element, by their whole text. The value plane's `guard-chain` cells assert that
+  # each is CATCHABLE; these assert what it SAYS.
+  flake.testsError.guard-chain =
+    let
+      T = genAlgebra.term genIdentity.hashIdentity;
+      g = aspects.guard;
+      P = aspects.pred;
+      A = P.eq [ "a" ] "on";
+      B = P.eq [ "b" ] "on";
+      body = {
+        includes = [ "y" ];
+        nixos.l = [ "IN" ];
+      };
+      rid =
+        site:
+        (T.refId {
+          declared = {
+            inherit site;
+            reads = [ "host" ];
+          };
+        }).right;
+      node = site: g (P.has "host") (T.term.ref (rid site));
+      fns = {
+        fnIfString = _: genMerge.mkIf "s" body;
+        fnSelf = _: node "fnSelf";
+        fnMerge = _: genMerge.mkMerge [ body ];
+        fnUserGuard =
+          _:
+          g (P.eq [
+            "user"
+            "name"
+          ] "alice") body;
+        fnWrapped = _: { includes = [ (genMerge.mkIf true { includes = [ "y" ]; }) ]; };
+      };
+      door =
+        {
+          id,
+          context,
+          sources,
+          captured,
+        }:
+        {
+          right = {
+            output = fns.${(builtins.fromJSON id).declared.site} context;
+            scope = { };
+          };
+        };
+      cnf = {
+        keySemantics.nixos.category = "class";
+        ref = door;
+      };
+      place =
+        defs:
+        (mkSchemaEval (
+          cnf
+          // {
+            fixtureKeySemantics = { };
+            modules = [
+              {
+                config.aspects = {
+                  y.nixos.l = [ "from-y" ];
+                }
+                // defs;
+              }
+            ];
+          }
+        )).config.aspects;
+      src = genIdentity.hashIdentity "entity" [ "name" ] (_: "s");
+      fireDoor =
+        site:
+        (aspects.mkGuardVocab cnf).applyGuardWith {
+          context = {
+            host = "h";
+            a = "on";
+            b = "on";
+          };
+          sources = {
+            host = src;
+            a = src;
+            b = src;
+          };
+          scope = { };
+        } (node site);
+      unservedInner =
+        (place {
+          u = g B {
+            includes = [ (g P.always { nixos.l = [ "q" ]; }) ];
+            nixos.l = [ "un" ];
+          };
+        }).u;
+      wReg = place { w = node "fnWrapped"; };
+      wRel =
+        aspects.instancesFor cnf wReg
+          {
+            suppliers.${src} = {
+              host = "h";
+            };
+            containment = { };
+          }
+          {
+            n = {
+              members = [ "w" ];
+              sources.host = src;
+            };
+          };
+      wSites = map (aspects.includeSitesOfInstance cnf wReg wRel) (builtins.attrNames wRel.vertices);
+    in
+    {
+      test-nested-checked-body = thrown (aspects.guardKey (place { o = g A unservedInner; }).o) (
+        exactly "gen-aspects.guard: aspect `o`: nested-checked-body: the whole body is a guard already checked elsewhere (a placed guard) whose body holds terms or nested guards, so it cannot be folded into this guard's condition. Write the inner guard inline (`guard <condition> <body>`), or include the placed guard by name (`includes = [ \"<name>\" ]`)."
+      );
+      test-mkif-condition-declared =
+        thrown (aspects.guardKey (place { m = g A (genMerge.mkIf "s" body); }).m)
+          (
+            exactly "gen-aspects.guard: aspect `m`: mkif-condition: the body's `mkIf` condition is a string, not a Boolean; a guard's whole body may be `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
+          );
+      test-mkif-condition-door-return = thrown (fireDoor "fnIfString") (
+        exactly "gen-aspects.guard: aspect `<guard>`: mkif-condition: the door output's `mkIf` condition is a string, not a Boolean; a door may return `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
+      );
+      test-cyclic-door-guard-depth = thrown (fireDoor "fnSelf") (
+        exactly "gen-aspects.guard: aspect `<guard>`: guard-depth: the guard body nests deeper than 256 levels at `the body`; a body that deep is almost always CYCLIC (a guard whose body holds itself, or an attrset containing itself). Pass a finite, acyclic body."
+      );
+      test-whole-body-wrapper-declared =
+        thrown (aspects.guardKey (place { m = g A (genMerge.mkMerge [ body ]); }).m)
+          (
+            exactly "gen-aspects.guard: aspect `m`: whole-body-wrapper: the guard's whole body is a module-system `merge` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body."
+          );
+      test-whole-body-wrapper-door-return = thrown (fireDoor "fnMerge") (
+        exactly "gen-aspects.guard: aspect `<guard>`: whole-body-wrapper: the door's output is a module-system `merge` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body."
+      );
+      test-returned-reads-not-taken = thrown (fireDoor "fnUserGuard") (
+        exactly "gen-aspects.guard: aspect `<guard>`: returned-reads-not-taken: the function returned a condition that reads `user`, which the function does not take, so its instance would not carry it and every value of it would share one answer. Take the coordinate in the function's pattern."
+      );
+      test-wrapped-include-element = thrown wSites (
+        exactly "gen-aspects.includes (aspect 'w', include position 0): wrapped-include-element: the element is a module-system `if` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`."
+      );
+    };
 }

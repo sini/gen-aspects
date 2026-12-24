@@ -65,9 +65,9 @@ let
       # Multi-def guard carrier discharge (den-hoag-sezf Arm B): one fragment per definition. A record
       # fragment is a first-order guard, fired as one; an unconditional fragment always survives.
       dischargeFragment =
-        args: loc: f:
+        takes: args: loc: f:
         if f.kind == "record" then
-          fireAt args loc f.guard
+          GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
         else
           {
             value = f.body;
@@ -140,8 +140,14 @@ let
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
             files = g.meta.files or (map (_: null) g.fragments);
+            # The carrier instance's formals: the union over its record fragments (`lib/instance.nix`).
+            takes = prelude.unique (
+              builtins.concatMap (f: GT.instanceTakes cnf args.context (checked loc f.guard)) (
+                builtins.filter (f: f.kind == "record") g.fragments
+              )
+            );
             fired = prelude.genList (i: {
-              r = dischargeFragment args loc (builtins.elemAt g.fragments i);
+              r = dischargeFragment takes args loc (builtins.elemAt g.fragments i);
               file = builtins.elemAt files i;
             }) (builtins.length g.fragments);
             kept = builtins.filter (x: x.r.value != null) fired;

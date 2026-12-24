@@ -57,6 +57,22 @@
 let
   inherit (walker) walkSkipping;
   isGuardLeaf = (import ./walk.nix).isGuardLeaf;
+  # A module-system wrapper (`mkIf`, `mkMerge`, `mkOverride`, `mkOrder`) listed as an include element.
+  # The aspect type discharges one in a plain aspect's `includes` (its element merge); a guard's or a
+  # function's fired body is never typed, so there it is no node and no content: `resolve` refuses it by
+  # name (`wrapped-include-element`).
+  isWrappedElem =
+    elem:
+    builtins.isAttrs elem
+    && builtins.elem (elem._type or null) [
+      "if"
+      "merge"
+      "override"
+      "order"
+    ];
+  wrappedElemRefusal =
+    at: type:
+    "${at}: wrapped-include-element: the element is a module-system `${type}` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`.";
 
   inherit (import ./path.nix) render escape;
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise
@@ -450,6 +466,8 @@ rec {
           # origin is always its FIRST segment, so under most origins it would name a foreign node
           # nothing checks, instead of the local sibling the writer named.
           local (includesDoor id i) elem
+        else if isWrappedElem elem then
+          throw (wrappedElemRefusal (includesDoor id i) elem._type)
         else if builtins.isAttrs elem && !(isGuardLeaf elem) then
           # Key-less inline content (above): an applied body's literal, or a raw tree's. The type never
           # stamped it, so an authored `id` refuses here, as it does at every include member.

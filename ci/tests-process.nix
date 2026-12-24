@@ -193,6 +193,44 @@
           [ "$s" -le $((48 * 2)) ] \
             || die guard-check-width "the declaration check costs more than 2 thunks per body field: $s over 48 fields"
 
+          # den-hoag-016hl / den-hoag-cg8kg: a guard chain is one guard, so checking, keying and firing
+          # n chains costs per guard what n flat guards cost. chainAt <arm> <n> leaves `thunks` set, read
+          # as above. Per-guard slopes at n = 100 / 200 / 400 / 800, for a guard with no chain (`-plain`),
+          # a chain (`-nest`) and its flat form (`-flat`).
+          chainAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm "$1" "$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die guard-chain-cost "$1 n=$2: expected exit 0, got $rc"
+            [ "$val" = "$2" ] || die guard-chain-cost "$1 n=$2: expected $2, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die guard-chain-cost "$1 n=$2: could not measure, no statistics written"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die guard-chain-cost "$1 n=$2: could not measure, no nrThunks in the statistics"
+          }
+          # chainSlopes <arm>: leaves s1 s2 s3, the per-guard slopes (thunks x 100 per guard) over the three
+          # steps, and dies unless each step is within 5% of the first (linear in n).
+          chainSlopes() {
+            chainAt "$1" 100; c1=$thunks
+            chainAt "$1" 200; c2=$thunks
+            chainAt "$1" 400; c3=$thunks
+            chainAt "$1" 800; c4=$thunks
+            s1=$(((c2 - c1) * 100 / 100)); s2=$(((c3 - c2) * 100 / 200)); s3=$(((c4 - c3) * 100 / 400))
+            echo "$1: per-guard thunks x100 $s1 / $s2 / $s3 over n = 100 / 200 / 400 / 800"
+            [ "$s1" -gt 0 ] || die guard-chain-cost "$1: could not measure, the per-guard slope is $s1"
+            for s in "$s2" "$s3"; do
+              [ $((100 * s)) -ge $((95 * s1)) ] && [ $((100 * s)) -le $((105 * s1)) ] \
+                || die guard-chain-cost "$1: per-guard cost is not linear in n: $s1 / $s2 / $s3 (x100) over n = 100 / 200 / 400 / 800"
+            done
+          }
+          chainSlopes guard-chain-plain
+          chainSlopes guard-chain-flat; f3=$s3
+          chainSlopes guard-chain-nest; n3=$s3
+          # A chain is checked into one flat `all`: per guard it costs its flat form plus the walk over its
+          # one link (1.009x, 1,824 against 1,808 thunks per guard, on Nix 2.36.0). 5% bound.
+          [ $((100 * n3)) -le $((105 * f3)) ] \
+            || die guard-chain-cost "a chain costs more than 1.05x its flat form per guard: $n3 against $f3 (thunks x100)"
+
           # den-hoag-named-include-instance-bodies-sfkyy: an applied named value's class costs a constant
           # per sighting. appliedAt <arm> <n> leaves `thunks` set, read as above.
           appliedAt() {
@@ -453,8 +491,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "92" ] || die runner "expected 92 evaluations, ran $ran"
-          echo "tests-process: 26 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "104" ] || die runner "expected 104 evaluations, ran $ran"
+          echo "tests-process: 27 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
