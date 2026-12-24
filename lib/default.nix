@@ -150,12 +150,13 @@ in
   # predicate `flatten` and `graphFacts` already stop at (`lib/walk.nix`), named here so a consumer
   # reading `graphFacts`' `nodeData` asks this library rather than re-deriving the shape test.
   inherit (import ./walk.nix) isGuardLeaf;
-  # `isWrappedElem v` — whether a value is a module-system wrapper record: an attrset whose `_type` is
-  # one of `if`, `merge`, `override` or `order` (`mkIf`, `mkMerge`, `mkOverride`, `mkOrder`). It reads
-  # `_type` only, so a wrapper's content stays unforced. `definition` is NOT in the set: a
-  # `mkDefinition` record answers false. It is the test `graphFacts`' resolve refuses a wrapper in a
-  # fired body by (`lib/facts.nix`), named here so a consumer asks this library rather than
-  # re-deriving the shape test.
+  # `isWrappedElem elem` — whether an ASPECT ELEMENT (an `includes` element) is a module-system wrapper:
+  # an attrset whose `_type` is exactly one of `if`, `merge`, `override`, `order`. `definition` and every
+  # other `_type` answer false, as does any non-attrset. It forces the element to WHNF and reads `_type`
+  # only; the wrapper's content is never forced. It is the classification `graphFacts`' resolve refuses a
+  # wrapper in a fired body by (`lib/facts.nix`), named here so a consumer classifying aspect elements
+  # asks this library rather than re-deriving it. It is that classification and nothing more: no generic
+  # wrapper or property test is offered.
   inherit (factsModule) isWrappedElem;
   inherit (aspectIdentity)
     aspectPath

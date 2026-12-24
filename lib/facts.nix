@@ -192,8 +192,8 @@ rec {
     memberKeyRefusal
     ;
 
-  # `isWrappedElem v`, re-exported from `lib/default.nix`: the one wrapper test, so a consumer asks it
-  # here rather than restating the `_type` set.
+  # `isWrappedElem elem`, re-exported from `lib/default.nix` (its scope is stated there): the aspect
+  # element classification `resolve` uses, published as this one binding rather than restated.
   inherit isWrappedElem;
 
   # `graphFacts cnf aspects` →
