@@ -77,7 +77,12 @@ let
       T
       cnfDoor
       ;
-    inherit (types) GT classContentType;
+    inherit (types)
+      GT
+      classContentType
+      liftCarrierKey
+      liftMountsOf
+      ;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor;
@@ -133,6 +138,10 @@ in
     structuralKeys
     keyCategory
     hasClassContent
+    # The reserved key under which a framework's loader carries the class-key closures it lifts, in the
+    # table the framework mounts inside the aspect (`cnf.aspectModules`); gen-aspects reads it into
+    # `includes` in definition order. See lib/types.nix `liftedIncludes`.
+    liftCarrierKey
     ;
   # `instanceOf cnf { scope ? { }; } { aspect; context; sources; } value` → `{ id; entry; formals; scope; }` — the instance
   # mint: a guard record or carrier applied to a context is a node of its own, identified by

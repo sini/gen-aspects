@@ -10,6 +10,8 @@
   T,
   GT,
   classContentType,
+  liftCarrierKey,
+  liftMountsOf,
 }:
 let
   tm = T.term;
@@ -94,6 +96,47 @@ let
           # nested position, `includes` across fragments, typed channel/facet lists and `mkBefore`/`mkAfter`
           # on a typed fragment's `includes` reach their fold in an order T4 does not use.
           includesType = merge.types.listOf merge.types.raw;
+          # The lifted carrier through the carrier's fragments (den-hoag-0f82s, lib/types.nix
+          # `liftedIncludes`): a loader definition beside a guard record is a coerced fragment and a raw
+          # remainder, and the remainder holds the definition's lifted nodes in the mounted table, under
+          # the `mkIf` that keeps a definition lifting nothing carrier-free. The fired content's
+          # `includes` gains its survivors' lifted nodes, per class, in fragment order, after every
+          # authored element, so a lift is never dropped where the carrier fires. The nodes are read off
+          # the survivors' own values, through `mkIf` and `mkMerge`, never off the mount's merged value,
+          # which a definition lifting nothing leaves without definitions.
+          liftMounts = liftMountsOf cnf;
+          liftsOf =
+            v:
+            let
+              ty = if builtins.isAttrs v then v._type or null else null;
+            in
+            if ty == "if" then
+              (if v.condition then liftsOf v.content else [ ])
+            else if ty == "merge" then
+              builtins.concatMap liftsOf v.contents
+            else if builtins.isAttrs v && v ? ${liftCarrierKey} then
+              [ v.${liftCarrierKey} ]
+            else
+              [ ];
+          liftedInto =
+            kept: r:
+            let
+              cs = builtins.concatMap (
+                x:
+                builtins.concatMap (
+                  n: if builtins.isAttrs x.r.value && x.r.value ? ${n} then liftsOf x.r.value.${n} else [ ]
+                ) liftMounts
+              ) kept;
+            in
+            if liftMounts == [ ] || !(builtins.isAttrs r) || cs == [ ] then
+              r
+            else
+              r
+              // {
+                includes =
+                  (r.includes or [ ])
+                  ++ builtins.concatMap (c: builtins.concatMap (k: c.${k}) (builtins.attrNames c)) cs;
+              };
           contentLaw =
             classKeys: declared:
             let
@@ -152,27 +195,30 @@ let
               if survivors == [ ] then
                 null
               else
-                # The position's declared law (`contentLaw`), not a pre-merge of the content: a conflicting
-                # scalar is still refused by name (ADR-0025 item 1), and `mergeDefaultOption`'s `//`, which
-                # drops a definition's keys without a message, is never used (den-hoag-ywlww).
-                #
-                # Each key's definitions take gen-merge's spine, so a property marker a raw fragment holds at
-                # a nested key is discharged at fire time, where a fired record's content can meet its
-                # priority. So is the coerced fragment's: its typed body keeps, at each nested key and at
-                # each declared `includes`, the priority that selected its winners (gen-merge
-                # `partialAttrsOf`, den-hoag-fjdnf; `partialSubmodule`, den-hoag-5ov3p), and an `includes`
-                # nobody wrote is its declared default at `mkOptionDefault`, so the typed half, the
-                # remainders and the fired content meet in one priority pass, as T4's definitions do; one
-                # survivor takes the law as several do, because the law is not the identity on one
-                # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
-                # is strict and each key's value a thunk, but reading one class key has been measured to force
-                # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
-                contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) loc (
-                  map (x: {
-                    file = if x.file != null then x.file else g.meta.file or "<unknown>";
-                    value = x.r.value;
-                  }) kept
-                );
+                liftedInto kept
+                  # The position's declared law (`contentLaw`), not a pre-merge of the content: a conflicting
+                  # scalar is still refused by name (ADR-0025 item 1), and `mergeDefaultOption`'s `//`, which
+                  # drops a definition's keys without a message, is never used (den-hoag-ywlww).
+                  #
+                  # Each key's definitions take gen-merge's spine, so a property marker a raw fragment holds at
+                  # a nested key is discharged at fire time, where a fired record's content can meet its
+                  # priority. So is the coerced fragment's: its typed body keeps, at each nested key and at
+                  # each declared `includes`, the priority that selected its winners (gen-merge
+                  # `partialAttrsOf`, den-hoag-fjdnf; `partialSubmodule`, den-hoag-5ov3p), and an `includes`
+                  # nobody wrote is its declared default at `mkOptionDefault`, so the typed half, the
+                  # remainders and the fired content meet in one priority pass, as T4's definitions do; one
+                  # survivor takes the law as several do, because the law is not the identity on one
+                  # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
+                  # is strict and each key's value a thunk, but reading one class key has been measured to force
+                  # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
+                  (
+                    contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) loc (
+                      map (x: {
+                        file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                        value = x.r.value;
+                      }) kept
+                    )
+                  );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
           }
         else if g.__guard or false then

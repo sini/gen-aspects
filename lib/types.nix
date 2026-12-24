@@ -1710,6 +1710,128 @@ let
   # directly-supplied registry, which bypasses this type and so lacks the key the type always supplies.
   includesDefault = [ ];
 
+  # THE LIFTED CARRIER (den-hoag-0f82s). A framework's loader that lowers a closure at a class key
+  # into a door node does not write that node into `includes`: the priority an author gives
+  # `includes` is discharged per option, so a lifted node there is ranked by a priority written for
+  # other content, and no single priority for it is correct. It writes the node into the table the
+  # framework mounts inside the aspect, under one reserved key, `{ <class> = [ node … ]; }`, one
+  # definition per lifting module. The mount is the module in `cnf.aspectModules` keyed
+  # `liftMountKey`; gen-aspects reads its served definitions, never its merged value.
+  liftCarrierKey = "__lifted";
+  liftMountKey = "gen-rules.lambdasMount"; # gen-rules' `walk.mountKey`, restated: gen-aspects does not depend on gen-rules
+  liftMountsOf =
+    cnf:
+    builtins.concatMap (
+      m:
+      if builtins.isAttrs m && (m.key or null) == liftMountKey then
+        builtins.attrNames (m.options or { })
+      else
+        [ ]
+    ) cnf.aspectModules;
+  # The `includes` value with each lifted definition placed as a definition of its own module at
+  # default order: one entry per served `includes` winner (its order priority,
+  # its declaring module's ordinal, gen-merge `definitionModules`, and its slice of `v`) and one per
+  # carrier definition (order 1000, its module's ordinal, its nodes), stable-sorted by (order
+  # priority, module, authored before lifted, index), then concatenated. A lifted definition is
+  # exempt from override filtering, which is the carrier's point. Each node is stamped through the
+  # element type at a declaration address of its own, `{ lifted = <module ordinal>; }`, its class and
+  # its index, so two modules' lifted nodes are two declarations. With no carrier definition it is
+  # `v`, as the merge served it.
+  liftedIncludes =
+    elemT: mounts: options: prefix: v:
+    let
+      I = options.includes.definitionsWithLocations;
+      Im = options.includes.definitionModules;
+      carriers = builtins.concatMap (
+        n:
+        let
+          o = options.${n};
+          dm = o.definitionModules;
+        in
+        builtins.concatLists (
+          prelude.imap0 (
+            i: d:
+            if builtins.isAttrs d.value && d.value ? ${liftCarrierKey} then
+              [
+                {
+                  m = builtins.elemAt dm i;
+                  inherit (d) file;
+                  c = d.value.${liftCarrierKey};
+                }
+              ]
+            else
+              [ ]
+          ) o.definitionsWithLocations
+        )
+      ) mounts;
+      vs =
+        (builtins.foldl'
+          (
+            acc: d:
+            let
+              n = builtins.length d.value;
+            in
+            {
+              o = acc.o + n;
+              out = acc.out ++ [ (builtins.genList (j: builtins.elemAt v (acc.o + j)) n) ];
+            }
+          )
+          {
+            o = 0;
+            out = [ ];
+          }
+          I
+        ).out;
+      # an option default (null) stands first: modIndex counts modules in module order
+      pos = m: if m == null then -1 else m;
+      loc = prefix ++ [ "includes" ];
+      stamped =
+        e:
+        builtins.concatMap (
+          k:
+          prelude.imap0 (
+            j: node:
+            elemT.merge loc [
+              {
+                inherit (e) file;
+                value = node;
+                declAt = [
+                  { lifted = pos e.m; }
+                  k
+                  j
+                ];
+              }
+            ]
+          ) e.c.${k}
+        ) (builtins.attrNames e.c);
+      entries =
+        prelude.imap0 (i: d: {
+          ord = d.priority or 1000;
+          p = pos (builtins.elemAt Im i);
+          kind = 0;
+          idx = i;
+          elems = builtins.elemAt vs i;
+        }) I
+        ++ prelude.imap0 (j: e: {
+          ord = 1000;
+          p = pos e.m;
+          kind = 1;
+          idx = j;
+          elems = stamped e;
+        }) carriers;
+      lt =
+        a: b:
+        if a.ord != b.ord then
+          a.ord < b.ord
+        else if a.p != b.p then
+          a.p < b.p
+        else if a.kind != b.kind then
+          a.kind < b.kind
+        else
+          a.idx < b.idx;
+    in
+    if carriers == [ ] then v else builtins.concatMap (e: e.elems) (builtins.sort lt entries);
+
   # Aspect entry submodule.
   # Structural options (name, includes, meta) give each aspect identity.
   # Each DECLARED aspect key gets its option built generically FROM cnf.keySemantics:
@@ -1790,6 +1912,9 @@ let
           if nesting == null then { } else { inherit nesting; }
         ) null).payload;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
+      liftMounts = liftMountsOf cnf;
+      liftElem = includesElemType cnf;
+      liftElemList = t.listOf liftElem;
       coreCnf =
         if listsEmpty then
           cnf
@@ -1962,12 +2087,28 @@ let
           (
             {
               _prefix ? [ ],
+              options,
               ...
             }:
             {
               imports = cnf.aspectModules;
               freeformType = freeformOf cnf _prefix;
-              options.includes = merge.mkOption { type = t.listOf (includesElemType cnf); };
+              # The lifted carrier's reader (`liftedIncludes`), where the cnf mounts a table that can
+              # hold one, entered only where the loader's bit (`cnf.hasLift`) says a lift can stand
+              # here; with no bit supplied, everywhere.
+              options.includes = merge.mkOption (
+                {
+                  type = liftElemList;
+                }
+                // prelude.optionalAttrs (liftMounts != [ ]) {
+                  apply =
+                    v:
+                    if cnf.hasLift != null && !(cnf.hasLift _prefix) then
+                      v
+                    else
+                      liftedIncludes liftElem liftMounts options _prefix v;
+                }
+              );
               options.meta = merge.mkOption {
                 type = merge.submodule { imports = cnf.metaModules; };
               };
@@ -2184,6 +2325,8 @@ in
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.
   inherit unnamedSite siteRefusal;
+  # The lifted carrier's reserved key, which gen-rules' loader writes under (`liftedIncludes`).
+  inherit liftCarrierKey liftMountsOf;
   # For the ci-side cells straddling the guard carrier's positions budget and asserting its refusal's
   # text, NOT re-exported from `lib/default.nix`: a consumer reads the refusal, never renders it.
   inherit identityDepth positionsDepthRefusal;
