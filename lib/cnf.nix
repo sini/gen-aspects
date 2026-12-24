@@ -178,17 +178,6 @@ let
     assert builtins.all (k: cnfDefaults ? ${k}) (builtins.attrNames overrides);
     c // overrides;
 
-  # A CORE is a cnf whose module lists are empty BY CONSTRUCTION, and says so. The per-cnf relation
-  # (lib/types.nix `cnfRelation`) reads the statement instead of the lists, which it may not force
-  # (ADR-0033). `__core` is outside the vocabulary: the door refuses it from a caller, `coreOf` is its
-  # one writer, and `withLists`, the one extension that can fill a list, drops it.
-  emptyLists = genAttrs mergedKeys (_: [ ]) // {
-    __core = true;
-  };
-  coreOf = c: c // emptyLists;
-  isCore = c: c.__core or false;
-  withLists = c: extendCnf (removeAttrs c [ "__core" ]);
-
   # A PUBLIC entry point: the `cnf` step is a `prelude.door` (den-hoag-7gp66 P2 L5) — closed over
   # `cnfKeys`, refusing an unknown key by name with the recognised set (a key the library no longer
   # reads is an unknown key like any other, den-hoag-c54n4), its contract published as data — whose body constructs the record and puts that
@@ -362,9 +351,6 @@ in
     cnfKeys
     mergedKeys
     extendCnf
-    coreOf
-    isCore
-    withLists
     checkedEntry
     cnfDoor
     ;
