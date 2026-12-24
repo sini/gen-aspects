@@ -151,7 +151,10 @@ let
         ++ prelude.optional (builtins.isAttrs (d.value.meta or null) && d.value.meta ? loc) "meta.loc"
         ++ prelude.optional (
           builtins.isAttrs (d.value.meta or null) && d.value.meta ? sighting
-        ) "meta.sighting";
+        ) "meta.sighting"
+        ++ prelude.optional (
+          builtins.isAttrs (d.value.meta or null) && d.value.meta ? freeformKinds
+        ) "meta.freeformKinds";
     in
     if written != [ ] || d.value ? id then
       let
@@ -214,6 +217,7 @@ let
             "loc"
             "aspect-chain"
             "sighting"
+            "freeformKinds"
           ];
         };
     in
@@ -250,6 +254,14 @@ let
       && v.meta ? loc
     then
       throw "gen-aspects: an unnamed include element writes `meta.loc', which the aspect type writes; remove the definition."
+    else if
+      d ? declAt
+      && builtins.isAttrs v
+      && !(v ? config || v ? options || v ? _type)
+      && builtins.isAttrs (v.meta or null)
+      && v.meta ? freeformKinds
+    then
+      throw "gen-aspects: an unnamed include element writes `meta.freeformKinds', which the aspect type writes; remove the definition."
     else if d ? declAt && builtins.isAttrs v && !(v ? config || v ? options || v ? _type) && v ? id then
       throw "gen-aspects: an unnamed include element writes `id', which is reserved and keys nothing: an include element is keyed by its declaring position. Declare the node as an aspect and include it, or remove the definition."
     else if d ? declAt && builtins.isAttrs v && !(v ? config || v ? options || v ? _type) then
@@ -1065,29 +1077,27 @@ let
           null;
       refusalRefusal =
         loc: r: "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: " + refusalReachedText r;
-      dispatch =
+      # THE FREEFORM SLOT'S ONE DECISION (den-hoag-a2fqb): which arm of `dispatch` a key's DISCHARGED
+      # definitions take. Every predicate the dispatch reads is read here and nowhere else (the source
+      # cell `freeform-kind.test-the-dispatch-predicates-are-read-once` pins it), so `dispatch` and the
+      # kind recorded for an include element (`freeformKind`) are one decision by construction.
+      freeformArm =
         loc: defs:
         if builtins.any isFunctorModuleDef defs then
-          { value = throw (functorModuleRefusal loc); }
+          "functorModule"
         else if builtins.any isFunctorClosureDef defs then
-          { value = throw (functorClosureRefusal loc); }
+          "functorClosure"
         else if builtins.any isClosureDef defs then
-          { value = throw (bareClosureRefusal loc); }
+          "closure"
         else if builtins.any (d: refusalOf d.value != null) defs then
-          {
-            value = throw (
-              refusalRefusal loc (
-                refusalOf (builtins.head (builtins.filter (d: refusalOf d.value != null) defs)).value
-              )
-            );
-          }
+          "refusal"
         else if builtins.length defs != 1 then
           if builtins.all (d: !(builtins.isAttrs d.value) && !(builtins.isFunction d.value)) defs then
-            { value = orphanLeaf loc (merge.mergeDefaultOption loc defs); }
+            "leaves"
           else if builtins.any isGuardRecordDef defs then
-            { member = carrierType; }
+            "carrier"
           else
-            { member = coerced; }
+            "coerced"
         else
           let
             v = (builtins.head defs).value;
@@ -1096,36 +1106,90 @@ let
           # branch above, whose `mkGuardCarrier` is what supports a guard record defined more
           # than once under one key; den-hoag-sezf Arm B).
           if isCarrierValue v then
-            {
-              value = v // {
-                name = prelude.last loc;
-                meta = (v.meta or { }) // {
-                  inherit loc;
-                  file = (builtins.head defs).file or "<unknown>";
-                };
-              };
-            }
+            "carrierValue"
           else if builtins.isAttrs v && (v.__guard or false) then
-            # Guard record (guard.nix) — guard PAYLOAD (pred/body) untouched; only tracing
-            # name/meta attached (meta.loc gives an opaque-body guard a site-distinguished key;
-            # not hashed by guardKey).
-            {
-              value = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v // {
-                name = prelude.last loc;
-                meta = (v.meta or { }) // {
-                  inherit loc;
-                  file = (builtins.head defs).file or "<unknown>";
-                };
-              };
-            }
+            "guard"
           else if isTypedAspect v then
-            { value = v; }
+            "typed"
           else if builtins.isFunction v then
-            { member = sub; }
+            "moduleFunction"
           else if builtins.isAttrs v then
-            { member = sub; }
+            "attrs"
           else
-            { value = orphanLeaf loc (prelude.last defs).value; };
+            "leaf";
+      dispatchOf = {
+        functorModule = loc: _: { value = throw (functorModuleRefusal loc); };
+        functorClosure = loc: _: { value = throw (functorClosureRefusal loc); };
+        closure = loc: _: { value = throw (bareClosureRefusal loc); };
+        refusal = loc: defs: {
+          value = throw (
+            refusalRefusal loc (
+              refusalOf (builtins.head (builtins.filter (d: refusalOf d.value != null) defs)).value
+            )
+          );
+        };
+        leaves = loc: defs: { value = orphanLeaf loc (merge.mergeDefaultOption loc defs); };
+        carrier = _: _: { member = carrierType; };
+        coerced = _: _: { member = coerced; };
+        carrierValue =
+          loc: defs:
+          let
+            v = (builtins.head defs).value;
+          in
+          {
+            value = v // {
+              name = prelude.last loc;
+              meta = (v.meta or { }) // {
+                inherit loc;
+                file = (builtins.head defs).file or "<unknown>";
+              };
+            };
+          };
+        # Guard record (guard.nix) — guard PAYLOAD (pred/body) untouched; only tracing
+        # name/meta attached (meta.loc gives an opaque-body guard a site-distinguished key;
+        # not hashed by guardKey).
+        guard =
+          loc: defs:
+          let
+            v = (builtins.head defs).value;
+          in
+          {
+            value = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v // {
+              name = prelude.last loc;
+              meta = (v.meta or { }) // {
+                inherit loc;
+                file = (builtins.head defs).file or "<unknown>";
+              };
+            };
+          };
+        typed = _: defs: { value = (builtins.head defs).value; };
+        moduleFunction = _: _: { member = sub; };
+        attrs = _: _: { member = sub; };
+        leaf = loc: defs: { value = orphanLeaf loc (prelude.last defs).value; };
+      };
+      dispatch = loc: defs: dispatchOf.${freeformArm loc defs} loc defs;
+      # THE KIND an include element records for a freeform key (`freeformOf`, `meta.freeformKinds`): the
+      # arm above in the include judgement's words. "aspect" is every arm that merges or carries an
+      # aspect; "closure" and "refused" are the arms that place the type's own refusal; a leaf records
+      # its value's type ("null" included), and several leaves "null" or "scalar". "term" is
+      # a2fqb's own refinement of the `attrs` arm, which merges a term as it merges any attrset: a term
+      # at an include element's undeclared key is no aspect the judgement admits.
+      kindOf = {
+        functorModule = _: "refused";
+        functorClosure = _: "closure";
+        closure = _: "closure";
+        refusal = _: "refused";
+        leaves = defs: if builtins.all (d: d.value == null) defs then "null" else "scalar";
+        carrier = _: "aspect";
+        coerced = _: "aspect";
+        carrierValue = _: "aspect";
+        guard = _: "aspect";
+        typed = _: "aspect";
+        moduleFunction = _: "aspect";
+        attrs = defs: if T.isTerm (builtins.head defs).value then "term" else "aspect";
+        leaf = defs: builtins.typeOf (builtins.head defs).value;
+      };
+      freeformKind = loc: defs: kindOf.${freeformArm loc defs} defs;
       # A scalar or list at a `deep` freeform position (above) is neither class content (no class key
       # declared it) nor an aspect (it has no body), and nothing gave it a meaning: refused by name,
       # catchably (ADR-0025 item 1). `null` passes: it is this library's representation of absence.
@@ -1134,7 +1198,7 @@ let
         if nesting == null || !nesting.deep || v == null then v else throw (orphanLeafRefusal loc v);
       orphanLeafRefusal = loc: v: orphanLeafText (keyVocab cnf null) nesting.anchor loc v;
     in
-    mkUnion "aspect" cnf {
+    (mkUnion "aspect" cnf {
       inherit alternatives dispatch;
       # A freeform position's nesting is distinguishing content (it decides `orphanLeaf`), so it
       # enters the construction; a declared position states none, and its construction is the cnf's.
@@ -1148,6 +1212,9 @@ let
       # A published channel for foreign tools only: gen introspects aspects by graph query
       # (`graphFacts`), never through this function (ADR-0012 clause 3).
       declares = prefix: sub.getSubOptions prefix;
+    })
+    // {
+      inherit freeformKind;
     };
 
   # THE canonical content-address for an aspect of ANY kind — plain or guard (__guard). Routed through the ecosystem's ONE hashIdentity formula (`gen-identity/lib/default.nix`,
@@ -1226,36 +1293,46 @@ let
     ];
   gatedFreeformElemOver =
     cnf: nesting: alternatives:
-    mkUnion "gatedFreeformKey" cnf {
+    let
+      # den feeds ONE pre-merged config def per freeform child, so `head defs` is THE value; the all-defs
+      # form generalises for a native multi-def author (recurse iff SOME def is an attrset namespace; an
+      # all-primitive undeclared multi-def key is not a namespace → throw). Decides on WHNF
+      # (`isAttrs d.value`) — no deep forcing, strictly less than a spine-walk.
+      # THE GATE'S ONE DECISION, read by `dispatch` and by the kind an include element records
+      # (`freeformKind`, den-hoag-a2fqb): the gate decides first, and only an admitted key is asked
+      # its member's kind.
+      gateArm =
+        loc: defs:
+        if cnf.recursiveClosed then
+          if builtins.any (d: builtins.isAttrs d.value) defs then "closed" else "recursiveRefused"
+        else if builtins.elem (prelude.last loc) cnf.freeformKeys then
+          "open"
+        else
+          "closedRefused";
+      at = loc: "aspect `${prelude.concatStringsSep "." (prelude.init loc)}`";
+      dispatchOf = {
+        # a namespace node — recurse as a nested aspect, gate RETAINED (recursive-closed).
+        closed = _: _: { member = builtins.elemAt alternatives 0; };
+        recursiveRefused = loc: _: { value = throw (recursiveGateRefusal (at loc) (prelude.last loc)); };
+        open = _: _: { member = builtins.elemAt alternatives 1; };
+        closedRefused = loc: _: { value = throw (closedGateRefusal (at loc) (prelude.last loc)); };
+      };
+      kindOf = {
+        closed = (builtins.elemAt alternatives 0).freeformKind;
+        recursiveRefused = _: _: "refused";
+        open = (builtins.elemAt alternatives 1).freeformKind;
+        closedRefused = _: _: "refused";
+      };
+    in
+    (mkUnion "gatedFreeformKey" cnf {
       inherit alternatives;
       minted = { inherit nesting; };
       recarry = c: gatedFreeformElemOver cnf nesting c.alternatives;
       rebuild = c: gatedFreeformElem c nesting;
-      dispatch =
-        loc: defs:
-        let
-          k = prelude.last loc;
-          at = "aspect `${prelude.concatStringsSep "." (prelude.init loc)}`";
-          # den feeds ONE pre-merged config def per freeform child, so `head defs` is THE value; the all-defs
-          # form generalises for a native multi-def author (recurse iff SOME def is an attrset namespace; an
-          # all-primitive undeclared multi-def key is not a namespace → throw). Decides on WHNF
-          # (`isAttrs d.value`) — no deep forcing, strictly less than a spine-walk.
-          anyAttrs = builtins.any (d: builtins.isAttrs d.value) defs;
-        in
-        if cnf.recursiveClosed then
-          if anyAttrs then
-            # a namespace node — recurse as a nested aspect, gate RETAINED (recursive-closed).
-            { member = builtins.elemAt alternatives 0; }
-          else
-            {
-              value = throw (recursiveGateRefusal at k);
-            }
-        else if builtins.elem k cnf.freeformKeys then
-          { member = builtins.elemAt alternatives 1; }
-        else
-          {
-            value = throw (closedGateRefusal at k);
-          };
+      dispatch = loc: defs: dispatchOf.${gateArm loc defs} loc defs;
+    })
+    // {
+      freeformKind = loc: defs: kindOf.${gateArm loc defs} loc defs;
     };
 
   # The closed keySemantics category vocabulary (ADR-0027 ruling 2). ONE binding so aspectSubmodule's
@@ -1805,7 +1882,7 @@ let
             metaModules = [ ];
           };
       freeformOf =
-        c: prefix:
+        c: kinds: prefix:
         let
           below =
             if nesting == null then
@@ -1819,7 +1896,29 @@ let
                 deep = true;
               };
         in
-        t.lazyAttrsOf (if cnf.closedKeys then gatedFreeformElem c below else aspectTypeAt c below);
+        let
+          valuesT = t.lazyAttrsOf (
+            if cnf.closedKeys then gatedFreeformElem c below else aspectTypeAt c below
+          );
+        in
+        if prefix != [ ] && builtins.elem "includes" (builtins.tail prefix) then
+          kindRecorded kindsBy.${kinds} valuesT
+        else
+          valuesT;
+      # The kind fold's type, built once per submodule type and not per element: a key's kind reads the
+      # dispatch's decision, which no nesting enters (`freeformKind`), so the slot's member at this
+      # submodule's own nesting decides it for every element merged here.
+      # One binding, so a submodule type that never merges an include element pays one thunk for it.
+      kindsBy = {
+        core = kindsType (
+          if cnf.closedKeys then gatedFreeformElem coreCnf nesting else aspectTypeAt coreCnf nesting
+        );
+        full =
+          if listsEmpty then
+            kindsBy.core
+          else
+            kindsType (if cnf.closedKeys then gatedFreeformElem cnf nesting else aspectTypeAt cnf nesting);
+      };
     in
     merge.submodule (
       [
@@ -1853,7 +1952,7 @@ let
           in
           {
             key = constructionKey "gen-aspects-aspect" corePayload;
-            freeformType = freeformOf coreCnf _prefix;
+            freeformType = freeformOf coreCnf "core" _prefix;
             config._module.args.aspect = config;
             # __defsModule seam: facet modules first, then aspectModules (which gen-schema's
             # mkAspectModule appends config.schema.aspect.__defsModule into). Dropping the tail breaks
@@ -1971,7 +2070,7 @@ let
             }:
             {
               imports = cnf.aspectModules;
-              freeformType = freeformOf cnf _prefix;
+              freeformType = freeformOf cnf "full" _prefix;
               options.includes = merge.mkOption { type = t.listOf (includesElemType cnf); };
               options.meta = merge.mkOption {
                 type = merge.submodule { imports = cnf.metaModules; };
@@ -1979,6 +2078,53 @@ let
             }
           )
     );
+
+  # THE KIND RECORD (den-hoag-a2fqb), `meta.freeformKinds`: an include element's freeform slot folds its
+  # freeform definitions a second time, through a kind type whose merge IS the element type's
+  # `freeformKind`, so each key's kind is decided over the definitions gen-merge has DISCHARGED, by the
+  # dispatch's own decision (the gate's first, under `closedKeys`), and each kind is a lazy binding read
+  # only when asked. gen-merge joins a submodule's freeform and declared parts with `recursiveUpdate`, so
+  # the record rides into the declared `meta` beside `loc`. A submodule whose cnf carries module lists
+  # declares its freeform type twice (the keyed core's and the lists' module, `aspectSubmoduleAt`), and
+  # gen-merge joins the two through the container's relation, which rebuilds a plain `lazyAttrsOf`: so the
+  # relation, `recarry` and `substructure.rebuild` re-wrap what they build, and the joined slot records too.
+  kindsType =
+    elemT:
+    t.lazyAttrsOf (
+      merge.mkOptionType {
+        name = "gen-aspects-freeform-kind";
+        merge = elemT.freeformKind;
+      }
+    );
+  kindRecorded =
+    kindsT: valuesT:
+    let
+      withKinds =
+        loc: defs: vs:
+        vs // { meta.freeformKinds = kindsT.merge loc defs; };
+      rejoined = v: kindRecorded (kindsType v.carries.element) v;
+      rewrap = r: if r ? merged then r // { merged = rejoined r.merged; } else r;
+    in
+    valuesT
+    // {
+      merge = loc: defs: withKinds loc defs (valuesT.merge loc defs);
+      mergeDefs = valuesT.mergeDefs // {
+        __functor =
+          _: loc: defs:
+          withKinds loc defs (valuesT.mergeDefs loc defs);
+        threaded =
+          ev: loc: defs:
+          withKinds loc defs (valuesT.mergeDefs.threaded ev loc defs);
+      };
+      typeMergeRel = valuesT.typeMergeRel // {
+        __functor = _: other: rewrap (valuesT.typeMergeRel other);
+        rewrites = mkMerge: other: rewrap (valuesT.typeMergeRel.rewrites mkMerge other);
+      };
+      recarry = c: rejoined (valuesT.recarry c);
+      substructure = valuesT.substructure // {
+        rebuild = m: rejoined (valuesT.substructure.rebuild m);
+      };
+    };
 
   # aspectsRoot — the top aspect-container element type. A `lazyAttrsOf aspectType` that
   # RE-ROOTS: each first-level aspect is merged at `prefix = [ key ]` (NOT `containerLoc ++
