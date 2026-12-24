@@ -561,6 +561,42 @@ let
     guard-check-check = checkWidth true;
     guard-check-data = checkWidth false;
 
+    # den-hoag-1cw8z: the refusal renderer runs only on the error path. n aspects, each a lone guard and a
+    # carrier (the guard beside a plain definition), placed, checked and fired where the condition holds, so
+    # nothing refuses. The verdict is four counters at three sizes, pinned exactly by the runner.
+    guard-success-path =
+      let
+        names = builtins.genList (i: "a${toString i}") (builtins.fromJSON n);
+        cnf = {
+          nodeKinds = [ "host" ];
+          keySemantics.nixos.category = "class";
+        };
+        schema = ga.mkAspectSchema cnf;
+        gv = ga.mkGuardVocab cnf;
+        g = ga.guard (ga.pred.eq [ "host" "name" ] "igloo") { nixos.x = 1; };
+        reg =
+          (spiedDoored.evalModuleTree { } (
+            [
+              { options.schema = schema.schemaOption; }
+              (schema.mkAspectModule { })
+            ]
+            ++ builtins.concatMap (k: [
+              { aspects."${k}l" = g; }
+              { aspects."${k}c" = g; }
+              {
+                aspects."${k}c" = {
+                  nixos.p = 1;
+                };
+              }
+            ]) names
+          )).config.aspects;
+        fire = gv.applyGuard { host.name = "igloo"; };
+      in
+      builtins.deepSeq (map (k: [
+        (fire reg."${k}l")
+        (fire reg."${k}c")
+      ]) names) (builtins.length names);
+
     # den-hoag-named-include-instance-bodies-sfkyy: an applied named value's class costs a constant per
     # sighting. `applied-factory`: n guards, each holding one factory's own content (n classes at one §2
     # key), reached by one host, every include site's target read; the runner reads the slope at

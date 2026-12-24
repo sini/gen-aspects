@@ -756,9 +756,7 @@ let
         if isGuardRecordDef d then
           (
             let
-              g = GT.checkGuardIn guardVocab loc cnf "aspect `${
-                prelude.concatStringsSep "." (d.loc or [ "<guard-carrier>" ])
-              }`" d.value;
+              g = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" d.value;
             in
             {
               kind = "record";
