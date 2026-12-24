@@ -70,6 +70,7 @@ let
       GT
       aspectSubmodule
       undeclaredKeyRemedy
+      structuralKeys
       ;
   };
   guardModule = import ./guard.nix {
