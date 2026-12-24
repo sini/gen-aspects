@@ -10,6 +10,7 @@
   T,
   GT,
   classContentType,
+  orEmpty,
 }:
 let
   tm = T.term;
@@ -122,7 +123,7 @@ let
                           else if builtins.elem k declared then
                             merge.mergeDefs at merge.types.anything ds
                           else
-                            merge.mergeDefs at self ds;
+                            merge.mergeDefs at self (orEmpty k ds);
                       }
                     ) (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) defs))
                   )

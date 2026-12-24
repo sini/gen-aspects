@@ -557,6 +557,35 @@ let
         functor.type joined
     );
 
+  # THE DEFINITIONS OF A NESTED ASPECT. nixpkgs' submodule under `lazyAttrsOf` is empty where every definition was
+  # discharged (`mkIf false`), and gen-merge asks a type for that value without a position. So where nothing survives
+  # the key's definition is `{ }`, and the aspect has the path and id `{ }` gives there; any other list is handed on as it
+  # is. The conditions are read with the key's value, whose fold reads them, never with its name. A reserved key
+  # (`__guard`) is data its readers test, never an aspect: switched off, it stays refused as undefined.
+  orEmpty =
+    k: defs:
+    if builtins.any (d: survives d.value) defs || prelude.hasPrefix "__" k then
+      defs
+    else
+      [
+        {
+          inherit (builtins.head defs) file;
+          value = { };
+        }
+      ];
+  # Whether gen-merge's discharge (`dischargeIn`) leaves anything of a definition. It repeats that rule for `if` and
+  # `merge` alone; whatever it does not decide, a condition that is no Boolean included, survives, so gen-merge reads
+  # the list as written and refuses it in its own words. `ci/tests/nested-aspect-switched-off.nix` holds the two together.
+  survives =
+    v:
+    !(v ? _type)
+    || (
+      if v._type == "if" then
+        v.condition != false && (v.condition != true || survives v.content)
+      else
+        v._type != "merge" || builtins.any survives v.contents
+    );
+
   # A per-cnf UNION: a type whose fold picks one of its members by the definitions' shape, or answers
   # without one. `dispatch loc defs` is that shape dispatch, stated ONCE: `{ member = <type>; }` where
   # a nesting-capable member folds the definitions, `{ value = …; }` where the type answers itself
@@ -1828,7 +1857,7 @@ let
                 deep = true;
               };
         in
-        t.lazyAttrsOf (if cnf.closedKeys then gatedFreeformElem c below else aspectTypeAt c below);
+        aspectsUnderWith (if cnf.closedKeys then gatedFreeformElem c below else aspectTypeAt c below);
     in
     merge.submodule (
       [
@@ -1994,7 +2023,7 @@ let
   # [ key ]`), so the module-system mount segment (the option this container is mounted under —
   # `aspects`, or `den/aspects` in den) is dropped and A-IDENT identity is CONTAINER-RELATIVE
   # (2b, owner ruling 2026-07-13). Descendants keep accumulating relative through
-  # `aspectSubmodule`'s own freeform (`lazyAttrsOf (aspectType cnf)`, still additive), so a deep
+  # `aspectSubmodule`'s own freeform (`aspectsUnderWith (aspectType cnf)`, still additive), so a deep
   # aspect keys as `apps/media/spicetify` — origin-invariant (§3a north-star: the container root
   # IS the proto-namespace root; an origin qualifier prepends additively) and byte-matching
   # den-hoag's root-relative `__provider` reconstruction. The reset is a per-container `mergeDefs
@@ -2053,6 +2082,39 @@ let
   # never handed.
   mergeElemTypes = merge.mergeTypes;
 
+  # `aspectsUnderWith` is an aspect's freeform slot: gen-merge's `lazyAttrsOf`, whose keys read `orEmpty` definitions.
+  # It overlays the split and the threaded fold, as gen-merge's own `partialAttrsOf` does, and a merge (`typeMergeRel`)
+  # or a re-carry of it is overlaid again; `substructure.rebuild` is not, and an element's own `check` or `verify` is not
+  # read here: an aspect position states neither.
+  aspectsUnderWith = elemType: aspectsUnder (t.lazyAttrsOf elemType);
+  aspectsUnder =
+    base:
+    base
+    // {
+      split =
+        loc: defs: map (e: e // { defs = orEmpty (builtins.head e.step) e.defs; }) (base.split loc defs);
+      recarry = c: aspectsUnder (base.recarry c);
+      typeMergeRel = base.typeMergeRel // {
+        __functor =
+          _: other:
+          let
+            r = base.typeMergeRel other;
+          in
+          if r ? merged then { merged = aspectsUnder r.merged; } else r;
+      };
+      mergeDefs = base.mergeDefs // {
+        threaded =
+          ev: loc: defs:
+          builtins.listToAttrs (
+            map (e: {
+              name = builtins.head e.step;
+              value = merge.mergeDefs e.loc {
+                mergeDefs = e.type.mergeDefs.threaded (ev // { position = ev.position ++ e.step; });
+              } (orEmpty (builtins.head e.step) e.defs);
+            }) (base.split loc defs)
+          );
+      };
+    };
   aspectsRootWith =
     elemType:
     let
@@ -2077,7 +2139,7 @@ let
         map (k: {
           step = [ k ];
           loc = [ k ];
-          defs = byKey.${k};
+          defs = orEmpty k byKey.${k};
           type = elemType;
         }) (builtins.attrNames byKey);
       foldWith =
@@ -2203,5 +2265,7 @@ in
   inherit identityDepth positionsDepthRefusal;
   # the construction key, for `mkAspectModule` (lib/schema.nix)
   inherit keyedConstruction constructionKey;
+  # for the guard carrier's content law (lib/guard.nix)
+  inherit orEmpty;
   constructionPayload = name: cnf: (cnfFunctor name cnf { } null).payload;
 }
