@@ -338,8 +338,8 @@
 
           # den-hoag-named-include-instance-bodies-sfkyy: what a static graphFacts reader pays per include
           # site, each shape less the include-free control, between 16 / 32 / 64 / 128 aspects. Linear, and
-          # the same on all three evaluators at this lock: 2879 thunks per named site and 3331 per anonymous
-          # one, against 2895 and 3337 before the static stratum's levers, so one more thunk per site reds.
+          # the same on all three evaluators at this lock: 1855 thunks per named site and 2307 per anonymous
+          # one, so one more thunk per site reds.
           # The figure carries the type's own per-element cost, so a pin that moves it re-anchors the bound.
           for shape in named anon none; do
             for k in 16 32 64 128; do
@@ -348,7 +348,7 @@
             done
           done
           for shape in named anon; do
-            bound=$([ "$shape" = named ] && echo 2879 || echo 3331)
+            bound=$([ "$shape" = named ] && echo 1855 || echo 2307)
             per=""
             for iv in 16:32 32:64 64:128; do
               k1=''${iv%:*} k2=''${iv#*:}
@@ -361,6 +361,34 @@
             for p in $per; do
               [ "$p" -le "$bound" ] \
                 || die "static-site-$shape" "a static $shape include site costs more than $bound thunks:$per"
+            done
+          done
+
+          # The include-list types are built once per configuration (lib/types.nix `coreIncludes`,
+          # `fullIncludes`, the core's join in `cnfRelation`, the guard's member in `includesElemTypeOver`).
+          # What one more aspect costs under a framework that adds an option to every aspect: including
+          # nothing (`lists`) and including one guard record (`guard`), between 16 / 32 / 64 aspects. The
+          # whole aspect is counted, with no control taken off, because an include-free control pays for
+          # the same types. Building either list type, the join or the guard's member per aspect reds. The
+          # bounds are upstream Nix's figures; Lix reads 22 fewer in each (5260 and 7335).
+          for shape in lists guard; do
+            bound=$([ "$shape" = lists ] && echo 5282 || echo 7357)
+            for k in 16 32 64; do
+              appliedAt "static-sites-$shape" "$k"
+              eval "it_$k=$thunks"
+            done
+            per=""
+            for iv in 16:32 32:64; do
+              k1=''${iv%:*} k2=''${iv#*:}
+              eval "d=\$((it_$k2 - it_$k1))"
+              [ "$d" -gt 0 ] || die "include-types-$shape" "could not measure: an aspect costs nothing from $k1 to $k2 aspects ($d)"
+              [ $((d % (k2 - k1))) = 0 ] || die "include-types-$shape" "the per-aspect cost is not linear from $k1 to $k2 aspects: $d thunks over $((k2 - k1)) aspects"
+              per="$per $((d / (k2 - k1)))"
+            done
+            echo "include-types-$shape: an aspect costs$per thunks over 16 / 32 more aspects"
+            for p in $per; do
+              [ "$p" -le "$bound" ] \
+                || die "include-types-$shape" "an aspect costs more than $bound thunks:$per"
             done
           done
 
@@ -433,8 +461,8 @@
           [ "$r1" -le 3 ] || die children-no-reader "the unread exports cost more than 3 thunks per instantiation: $r1"
           # One bundle node over n sites, and its per-site increment against the framework-written twin's.
           # The residue is the door per call, the parent's stamp re-derived through the mint, its coordinate
-          # and the walk's checks; it is flat (+124 thunks per site), so each
-          # slope is linear and each ratio is bounded at 1.02111.
+          # and the walk's checks: 124 thunks per site, flat, so each slope is linear and the difference is
+          # bounded at exactly that. A ratio to the twin would move whenever both sides get cheaper.
           for arm in gen twin; do
             childrenAt "$arm" 4; t4=$thunks
             childrenAt "$arm" 8; t8=$thunks
@@ -445,8 +473,9 @@
           [ "$twin1" -gt 0 ] || die children-site "could not measure: the twin costs nothing per site ($twin1)"
           [ $((100 * gen2)) -le $((202 * gen1)) ] \
             || die children-site "the bundle's per-site cost grows with sites: $gen1 / $gen2 thunks over 4 / 8 more sites"
-          [ $((100000 * gen1)) -le $((102111 * twin1)) ] && [ $((100000 * gen2)) -le $((102111 * twin2)) ] \
-            || die children-site "the bundle costs more than 1.02111 times the twin per site: $gen1 / $gen2 against $twin1 / $twin2"
+          echo "children-site: the bundle costs $((gen1 - twin1)) / $((gen2 - twin2)) thunks more than the twin over 4 / 8 more sites"
+          [ $((gen1 - twin1)) -le $((4 * 124)) ] && [ $((gen2 - twin2)) -le $((8 * 124)) ] \
+            || die children-site "the bundle costs more than 124 thunks per site above the twin: $gen1 / $gen2 against $twin1 / $twin2 over 4 / 8 more sites"
 
           # den-hoag-12kb5 U1: `facts.registry` is linear in nesting depth. registryAt <d> runs
           # `registry-depth` at depth d and leaves `thunks` set, read as above.
@@ -491,8 +520,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "104" ] || die runner "expected 104 evaluations, ran $ran"
-          echo "tests-process: 27 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "110" ] || die runner "expected 110 evaluations, ran $ran"
+          echo "tests-process: 28 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

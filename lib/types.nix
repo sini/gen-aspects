@@ -296,6 +296,9 @@ let
       d;
   inherit (import ./cnf.nix)
     extendCnf
+    coreOf
+    isCore
+    withLists
     mergedKeys
     nativeStructuralKeys
     ;
@@ -500,9 +503,12 @@ let
   # A per-cnf type's relation (`cnfFunctor`, gen-schema's construction relation): two such types
   # merge exactly when their cnfs are one construction. The cnf's module lists (`mergedKeys`) are
   # not part of it: they ride the payload and concatenate, as a nixpkgs submodule's `modules` do
-  # (`submoduleWith`'s `binOp`), so the merge is `rebuild` over the joined cnf. It always joins:
-  # telling an empty partner list apart would force it, and a list read from `config` may not be
-  # forced while declarations fold (ADR-0033).
+  # (`submoduleWith`'s `binOp`), so the merge is `rebuild` over the joined cnf. No list is read to
+  # decide the join: a list read from `config` may not be forced while declarations fold (ADR-0033).
+  # An operand that STATES its lists empty (lib/cnf.nix `isCore`) is the concatenation's identity, so
+  # once `binOp` has accepted the pair the join is the other operand itself, not a rebuilt equal.
+  # `core` and `whole` serve that shortcut alone: they are beside the payload, never in it, so
+  # `functor.type` over an edited payload still rebuilds from the payload.
   cnfRelation =
     name: cnf: minted: rebuild: self:
     let
@@ -527,7 +533,9 @@ let
             // {
               modules = builtins.mapAttrs (k: l: l ++ b.modules.${k}) a.modules;
             };
-        type = p: rebuild (extendCnf cnf p.modules);
+        type = p: rebuild (withLists cnf p.modules);
+        core = isCore cnf;
+        whole = _: self;
       };
     in
     statedRelation name functor (
@@ -539,7 +547,14 @@ let
           else
             functor.binOp functor.payload f.payload;
       in
-      if joined == null then null else functor.type joined
+      if joined == null then
+        null
+      else if functor.core && f ? whole then
+        f.whole null
+      else if f.core or false then
+        self
+      else
+        functor.type joined
     );
 
   # A per-cnf UNION: a type whose fold picks one of its members by the definitions' shape, or answers
@@ -1388,6 +1403,10 @@ let
     && !(builtins.elem "includes" (builtins.tail v.meta.loc));
   includesElemTypeOver =
     cnf: alternatives:
+    let
+      # once per type, never once per guard record: the member reads the cnf alone
+      placed = placedGuardMember cnf;
+    in
     mkUnion "includesElem" cnf {
       inherit alternatives;
       recarry = c: includesElemTypeOver cnf c.alternatives;
@@ -1409,7 +1428,7 @@ let
         else if
           builtins.length defs == 1 && builtins.isAttrs v && (v.__guard or false) && !(v ? fragments)
         then
-          { member = placedGuardMember cnf; }
+          { member = placed; }
         else if builtins.length defs == 1 && isTypedAspect v && isContentCopy v then
           { member = builtins.elemAt alternatives 3; }
         else if cnf.rejectBareModuleInclude && builtins.length defs == 1 && isBareModuleInclude then
@@ -1790,15 +1809,10 @@ let
           if nesting == null then { } else { inherit nesting; }
         ) null).payload;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
-      coreCnf =
-        if listsEmpty then
-          cnf
-        else
-          cnf
-          // {
-            aspectModules = [ ];
-            metaModules = [ ];
-          };
+      coreCnf = if listsEmpty then cnf else coreOf cnf;
+      # Built once per cnf: they read neither the aspect's path nor its name nor its definitions.
+      coreIncludes = t.listOf (includesElemType coreCnf);
+      fullIncludes = t.listOf (includesElemType cnf);
       freeformOf =
         c: prefix:
         let
@@ -1944,7 +1958,7 @@ let
 
               includes = merge.mkOption {
                 description = "Aspects to include";
-                type = t.listOf (includesElemType coreCnf);
+                type = coreIncludes;
                 default = includesDefault;
               };
             }
@@ -1967,7 +1981,7 @@ let
             {
               imports = cnf.aspectModules;
               freeformType = freeformOf cnf _prefix;
-              options.includes = merge.mkOption { type = t.listOf (includesElemType cnf); };
+              options.includes = merge.mkOption { type = fullIncludes; };
               options.meta = merge.mkOption {
                 type = merge.submodule { imports = cnf.metaModules; };
               };

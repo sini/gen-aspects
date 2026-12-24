@@ -278,7 +278,21 @@ let
       ix = builtins.genList (i: "a${toString (1000 + i)}") (builtins.fromJSON n);
       as =
         (spiedDoored.evalModuleTree { } [
-          { options.aspects = (ga.mkAspectSchema { keySemantics.T.category = "class"; }).mkAspectOption { }; }
+          {
+            options.aspects =
+              (ga.mkAspectSchema (
+                {
+                  keySemantics.T.category = "class";
+                }
+                // (
+                  if shape == "lists" || shape == "guard" then
+                    { aspectModules = [ { options.tag = spiedDoored.mkOption { default = null; }; } ]; }
+                  else
+                    { }
+                )
+              )).mkAspectOption
+                { };
+          }
           {
             aspects = builtins.listToAttrs (
               map (i: {
@@ -295,6 +309,8 @@ let
                       ]
                     else if shape == "anon" then
                       [ { T.marks = [ "v${i}" ]; } ]
+                    else if shape == "guard" then
+                      [ (ga.guard (ga.pred.has "host") { T.marks = [ "v${i}" ]; }) ]
                     else
                       [ ];
                 };
@@ -555,6 +571,12 @@ let
     static-sites-named = staticSites "named";
     static-sites-anon = staticSites "anon";
     static-sites-none = staticSites "none";
+    # The include-list types are built once per configuration. A framework that adds an option to every
+    # aspect (`aspectModules`), so `includes` is declared twice and joined in each: aspects that include
+    # nothing (`-lists`), and aspects that include one guard record (`-guard`). The runner reads what one
+    # more aspect costs in each.
+    static-sites-lists = staticSites "lists";
+    static-sites-guard = staticSites "guard";
 
     # den-hoag-qxip5 (identity design §4 row 4, R7's declared exception): named content whose
     # structural comparison does not terminate aborts the whole graph. The verdict is the exit and its
