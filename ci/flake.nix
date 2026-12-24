@@ -153,6 +153,8 @@
           # the unrecognised-include renderer reads the type's remedy wording.
           aspectSubmodule = null;
           inherit (typesInternals) undeclaredKeyRemedy;
+          # Unread too: only `graphFacts`' include-element judgement reads it.
+          structuralKeys = [ ];
           # Unread too: only `graphFacts`' named-content rung and its applied sightings read them.
           algebra = null;
           hashIdentity = null;
