@@ -576,8 +576,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "112" ] || die runner "expected 112 evaluations, ran $ran"
-          echo "tests-process: 29 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "115" ] || die runner "expected 115 evaluations, ran $ran"
+          echo "tests-process: 30 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
