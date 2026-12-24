@@ -53,6 +53,9 @@
   # where an include element's root is judged; and the one remedy wording for an undeclared key.
   aspectSubmodule,
   undeclaredKeyRemedy,
+  # The six native structural option names (`types.nix` `structuralKeys`), which the include-element
+  # judgement never reads a value of.
+  structuralKeys,
   algebra,
   hashIdentity,
   # The walk `lib/default.nix` builds (`walk.nix` `walkWith`): its node and edge entries.
@@ -548,20 +551,33 @@ rec {
           && !(v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v)))
           && !(positionDeclared ? ${k})
         ) (builtins.attrNames elem);
+      # THE ONE JUDGEMENT, read by `resolve`'s content arms and by the node predicate. Its common case
+      # allocates no thunk per key: every key outside `id`, the structural keys and keySemantics holds
+      # null, a function or a non-term attrset, which implies `unrecognisedKeysOf elem == [ ]` (each
+      # skipped key is `id` or has a category). Only an element that fails it is judged key by key,
+      # where the position's declared names (extension options included) are read.
+      judgementSkips = [ "id" ] ++ structuralKeys ++ builtins.attrNames cnf.keySemantics;
+      admittedValue = v: v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v));
+      recognisedFast =
+        elem: builtins.all admittedValue (builtins.attrValues (removeAttrs elem judgementSkips));
+      recognisedElem = elem: recognisedFast elem || unrecognisedKeysOf elem == [ ];
       recognisedContent =
         id: i: elem:
-        let
-          bad = unrecognisedKeysOf elem;
-        in
-        if bad == [ ] then
+        if recognisedFast elem then
           { kind = "content"; }
         else
-          throw (
-            unrecognisedIncludeRecordRefusal extensible id i (map (k: {
-              name = k;
-              type = typeName elem.${k};
-            }) bad) null
-          );
+          let
+            bad = unrecognisedKeysOf elem;
+          in
+          if bad == [ ] then
+            { kind = "content"; }
+          else
+            throw (
+              unrecognisedIncludeRecordRefusal extensible id i (map (k: {
+                name = k;
+                type = typeName elem.${k};
+              }) bad) null
+            );
 
       # A KEYED value is include content exactly when it was WRITTEN at an include position, and
       # the test is that its stamped `meta.aspect-chain` has an `includes` segment past the first.
@@ -890,7 +906,7 @@ rec {
           else
             !(isGuardLeaf elem)
         )
-        && unrecognisedKeysOf elem == [ ];
+        && recognisedElem elem;
       listOr = v: if builtins.isList v then v else [ ];
 
       # ── NAMED CONTENT: one node per CLASS of sightings (identity design §2; Q5 "yes") ────────────

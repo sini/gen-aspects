@@ -150,6 +150,19 @@ let
       }) k
     );
   };
+  # The unnamed control's factory: `wide` literally, with `description` (a structural key, which no reader but
+  # the classes treats apart from `name`) in place of `name`, so a value costs what `wide`'s costs to build and
+  # to judge.
+  wideUnnamed = m: k: {
+    description = "t";
+    T.marks = [ m ];
+    extra = builtins.listToAttrs (
+      builtins.genList (i: {
+        name = "e${toString i}";
+        value.v = i;
+      }) k
+    );
+  };
   # n hosts reaching ONE guard that includes its context's `host` value, so each host's instance fires
   # its own value (the factory's content i, named, or the same without a `name`) and the declarations do
   # not grow with the fleet; only the first host's sites are read.
@@ -162,17 +175,9 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # The control replaces `name` by `nm = null`: the same body shape, so every reader but the
-      # classes does the same work (null, as an include element holds no scalar at an undeclared key).
-      v =
-        m:
-        if named then
-          wide m 0
-        else
-          builtins.removeAttrs (wide m 0) [ "name" ]
-          // {
-            nm = null;
-          };
+      # The control is `wideUnnamed`: the same literal shape with no `name`, built at the same cost, so
+      # every reader but the classes does the same work, the include-element judgement included.
+      v = m: if named then wide m 0 else wideUnnamed m 0;
       as =
         (spiedDoored.evalModuleTree { } [
           { options.aspects = (ga.mkAspectSchema { keySemantics.T.category = "class"; }).mkAspectOption { }; }
