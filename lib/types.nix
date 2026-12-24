@@ -296,9 +296,6 @@ let
       d;
   inherit (import ./cnf.nix)
     extendCnf
-    coreOf
-    isCore
-    withLists
     mergedKeys
     nativeStructuralKeys
     ;
@@ -505,10 +502,6 @@ let
   # not part of it: they ride the payload and concatenate, as a nixpkgs submodule's `modules` do
   # (`submoduleWith`'s `binOp`), so the merge is `rebuild` over the joined cnf. No list is read to
   # decide the join: a list read from `config` may not be forced while declarations fold (ADR-0033).
-  # An operand that STATES its lists empty (lib/cnf.nix `isCore`) is the concatenation's identity, so
-  # once `binOp` has accepted the pair the join is the other operand itself, not a rebuilt equal.
-  # `core` and `whole` serve that shortcut alone: they are beside the payload, never in it, so
-  # `functor.type` over an edited payload still rebuilds from the payload.
   cnfRelation =
     name: cnf: minted: rebuild: self:
     let
@@ -533,9 +526,7 @@ let
             // {
               modules = builtins.mapAttrs (k: l: l ++ b.modules.${k}) a.modules;
             };
-        type = p: rebuild (withLists cnf p.modules);
-        core = isCore cnf;
-        whole = _: self;
+        type = p: rebuild (extendCnf cnf p.modules);
       };
     in
     statedRelation name functor (
@@ -547,14 +538,7 @@ let
           else
             functor.binOp functor.payload f.payload;
       in
-      if joined == null then
-        null
-      else if functor.core && f ? whole then
-        f.whole null
-      else if f.core or false then
-        self
-      else
-        functor.type joined
+      if joined == null then null else functor.type joined
     );
 
   # THE DEFINITIONS OF A NESTED ASPECT. nixpkgs' submodule under `lazyAttrsOf` is empty where every definition was
@@ -1838,12 +1822,16 @@ let
           if nesting == null then { } else { inherit nesting; }
         ) null).payload;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
-      coreCnf = if listsEmpty then cnf else coreOf cnf;
-      # Built once per cnf: they read neither the aspect's path nor its name nor its definitions.
-      coreIncludes = t.listOf (includesElemType coreCnf);
+      # Built once per cnf: it reads neither the aspect's path nor its name nor its definitions.
       fullIncludes = t.listOf (includesElemType cnf);
+      # `meta` keeps a type in both modules: a nested option (`options.meta.<name>`) is admitted only
+      # where every declaration of `meta` states one.
+      meta = merge.submodule {
+        freeformType = t.lazyAttrsOf t.raw;
+      };
+      metaModulesType = merge.submodule { imports = cnf.metaModules; };
       freeformOf =
-        c: prefix:
+        prefix:
         let
           below =
             if nesting == null then
@@ -1857,7 +1845,7 @@ let
                 deep = true;
               };
         in
-        aspectsUnderWith (if cnf.closedKeys then gatedFreeformElem c below else aspectTypeAt c below);
+        aspectsUnderWith (if cnf.closedKeys then gatedFreeformElem cnf below else aspectTypeAt cnf below);
     in
     merge.submodule (
       [
@@ -1891,7 +1879,11 @@ let
           in
           {
             key = constructionKey "gen-aspects-aspect" corePayload;
-            freeformType = freeformOf coreCnf _prefix;
+            # A type that carries the module lists has one writer per declaration: this module where the
+            # lists are empty, the payload module below where they are not. Never both: the two would be
+            # joined again for every aspect. So where a list is set the modules belong together: this one,
+            # taken alone out of `getSubModules`, leaves `includes` untyped and admits no nested aspect.
+            ${if listsEmpty then "freeformType" else null} = freeformOf _prefix;
             config._module.args.aspect = config;
             # __defsModule seam: facet modules first, then aspectModules (which gen-schema's
             # mkAspectModule appends config.schema.aspect.__defsModule into). Dropping the tail breaks
@@ -1980,14 +1972,12 @@ let
               meta = merge.mkOption {
                 description = "Aspect metadata";
                 default = { };
-                type = merge.submodule {
-                  freeformType = t.lazyAttrsOf t.raw;
-                };
+                type = meta;
               };
 
               includes = merge.mkOption {
                 description = "Aspects to include";
-                type = coreIncludes;
+                ${if listsEmpty then "type" else null} = fullIncludes;
                 default = includesDefault;
               };
             }
@@ -2009,11 +1999,9 @@ let
             }:
             {
               imports = cnf.aspectModules;
-              freeformType = freeformOf cnf _prefix;
+              freeformType = freeformOf _prefix;
               options.includes = merge.mkOption { type = fullIncludes; };
-              options.meta = merge.mkOption {
-                type = merge.submodule { imports = cnf.metaModules; };
-              };
+              options.meta = merge.mkOption { type = metaModulesType; };
             }
           )
     );
