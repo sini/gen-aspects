@@ -498,6 +498,7 @@ in
       "closedKeys"
       "collections"
       "freeformKeys"
+      "hasLift"
       "keySemantics"
       "metaModules"
       "moduleArgs"

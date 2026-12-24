@@ -387,8 +387,29 @@ aspectsType {
   # Allows consumers to declare typed meta options (e.g., `meta.guard`,
   # `meta.priority`) alongside the freeform attrs.
   metaModules = [ ];
+
+  # The loader's has-lift bit, `prefix: bool` (null: not supplied). See "Lifted class-key closures".
+  hasLift = null;
 }
 ```
+
+#### Lifted class-key closures
+
+A framework's loader that lowers a closure at a class key into a door node (gen-rules) writes the node
+into the table it mounts inside the aspect (`aspectModules`), under the reserved key `liftCarrierKey`,
+as `{ <class> = [ node … ]; }`, one definition per lifting module. It never writes it into `includes`:
+priority is discharged per option, so an author's `mkForce` or `mkDefault` on `includes` would rank the
+lifted node too, and no single priority for it is correct. The `includes` option reads the carrier's
+definitions back and places each as a definition of its own module at default order, exempt from the
+override filter that ranks `includes` (gen-merge's `definitionModules` orders them), so `includes`
+holds the authored winners and the lifted nodes in definition order. A guard carrier's fired content
+gains its fragments' lifted nodes after its authored elements.
+
+`hasLift` gates the reader: the loader derives it from its own lowered modules (gen-rules `hasLiftOf`)
+and hands it in, so an aspect that cannot hold a lift never reads the carrier. With no bit supplied,
+every aspect of a cnf that mounts such a table reads it, which is correct and costs more; a cnf that
+mounts none has no reader. A bit that answers `false` where a lift stands drops that lift, so only the
+loader that wrote the carrier supplies it.
 
 ### Utilities
 

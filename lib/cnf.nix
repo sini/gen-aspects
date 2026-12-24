@@ -89,6 +89,16 @@ let
       default = null;
       regime = "excluded";
     };
+    # The loader's has-lift bit, `prefix: bool`: whether a lifted class-key closure can stand in the
+    # aspect at `prefix`, in the framework-mounted table's lifted carrier (`types.nix`
+    # `liftCarrierKey`). The framework's loader derives it from its own lowered modules (gen-rules
+    # `hasLiftOf`). Read only by the `includes` reader of the unkeyed payload module, never by a keyed
+    # construction, so it distinguishes no type. `null` is a framework that supplies no bit: wherever
+    # a carrier can be mounted, every aspect then reads it, which is correct and costs more.
+    hasLift = {
+      default = null;
+      regime = "excluded";
+    };
     keySemantics = {
       default = { };
       regime = "split";
