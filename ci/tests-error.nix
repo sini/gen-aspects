@@ -2110,6 +2110,22 @@ in
         description = "e";
       };
       always = gv.vocab.always { description = "s"; };
+      besideGuard =
+        v:
+        (fireMain fires [
+          (cortex { classTwo.r = "R"; })
+          { sub = v; }
+        ]).sub;
+      markerRefused =
+        v: t:
+        thrown (besideGuard v) (
+          exactly "gen-aspects.guard: guard carrier at `main.sub`: a `${t}` marker sits under mkIf, mkMerge or mkOverride at this nested aspect position. The property is pushed onto the position's keys, as a submodule reads it, and a `${t}` marker has no keys to take it, so the same definitions with no guard are refused too. Write the marker at the key it applies to (`main.sub.<key>`), or remove the property around it."
+        );
+      scalarRefused =
+        v:
+        thrown (besideGuard v) (
+          exactly "gen-aspects.guard: guard carrier at `main.sub`: mkIf, mkMerge or mkOverride wraps a value of type `int` at this nested aspect position. A property there is pushed onto the position's keys, so it wraps an attribute set, and the same definitions with no guard are refused too. Write the value without the property, or define the keys it wraps."
+        );
       switchedOffGuard =
         v:
         thrown
@@ -2129,6 +2145,35 @@ in
         (cortex { classTwo.r = "R"; })
         "x"
       ]) ("^" + lib.escapeRegex "gen-merge: the option `main' has conflicting definitions:");
+
+      # Below a residual property at a nested aspect position (gen-merge's override strip keeps the inner
+      # `mkIf`/`mkMerge`), a marker with no keys to take the push-down, and a value that is not an attribute set,
+      # are refused by name, as the same definitions with no guard are. RED (the nested receiver reading the
+      # winner as data, `mergeDefs = law`): no refusal; `sub` serves the outer marker's keys. Controls, served:
+      # ci/tests `guard-nested-property` `test-marker-outside-a-residual-property-is-served`.
+      test-marker-under-a-residual-if-refused-by-name = markerRefused (genMerge.mkForce (
+        genMerge.mkIf true (genMerge.mkBefore { classTwo.s = "S"; })
+      )) "order";
+      test-marker-under-a-residual-merge-refused-by-name = markerRefused (genMerge.mkForce (
+        genMerge.mkMerge [ (genMerge.mkBefore { classTwo.s = "S"; }) ]
+      )) "order";
+      test-definition-under-a-residual-if-refused-by-name = markerRefused (genMerge.mkForce (
+        genMerge.mkIf true (
+          genMerge.mkDefinition {
+            file = "f";
+            value.classTwo.s = "S";
+          }
+        )
+      )) "definition";
+      # A residual property over a value that is not an attribute set, switched on or off: gen-merge refuses
+      # the same definition with no guard ("a property there ... wraps an attribute set"). RED (`mergeDefs =
+      # law`): the marker's keys served; (the value discharged in place) `5` and `{ }` served.
+      test-residual-property-over-a-scalar-refused-by-name = scalarRefused (
+        genMerge.mkForce (genMerge.mkIf true 5)
+      );
+      test-switched-off-property-over-a-scalar-refused-by-name = scalarRefused (
+        genMerge.mkForce (genMerge.mkIf false 5)
+      );
 
       # A priority over raw content alone, an `mkIf` over a typed position, and a priority over the
       # top-level `includes` are served. A priority over a nested typed position is served as the module

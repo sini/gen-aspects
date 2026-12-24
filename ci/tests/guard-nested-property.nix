@@ -33,7 +33,11 @@
 #
 # RED: the class key folded as untyped content (main before the declared law: the eight `ifFalse` cells
 # whose `mkIf false` sits in a class value); the one-survivor short-circuit restored in lib/guard.nix
-# (every `quiet` cell carrying a marker).
+# (every `quiet` cell carrying a marker); the nested position reading a winner as data rather than as
+# module config (`mergeDefs = law` in `contentLaw`'s `self`): the 22 `fire`/`quiet`/`body` and `clash` cells
+# whose wrapper is a priority over a property (`forceIfTrue`, `defaultIfTrue`, `forceMerge`; `clash`
+# reads `defaultIfTrue` as T4 does, because the default loses at `sub`), the leak column's 30 paths, and the
+# witness below.
 {
   lib,
   aspects,
@@ -67,7 +71,28 @@ let
     force = L.mkForce;
     default = L.mkDefault;
     before = L.mkBefore;
+    # a priority over a property, and its reverse as a control: the override strip leaves the inner
+    # property on the winner, and a nested position reads it as module config, as T4's submodule does
+    forceIfTrue = v: L.mkForce (L.mkIf true v);
+    forceIfFalse = v: L.mkForce (L.mkIf false v);
+    defaultIfTrue = v: L.mkDefault (L.mkIf true v);
+    forceMerge =
+      v:
+      L.mkForce (
+        L.mkMerge [
+          v
+          { classOne.m = "M"; }
+        ]
+      );
+    ifTrueForce = v: L.mkIf true (L.mkForce v);
   };
+  composed = [
+    "forceIfTrue"
+    "forceIfFalse"
+    "defaultIfTrue"
+    "forceMerge"
+    "ifTrueForce"
+  ];
   D = {
     d1 = w: { sub = w { classTwo.s = "S"; }; };
     d2 = w: { sub.sub2 = w { classTwo.s = "S"; }; };
@@ -419,6 +444,95 @@ in
           "c.[0]"
         ];
         cells = [ ];
+      };
+    };
+    # The leak column over the composed wrappers at the nested depths: no carrier serves a property marker
+    # as data at an aspect position. Class keys are not scanned: a class key's survivors are module
+    # definitions the class's own evaluation resolves (ADR-0029), and the grid reads them against T4.
+    # RED (the nested receiver reading a winner as data, `mergeDefs = law`): 30 cells, one path each.
+    test-priority-over-a-property-serves-no-marker = {
+      expr = lib.concatMap (
+        s:
+        lib.concatMap
+          (
+            d:
+            lib.concatMap (
+              w:
+              map (at: "${s}-${d}-${w}: ${at}") (
+                builtins.filter (at: !(lib.any (k: lib.hasInfix k at) classKeys)) (leaks [ ] (carrier s d w))
+              )
+            ) composed
+          )
+          [
+            "d1"
+            "d2"
+          ]
+      ) (builtins.attrNames S);
+      expected = [ ];
+    };
+    # The filed witness: `mkForce (mkIf true X)` at a nested key beside a firing guard serves X, as it does
+    # with no guard and with no `mkForce`. RED (`mergeDefs = law`): the carrier's `sub` holds the `mkIf`
+    # marker's keys, and its class content reads `null`.
+    test-priority-over-a-property-at-a-nested-key-beside-a-guard = {
+      expr =
+        let
+          v = genMerge.mkForce (genMerge.mkIf true { classTwo.s = "S"; });
+          sub = m: try (classEval ((m.sub or { }).classTwo or null));
+        in
+        {
+          withGuard = sub (
+            fireMain fires [
+              (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+              { sub = v; }
+            ]
+          );
+          withoutGuard = sub (mkSchemaEval { modules = [ (plain { sub = v; }) ]; }).config.aspects.main;
+          withoutForce = sub (
+            fireMain fires [
+              (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+              { sub = genMerge.mkIf true { classTwo.s = "S"; }; }
+            ]
+          );
+        };
+      expected = {
+        withGuard.s = "S";
+        withoutGuard.s = "S";
+        withoutForce.s = "S";
+      };
+    };
+    # The controls of the error plane's refusals (`ci/tests-error.nix` `guard-nested-property`): a marker
+    # that is not under a residual property, and a plain scalar, are served beside a guard as before.
+    test-marker-outside-a-residual-property-is-served = {
+      expr =
+        let
+          at =
+            v:
+            asContent
+              (fireMain fires [
+                (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+                { sub = v; }
+              ]).sub;
+        in
+        {
+          ifBefore = at (genMerge.mkIf true (genMerge.mkBefore { classTwo.s = "S"; }));
+          forceBefore = at (genMerge.mkForce (genMerge.mkBefore { classTwo.s = "S"; }));
+          definition = at (
+            genMerge.mkDefinition {
+              file = "f";
+              value.classTwo.s = "S";
+            }
+          );
+          scalar =
+            (fireMain fires [
+              (gv.vocab.whenEq [ "thimble" "name" ] "cortex" { classTwo.r = "R"; })
+              { sub = 5; }
+            ]).sub;
+        };
+      expected = {
+        ifBefore.classTwo.s = "S";
+        forceBefore.classTwo.s = "S";
+        definition.classTwo.s = "S";
+        scalar = 5;
       };
     };
     # The typed half folds one key at a time: reading a sibling key does not force a key whose condition
