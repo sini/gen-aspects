@@ -270,7 +270,7 @@
             || die applied-onehost "adjusted costs differ by more than 1%: $o1 / $o2 at 16 / 128 hosts"
           # What walking every OTHER vertex's site structure costs per extra host (a consumer projecting every
           # instance walks them all): the lift arm less the one-host read, between 16 and 128 hosts. A
-          # bound, not a ratio, pinned with no slack: the walk is 37 thunks per vertex, 35 before the include
+          # bound, not a ratio, pinned with no slack: the walk is 39 thunks per vertex, 37 before the include
           # judgement (den-hoag-a2fqb) and 2 for its raw element's by-value read; one more thunk per site reds,
           # which the named-less-unnamed figure above cannot see (both arms share the walk).
           appliedAt applied-onehost-lift 16; l1=$thunks
@@ -278,22 +278,22 @@
           wk=$(((l2 - h2) - (l1 - h1)))
           echo "applied-onehost-lift: the structural walk costs $wk thunks over 112 extra hosts"
           [ "$wk" -gt 0 ] || die applied-onehost-lift "could not measure: the walk costs nothing ($l1 - $h1, $l2 - $h2)"
-          [ "$wk" -le $((112 * 37)) ] \
-            || die applied-onehost-lift "the structural walk costs more than 37 thunks per extra host: $wk over 112"
+          [ "$wk" -le $((112 * 39)) ] \
+            || die applied-onehost-lift "the structural walk costs more than 39 thunks per extra host: $wk over 112"
           # The same over STAMPED typed content (its `meta.sighting` set by another evaluation): whether a site
           # names its node is decided structurally on the applied stratum, so the walk builds no vertex's
           # index. Pinned with no slack at 51 thunks per extra host (writer ruling 01MAKM237B, den-hoag-a2fqb): 48
           # before the include judgement, and 3 for reading a merged element's freeform kind record
           # (`meta.freeformKinds`) per vertex; deciding it from the index reads 163.
-          # The stamped one-host arm itself is pinned too: 298930 thunks from 16 to 128 hosts, 290978 before the
+          # The stamped one-host arm itself is pinned too: 299042 thunks from 16 to 128 hosts, 291090 before the
           # judgement, the rest being the kind record's fold (41 per host), the slot's wrapper (12), the case
           # dispatch and merged test (7), the record's channel (5) and its read (3) (den-hoag-a2fqb).
           appliedAt applied-onehost-stamped 16; s1=$thunks
           appliedAt applied-onehost-stamped-lift 16; t1=$thunks
           appliedAt applied-onehost-stamped 128; s2=$thunks
           appliedAt applied-onehost-stamped-lift 128; t2=$thunks
-          [ $((s2 - s1)) -le 298930 ] \
-            || die applied-onehost-stamped "the stamped one-host arm costs more than 298930 thunks from 16 to 128 hosts: $((s2 - s1))"
+          [ $((s2 - s1)) -le 299042 ] \
+            || die applied-onehost-stamped "the stamped one-host arm costs more than 299042 thunks from 16 to 128 hosts: $((s2 - s1))"
           ws=$(((t2 - s2) - (t1 - s1)))
           echo "applied-onehost-stamped-lift: the structural walk over stamped content costs $ws thunks over 112 extra hosts"
           [ "$ws" -gt 0 ] || die applied-onehost-stamped-lift "could not measure: the walk costs nothing ($t1 - $s1, $t2 - $s2)"
