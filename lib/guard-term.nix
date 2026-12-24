@@ -114,7 +114,10 @@ let
   # body holds `ref <id>` in its place, where `<id>` names its position and its identity; the checked
   # inner record rides beside the body (`__nested`), and the outer's firing resolves the `ref` to it
   # unchanged, so it fires at ITS OWN firing, never at the outer's (as base served it). Its reads are
-  # not the outer's, and its identity enters the outer's preimage through the id.
+  # not the outer's, and its identity enters the outer's preimage through the id. Except at the ROOT: a
+  # guard (or an `mkIf`) that is a guard's WHOLE body, or the root of a door's output, is not nested but
+  # one link of a guard chain, which is one guard (`collapseChain`, `doorChain` below). Below the root the
+  # rule above stands.
   #
   # EVERY DESCENT SPENDS FROM ONE DEPTH BUDGET, and exhaustion refuses by name: a cyclic body (a guard
   # whose body holds itself, a self-referential attrset) is unbounded depth by construction, and an

@@ -521,6 +521,9 @@ let
     nixos.l = [ "IN" ];
   };
   wrapT = G.mkIf true { includes = [ "y" ]; };
+  wrapM = G.mkMerge [ { includes = [ "y" ]; } ];
+  wrapO = G.mkForce { includes = [ "y" ]; };
+  wrapB = G.mkBefore [ "y" ];
   fns = {
     fnPlain = ctx: dbody;
     fnIf = ctx: G.mkIf (ctx.a == "on" && ctx.b == "on") dbody;
@@ -536,6 +539,9 @@ let
     fnGuardThrowBody = ctx: g B (throw "X-FORCED");
     fnUnserved = ctx: unservedInner;
     fnWrapped = ctx: { includes = [ wrapT ]; };
+    fnWmerge = ctx: { includes = [ wrapM ]; };
+    fnWforce = ctx: { includes = [ wrapO ]; };
+    fnWorder = ctx: { includes = [ wrapB ]; };
     fnPlainEl = ctx: { includes = [ { includes = [ "y" ]; } ]; };
     fnOther = ctx: { includes = [ "y" ]; };
     fnToOther = ctx: node "fnOther";
@@ -593,6 +599,12 @@ let
     guardW = g A { includes = [ wrapT ]; };
     guardPlainEl = g A { includes = [ { includes = [ "y" ]; } ]; };
     doorW = node "fnWrapped";
+    doorWmerge = node "fnWmerge";
+    doorWforce = node "fnWforce";
+    doorWorder = node "fnWorder";
+    guardWmerge = g A { includes = [ wrapM ]; };
+    guardWforce = g A { includes = [ wrapO ]; };
+    guardWorder = g A { includes = [ wrapB ]; };
     doorPlainEl = node "fnPlainEl";
   };
   wF = aspects.graphFacts dcnf wReg;
@@ -1463,6 +1475,48 @@ let
     };
     # P2 (disclosure): the refusal reaches `resolve`'s readers only. `applyGuard` is no classifier: it
     # returns the fired body with the raw wrapper element in it.
+    # Listed wrappers (theory's m4ows v2 review): each module-system wrapper, `mkIf`, `mkMerge`, `mkForce`
+    # (`mkOverride`) and `mkOrder` (`mkBefore`), listed as an element of a function's or a guard's fired
+    # body's `includes`, is refused by name (`wrapped-include-element`), never silently lost. Control: a plain
+    # element in both bodies is content.
+    test-listed-wrappers-refused = {
+      expr = {
+        door = map wSites [
+          "doorW"
+          "doorWmerge"
+          "doorWforce"
+          "doorWorder"
+        ];
+        guard = map wSites [
+          "guardW"
+          "guardWmerge"
+          "guardWforce"
+          "guardWorder"
+        ];
+        control = map wSites [
+          "doorPlainEl"
+          "guardPlainEl"
+        ];
+      };
+      expected = {
+        door = [
+          "REFUSED"
+          "REFUSED"
+          "REFUSED"
+          "REFUSED"
+        ];
+        guard = [
+          "REFUSED"
+          "REFUSED"
+          "REFUSED"
+          "REFUSED"
+        ];
+        control = [
+          [ [ "content" ] ]
+          [ [ "content" ] ]
+        ];
+      };
+    };
     test-wrapped-include-element-applyguard-returns-raw = {
       expr =
         let

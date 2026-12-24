@@ -2489,6 +2489,9 @@ in
             "name"
           ] "alice") body;
         fnWrapped = _: { includes = [ (genMerge.mkIf true { includes = [ "y" ]; }) ]; };
+        fnWmerge = _: { includes = [ (genMerge.mkMerge [ { includes = [ "y" ]; } ]) ]; };
+        fnWforce = _: { includes = [ (genMerge.mkForce { includes = [ "y" ]; }) ]; };
+        fnWorder = _: { includes = [ (genMerge.mkBefore [ "y" ]) ]; };
       };
       door =
         {
@@ -2562,6 +2565,30 @@ in
             };
           };
       wSites = map (aspects.includeSitesOfInstance cnf wReg wRel) (builtins.attrNames wRel.vertices);
+      # the same reading for a door returning any listed wrapper, at aspect `w`
+      sitesOf =
+        site:
+        let
+          reg = place { w = node site; };
+          rel =
+            aspects.instancesFor cnf reg
+              {
+                suppliers.${src} = {
+                  host = "h";
+                };
+                containment = { };
+              }
+              {
+                n = {
+                  members = [ "w" ];
+                  sources.host = src;
+                };
+              };
+        in
+        map (aspects.includeSitesOfInstance cnf reg rel) (builtins.attrNames rel.vertices);
+      wrappedText =
+        type:
+        exactly "gen-aspects.includes (aspect 'w', include position 0): wrapped-include-element: the element is a module-system `${type}` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`.";
     in
     {
       test-nested-checked-body = thrown (aspects.guardKey (place { o = g A unservedInner; }).o) (
@@ -2589,6 +2616,9 @@ in
       test-returned-reads-not-taken = thrown (fireDoor "fnUserGuard") (
         exactly "gen-aspects.guard: aspect `<guard>`: returned-reads-not-taken: the function returned a condition that reads `user`, which the function does not take, so its instance would not carry it and every value of it would share one answer. Take the coordinate in the function's pattern."
       );
+      test-wrapped-include-element-merge = thrown (sitesOf "fnWmerge") (wrappedText "merge");
+      test-wrapped-include-element-override = thrown (sitesOf "fnWforce") (wrappedText "override");
+      test-wrapped-include-element-order = thrown (sitesOf "fnWorder") (wrappedText "order");
       test-wrapped-include-element = thrown wSites (
         exactly "gen-aspects.includes (aspect 'w', include position 0): wrapped-include-element: the element is a module-system `if` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`."
       );
