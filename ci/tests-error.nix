@@ -1496,6 +1496,46 @@ in
       ) (fails "aspect `ed`" "[]");
     };
 
+  # den-hoag-o1sh3: a checked guard is returned as it is, never checked again, so a `//` copy that writes a
+  # plain body over a placed guard's term (`config.aspects.g // { body = …; }`) reached its firing with no
+  # term and aborted past `tryEval` (`attribute '__bodyTerm' missing`, ADR-0025 item 1). It is refused by
+  # name, catchably. The original's body holds a nested guard, so its firing resolves the term rather than
+  # serving plain data. RED mutant: drop the `body-not-a-term` branch in `fireScopedAt`, and the abort returns.
+  flake.testsError.guard-copy-body-not-a-term.test-a-plain-body-written-over-a-checked-guard-is-refused =
+    let
+      cnf = {
+        nodeKinds = [ "host" ];
+        keySemantics.nixos.category = "class";
+      };
+      tree =
+        (mkSchemaEval (
+          cnf
+          // {
+            modules = [
+              {
+                config.aspects.g = aspects.guard (aspects.pred.eq [ "host" "name" ] "igloo") {
+                  nixos.x = 1;
+                  sub = aspects.guard (aspects.pred.has "host") { nixos.z = 1; };
+                };
+              }
+              (
+                { config, ... }:
+                {
+                  config.aspects.h = config.aspects.g // {
+                    body = {
+                      nixos.y = 2;
+                    };
+                  };
+                }
+              )
+            ];
+          }
+        )).config.aspects;
+    in
+    thrown ((aspects.mkGuardVocab cnf).applyGuard { host.name = "igloo"; } tree.h) (
+      exactly "gen-aspects.guard: aspect `h`: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`."
+    );
+
   # Stage 2b, the message (spec §2.10 [v1 G-C4], §3a): every site that refuses a context closure names
   # the gen-rules door and the guard-term remedy. The structure
   # half (that each refusal is catchable, beside its admitted control) is `ci/tests` `closure-door`.
