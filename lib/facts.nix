@@ -214,8 +214,9 @@ rec {
       catOf = keyCategory cnf;
       # Every key declared in keySemantics is skipped: a declared key is never freeform, so its value is
       # content, never a nested aspect, and reading it would merge (force) its definitions. `catOf k`
-      # still refuses a malformed entry by name.
-      walked = walkSkipping (k: cnf.keySemantics ? ${k} && catOf k != null) aspects;
+      # still refuses a malformed entry by name. `includes` is skipped too: it is a list, so it holds no
+      # nested aspect, and opening it here would let one aspect's throwing list refuse every name lookup.
+      walked = walkSkipping (k: k == "includes" || cnf.keySemantics ? ${k} && catOf k != null) aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       entries = builtins.filter (e: !(e ? edge)) walked;
       edgeEntries = builtins.filter (e: e ? edge) walked;
@@ -1471,10 +1472,11 @@ rec {
       # The placed guards' ids, as a set: the instance relation mints one only at node scope (lib/instance.nix).
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
       # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
-      # the cnf-aware walk (`walked`: `walkSkipping` with the declared-key predicate), so a declared value
-      # is never read as a node and never forced. It is `localNodes`, the registry the include references
-      # resolve against: one walk, one registry, read two ways (here, and `references` above). Its spine
-      # forces the walk only; no entry value is forced. An attrset, so it carries no walk order.
+      # the cnf-aware walk (`walked`: `walkSkipping` over `includes` and the declared keys), so a
+      # declared value is never read as a node, and neither it nor an `includes` list is forced. It is
+      # `localNodes`, the registry the include references resolve against: one walk, one registry, read
+      # two ways (here, and `references` above). Its spine forces the walk only; no entry value is
+      # forced. An attrset, so it carries no walk order.
       registry = localNodes;
     in
     {
