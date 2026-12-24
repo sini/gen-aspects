@@ -543,12 +543,13 @@ rec {
       # judged here: an element writing it is refused where read by its own refusal (`id` above, in
       # `resolve`, and the node data), and stays a listed node. A function is admitted where it is one,
       # in a fired body; in a merged (static) element the aspect type has already turned a closure at
-      # such a key into its own refusal (`types.nix` `isClosureDef`, `bareClosureRefusal`), which
-      # reading the key raises at the site.
+      # such a key into its own refusal (`types.nix` `bareClosureRefusal`), which the site raises.
       # The element judged is the MERGED one (a module function at the position is seen as the record
-      # it merges to), static and fired alike, under the position's declared names: the aspect type's
-      # option names, extension options included. Those are read only for a key outside the native
-      # structural keys and keySemantics, so a content-only tree evaluates no submodule here.
+      # it merges to): a merged element through the kind record its freeform slot wrote, never its
+      # values, and a raw one (a fired body's literal) by value, under the position's declared names
+      # (the aspect type's option names, extension options included). Those are read only for a key
+      # outside the native structural keys and keySemantics, so a content-only tree evaluates no
+      # submodule here.
       extensible = cnf.schemaDefs != null;
       typeName = v: if T.isTerm v then "term" else builtins.typeOf v;
       positionDeclared = builtins.listToAttrs (
@@ -569,19 +570,74 @@ rec {
           && !(v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v)))
           && !(positionDeclared ? ${k})
         ) (builtins.attrNames elem);
-      # THE ONE JUDGEMENT, read by `resolve`'s content arms and by the node predicate. Its common case
-      # allocates no thunk per key: every key outside `id`, the structural keys and keySemantics holds
-      # null, a function or a non-term attrset, which implies `unrecognisedKeysOf elem == [ ]` (each
-      # skipped key is `id` or has a category). Only an element that fails it is judged key by key,
-      # where the position's declared names (extension options included) are read.
+      # THE ONE JUDGEMENT, read by `resolve`'s content arms and by the node predicate. It has two paths,
+      # chosen by whether the element was MERGED (it carries the type's `meta.loc`):
+      #
+      #   MERGED (static content, a typed copy, a module function, any stamp): the element's keys are
+      #   its declared options where it merged plus its freeform keys, and the aspect type records each
+      #   freeform key's kind (`types.nix` `freeformOf`, `meta.freeformKinds`). The judgement reads that
+      #   record and never a value, so a merged element is never forced by it. A key the READING
+      #   position declares (`id`, the structural keys, keySemantics) is skipped before any kind is
+      #   read; a key absent from the record was declared where the element merged, and a missing
+      #   record is an empty one (an element with no freeform key). "aspect" and "null" are admitted;
+      #   "closure" and "refused" raise the type's own refusal, which the type placed at that key; any
+      #   other kind is one gen-aspects does not recognise.
+      #   RAW (a fired body's literal, a raw tree's, never merged): every key outside the skipped ones
+      #   holds null, a function or a non-term attrset (no thunk per key), or else it is judged key by
+      #   key under the position's declared names (extension options included).
       judgementSkips = [ "id" ] ++ structuralKeys ++ builtins.attrNames cnf.keySemantics;
       admittedValue = v: v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v));
       recognisedFast =
         elem: builtins.all admittedValue (builtins.attrValues (removeAttrs elem judgementSkips));
-      recognisedElem = elem: recognisedFast elem || unrecognisedKeysOf elem == [ ];
+      isMerged = elem: elem ? meta && elem.meta ? loc;
+      undeclaredKinds = elem: removeAttrs (elem.meta.freeformKinds or { }) judgementSkips;
+      admittedKind = k: k == "aspect" || k == "null";
+      recordFast =
+        elem:
+        !(elem.meta ? freeformKinds)
+        || builtins.all admittedKind (builtins.attrValues (undeclaredKinds elem));
+      recordBad =
+        elem:
+        let
+          kinds = undeclaredKinds elem;
+        in
+        builtins.filter (k: !(admittedKind kinds.${k}) && !(positionDeclared ? ${k})) (
+          builtins.attrNames kinds
+        );
+      recognisedElem =
+        elem:
+        if isMerged elem then
+          recordFast elem || recordBad elem == [ ]
+        else
+          recognisedFast elem || unrecognisedKeysOf elem == [ ];
+      # A refused key of a merged element raises the type's own refusal, the value the type placed at
+      # it; any other is rendered here with its recorded kind.
+      typeRefused = k: k == "closure" || k == "refused";
+      recordRefusal =
+        id: i: elem: bad:
+        let
+          kinds = elem.meta.freeformKinds;
+          placed = builtins.filter (k: typeRefused kinds.${k}) bad;
+        in
+        builtins.foldl' (msg: k: builtins.seq elem.${k} msg) (unrecognisedIncludeRecordRefusal extensible id
+          i
+          (map (k: {
+            name = k;
+            type = kinds.${k};
+          }) bad)
+          null
+        ) placed;
       recognisedContent =
         id: i: elem:
-        if recognisedFast elem then
+        if isMerged elem then
+          if recordFast elem then
+            { kind = "content"; }
+          else
+            let
+              bad = recordBad elem;
+            in
+            if bad == [ ] then { kind = "content"; } else throw (recordRefusal id i elem bad)
+        else if recognisedFast elem then
           { kind = "content"; }
         else
           let
