@@ -2623,4 +2623,70 @@ in
         exactly "gen-aspects.includes (aspect 'w', include position 0): wrapped-include-element: the element is a module-system `if` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`."
       );
     };
+
+  # den-hoag-a2fqb: an include element no branch recognises is refused BY NAME at its site, on the real
+  # path: a static record holding a scalar at an undeclared key, and a primitive in a guard's fired body.
+  # RED (41ad3ef): both read `content` / `sealed` and return; a renderer naming no key fails the first.
+  flake.testsError.unrecognised-include =
+    let
+      ucnf.keySemantics.T.category = "class";
+      tree =
+        defs:
+        (mkSchemaEval {
+          fixtureKeySemantics = ucnf.keySemantics;
+          modules = [ { config.aspects = defs; } ];
+        }).config.aspects;
+      staticFacts = aspects.graphFacts ucnf (tree {
+        x.includes = [ { __isPolicyX = true; } ];
+      });
+      entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      ctx = {
+        host.name = "igloo";
+        prim = 42;
+      };
+      firedTree = tree {
+        g = aspects.guard (aspects.pred.all [
+          (aspects.pred.has "host")
+          (aspects.pred.has "prim")
+        ]) { includes = [ ((genAlgebra.term genIdentity.hashIdentity).term.readCtx "prim" [ ]) ]; };
+      };
+      rel =
+        aspects.instancesFor ucnf firedTree
+          {
+            suppliers.${entity "igloo"} = ctx;
+            containment = { };
+          }
+          {
+            igloo = {
+              members = [ "g" ];
+              sources = builtins.mapAttrs (_: _: entity "igloo") ctx;
+            };
+          };
+      tail =
+        ". An include element is a reference (a key string, a keyRef, an aspect by value), inline aspect content, or a guard (`gen-aspects.guard`). "
+        + "A framework's own record is lifted by the framework before gen-aspects reads the list. "
+        + "Declare the key as a keySemantics class/channel/facet (this aspect type reads no schema extension; `mkAspectModule` threads them), or correct its spelling.";
+    in
+    {
+      test-a-record-holding-an-undeclared-scalar-is-refused-by-name =
+        thrown
+          (map (s: s.kind) staticFacts.includeSitesOf.${staticFacts.nodeIdOf.${aspects.pathKey [ "x" ]}})
+          (
+            exactly (
+              "gen-aspects: aspect 'x', include position 0: the element is not an include gen-aspects recognises: its key(s) `__isPolicyX' (a value of type bool) are neither declared (a structural key, or a keySemantics class, channel or facet) nor a nested aspect"
+              + tail
+            )
+          );
+      test-a-primitive-in-a-fired-body-is-refused-by-name =
+        thrown
+          (map (
+            iid: map (s: s.kind) (aspects.includeSitesOfInstance ucnf firedTree rel iid)
+          ) rel.reaches.igloo.g)
+          (
+            exactly (
+              "gen-aspects: aspect 'g', include position 0: the element is not an include gen-aspects recognises (a value of type int)"
+              + tail
+            )
+          );
+    };
 }

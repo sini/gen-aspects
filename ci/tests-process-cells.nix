@@ -161,14 +161,15 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # Build unnamed content directly. Removing name and adding nm costs two thunks per host.
+      # Build unnamed content directly, with `nm = null` in place of `name` (an include element holds no
+      # scalar at an undeclared key, den-hoag-a2fqb). Removing name and adding nm costs two thunks per host.
       v =
         m:
         if named then
           wide m 0
         else
           {
-            nm = "t";
+            nm = null;
             T.marks = [ m ];
             extra = { };
           };
