@@ -310,6 +310,24 @@ in
     };
   };
 
+  # A DECLARED key's value is never forced. Its value is the module system's, so the judgement skips the
+  # position's declared names (an extension option here) before it reads any value, on the raw path as on
+  # the merged one: the fired and static twins of one input classify alike, and only an undeclared key's
+  # value is forced (the cell above). RED: the raw read forcing a declared key again: the fired arm reads
+  # REFUSED (the throw surfaces).
+  flake.tests.unrecognised-include.test-a-declared-key-is-never-forced-fired-or-static = {
+    expr = {
+      static = kindsAt cnfE { x.includes = [ { ext = throw "authored"; } ]; } "x";
+      fired = firedKinds cnfE {
+        g = fired "tv";
+      } (ctxOf { tv.ext = throw "authored"; }) "g";
+    };
+    expected = {
+      static = [ "content" ];
+      fired = [ [ "content" ] ];
+    };
+  };
+
   # M. The renderer names the aspect, the position, each unrecognised key with its value's type, the
   # correct mechanism, and the orphan leaf's remedy for the vocabulary (extensible or not); without keys
   # it names the value's type. RED: a renderer naming no key, or the closed remedy under an extensible

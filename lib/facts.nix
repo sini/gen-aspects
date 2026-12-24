@@ -567,8 +567,8 @@ rec {
           in
           k != "id"
           && catOf k == null
-          && !(v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v)))
           && !(positionDeclared ? ${k})
+          && !(v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v)))
         ) (builtins.attrNames elem);
       # THE ONE JUDGEMENT, read by `resolve`'s content arms and by the node predicate. It has two paths,
       # chosen by whether the element was MERGED (it carries the type's `meta.loc`):
@@ -582,13 +582,18 @@ rec {
       #   record is an empty one (an element with no freeform key). "aspect" and "null" are admitted;
       #   "closure" and "refused" raise the type's own refusal, which the type placed at that key; any
       #   other kind is one gen-aspects does not recognise.
-      #   RAW (a fired body's literal, a raw tree's, never merged): every key outside the skipped ones
+      #   RAW (a fired body's literal, a raw tree's, never merged): a key the position DECLARES
+      #   (extension options included) is skipped before any value is read, since its value is the
+      #   module system's, and the raw and merged twins of one input classify alike; every other key
       #   holds null, a function or a non-term attrset (no thunk per key), or else it is judged key by
-      #   key under the position's declared names (extension options included).
+      #   key. Only an undeclared key's value is forced, to tell a record from a primitive.
       judgementSkips = [ "id" ] ++ structuralKeys ++ builtins.attrNames cnf.keySemantics;
       admittedValue = v: v == null || builtins.isFunction v || (builtins.isAttrs v && !(T.isTerm v));
-      recognisedFast =
-        elem: builtins.all admittedValue (builtins.attrValues (removeAttrs elem judgementSkips));
+      # The raw path's skips: the position's declared names. Without extension options they are the
+      # structural keys and keySemantics, so the submodule's options are read only where it has them.
+      extended = cnf.aspectModules != [ ] || cnf.schemaDefs != null;
+      rawSkips = if extended then [ "id" ] ++ builtins.attrNames positionDeclared else judgementSkips;
+      recognisedFast = elem: builtins.all admittedValue (builtins.attrValues (removeAttrs elem rawSkips));
       isMerged = elem: elem ? meta && elem.meta ? loc;
       undeclaredKinds = elem: removeAttrs (elem.meta.freeformKinds or { }) judgementSkips;
       admittedKind = k: k == "aspect" || k == "null";
