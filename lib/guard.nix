@@ -129,9 +129,52 @@ let
                   )
                 else
                   merge.types.anything.merge loc defs;
+              # A nested aspect position reads each winner as module config, as T4's submodule does. gen-merge's
+              # override strip keeps a winner's `content` undischarged (as nixpkgs' `dischargeProperties`
+              # does), so a winner can still be an `mkIf`, an `mkMerge` or an inner `mkOverride`. Each is pushed
+              # down onto the winner's keys (gen-merge `pushDownProperties`, restated from the published
+              # `mkIf` and `mkOverride`), and each key's own fold then decides its condition and its rank. Below
+              # such a property, a marker with no keys to take it (`mkBefore`, `mkDefinition`, ...) and a value
+              # that is not an attribute set are refused by name, as the same definitions with no guard are.
+              pushDown =
+                loc: v:
+                let
+                  at = prelude.concatStringsSep "." loc;
+                  under =
+                    w:
+                    if !(builtins.isAttrs w) then
+                      throw "gen-aspects.guard: guard carrier at `${at}`: mkIf, mkMerge or mkOverride wraps a value of type `${builtins.typeOf w}` at this nested aspect position. A property there is pushed onto the position's keys, so it wraps an attribute set, and the same definitions with no guard are refused too. Write the value without the property, or define the keys it wraps."
+                    else if !(w ? _type) then
+                      [ w ]
+                    else if w._type == "merge" then
+                      builtins.concatMap under w.contents
+                    else if w._type == "if" then
+                      map (builtins.mapAttrs (_: merge.mkIf w.condition)) (under w.content)
+                    else if w._type == "override" then
+                      map (builtins.mapAttrs (_: merge.mkOverride w.priority)) (under w.content)
+                    else
+                      throw "gen-aspects.guard: guard carrier at `${at}`: a `${w._type}` marker sits under mkIf, mkMerge or mkOverride at this nested aspect position. The property is pushed onto the position's keys, as a submodule reads it, and a `${w._type}` marker has no keys to take it, so the same definitions with no guard are refused too. Write the marker at the key it applies to (`${at}.<key>`), or remove the property around it.";
+                in
+                if
+                  builtins.isAttrs v && v ? _type && (v._type == "if" || v._type == "merge" || v._type == "override")
+                then
+                  under v
+                else
+                  [ v ];
               self = merge.types.defineType {
                 name = "aspectGuardContent";
-                mergeDefs = law;
+                mergeDefs =
+                  loc: defs:
+                  let
+                    ds = builtins.concatMap (
+                      d:
+                      if builtins.isAttrs d.value && d.value ? _type then
+                        map (v: d // { value = v; }) (pushDown loc d.value)
+                      else
+                        [ d ]
+                    ) defs;
+                  in
+                  if ds == [ ] then { } else law loc ds;
               };
             in
             law;
