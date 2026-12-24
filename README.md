@@ -4,7 +4,7 @@
 
 Aspect-oriented composition types for Nix module systems.
 
-A pure type library: no resolve, no pipeline, no framework. It provides the structural types for defining aspects — composable configuration units with identity, includes, and class-separated content. Consumers (like [den](https://github.com/sini/den)) bring their own evaluation pipeline.
+A pure type library: no resolve, no pipeline, no framework. It provides the structural types for defining aspects — composable configuration units with identity, includes, and class-separated content. Consumers (like [Den](https://github.com/denful/den)) bring their own evaluation pipeline.
 
 **nixpkgs-lib-free.** The type system is re-hosted on [gen-merge](https://github.com/sini/gen-merge): `evalModuleTree`, the structural types and `mkOption`/`mkMerge` stand in for `lib.types` and `lib.evalModules`, with leaf checkers arriving from [gen-types](https://github.com/sini/gen-types) through merge. The grammar in `lib/types.nix` produces the aspect node set without `evalModules` at all, and nixpkgs is pulled only in `ci/`, for the harness. Enforced by `ci/tests/purity.nix` rather than by convention.
 
@@ -44,7 +44,7 @@ gen-aspects gives you the *types*, not a framework. An **aspect** is a submodule
 
 One flat type (`aspectType`) dispatches by value shape at merge time (Palmer 2024): attrsets and module functions become aspect submodules, guard records are checked against their `cnf` (a guard body's undeclared keys are judged as a static body's are, with the same refusal text), a context closure is refused by name (it crosses the gen-rules door, the one closure crossing), a functor-form module function is refused by name (write it as a lambda), and so is a functor whose `__functor` yields a context closure, a refusal value another library returned and a caller forwarded unread is refused by name, and primitives pass through unchanged, except a scalar or list reached below an undeclared key's nested aspect: nothing gave it a meaning, so it is refused by name as an orphan leaf, naming its full key path and the declared class keys. The library computes stable identity keys, and via `graphFacts` publishes the aspect graph's facts — the node set, the parent and include relations, and the node values — for a framework to assemble a graph from. `flatten` renders a flat path-keyed registry. On raw trees it follows shape alone, while `graphFacts` and `projectionFacts` skip declared class, channel and facet keys inside aspects during traversal, so a declared value is neither forced nor read as a nested aspect.
 
-Everything downstream — evaluation, scheduling, conflict resolution, dispatch policy — is the consumer's job. gen-aspects supplies the type surface and the identity keys; the pipeline lives in [gen-resolve](https://github.com/sini/gen-resolve) / [gen-dispatch](https://github.com/sini/gen-dispatch) / [den](https://github.com/sini/den).
+Everything downstream — evaluation, scheduling, conflict resolution, dispatch policy — is the consumer's job. gen-aspects supplies the type surface and the identity keys; the pipeline lives in [gen-scope](https://github.com/sini/gen-scope) / [gen-dispatch](https://github.com/sini/gen-dispatch) / [Den](https://github.com/denful/den).
 
 ## Gen Ecosystem
 
@@ -158,7 +158,7 @@ The formula's middle term is a rendering, and the stamp is `meta.loc`: `key(a) =
 
 A caller’s bare `prefix` is ordinary data. Explicitly supplying `specialArgs._prefix` overrides the structural argument and can change the aspect’s key and identity.
 
-**Key form — container-RELATIVE.** The stamped `_prefix` is the merge `loc` *re-rooted at the aspect container*: the top container `aspectsRoot` merges each first-level aspect with `_prefix = [key]` (dropping the module-system mount segment the container is mounted under — `aspects` in these tests, `den/aspects` in [den](https://github.com/sini/den)), and descendants accumulate relative from there. So `key(apps.media.spicetify) = "apps/media/spicetify"`, no mount. This form was chosen (over mount-absolute) because:
+**Key form — container-RELATIVE.** The stamped `_prefix` is the merge `loc` *re-rooted at the aspect container*: the top container `aspectsRoot` merges each first-level aspect with `_prefix = [key]` (dropping the module-system mount segment the container is mounted under — `aspects` in these tests, `den/aspects` in [Den](https://github.com/denful/den)), and descendants accumulate relative from there. So `key(apps.media.spicetify) = "apps/media/spicetify"`, no mount. This form was chosen (over mount-absolute) because:
 
 - **It is origin-invariant.** An aspect's key is a function of its position *within its aspect tree*, independent of where the consumer mounts that tree. This is the property the future aspect-registry / cross-flake origin work needs (an imported aspect keys by its definition origin, not the consumer's mount point — spec §3a north-star): the container root IS the proto-namespace root, and an origin qualifier prepends *additively* (`pathKey(origin ++ path)`).
 - **It matches den-hoag's identity form.** den-hoag's `__provider` reconstruction is already root-relative (`apps/media/spicetify`), so consuming the native relative `.key` is byte-for-byte the same key — the lowest-churn path to retiring the shadow layer.
