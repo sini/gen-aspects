@@ -19,9 +19,9 @@
 # definition). Depths: `d1`/`d2` nested aspect keys, `c1` a class key, `c2` a scalar in class content.
 #
 # NOT THE GRID, each stated where it is pinned:
-#   · a field whose every definition discharges is KEPT and refused where it is read (T4's lazy field;
-#     ADR-0010 §4(a)): `test-all-discharged-field-is-kept` here, and the message in ci/tests-error.nix
-#     `guard-nested-property`. The grid reads those cells as T4 does, a refusal on both sides.
+#   · a nested aspect whose every definition discharges is KEPT and empty where it is read, as nixpkgs'
+#     submodule under `lazyAttrsOf` is: `test-all-discharged-field-is-kept` and
+#     `test-all-discharged-field-is-empty` here, and `nested-aspect-switched-off`.
 #   · a top-level priority on the definition itself (depth 0) is discharged by the aspect option before the
 #     carrier exists, so it is outside this law; this unit leaves it as it was.
 #   · a module function or an `includes` at a nested key is a typed position (route (a), den-hoag-3849t),
@@ -312,8 +312,8 @@ in
 {
   flake.tests.guard-nested-property = grid // {
     # The grid's subject cells, as literals, so a reader sees the value without running the reference.
-    # n4f's shape: an `mkIf false` two keys down is discharged, and its parent stays, holding the kept
-    # (refused where read) field, as T4's does.
+    # n4f's shape: an `mkIf false` two keys down is discharged, and its parent stays, holding the kept,
+    # empty field, as T4's does.
     test-mkif-false-content-is-not-served = {
       expr =
         let
@@ -327,7 +327,7 @@ in
       expected = {
         classTwo.r = "R";
         sub = [ "sub2" ];
-        sub2 = "THROWS";
+        sub2 = { };
       };
     };
     # den-hoag-fjdnf (15wnx OQ1 arm α): the typed half of a definition is folded at load and keeps the
@@ -500,6 +500,12 @@ in
         ];
         sibling = "R";
       };
+    };
+    # The kept field read: empty, and none of the switched-off content. RED (gen-merge's nested discharge
+    # reverted): `S` served; (`orEmpty` left out of the content law): refused, "no definitions".
+    test-all-discharged-field-is-empty = {
+      expr = try (carrier "fire" "d1" "ifFalse").sub;
+      expected = { };
     };
     # The value-kind axis: a marker that is a LIST ELEMENT is content, not a definition, and is carried
     # on both engines.

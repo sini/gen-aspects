@@ -2109,20 +2109,19 @@ in
       e = {
         description = "e";
       };
+      always = gv.vocab.always { description = "s"; };
+      switchedOffGuard =
+        v:
+        thrown
+          (aspects.flatten (mkSchemaEval { modules = [ { config.aspects.main.sub = v; } ]; }).config.aspects)
+          (exactly "gen-merge: option `main.sub.__guard' has no definitions after priority resolution");
     in
     {
-      # A carrier FIELD whose every definition discharges to nothing is kept and refused where it is read,
-      # as T4's lazy freeform field is (nixpkgs' `anything` drops it). RED (base): the `mkIf` marker served.
-      test-all-discharged-field-refused-where-read =
-        thrown
-          (fireMain fires [
-            (cortex { classTwo.r = "R"; })
-            { sub = genMerge.mkIf false { classTwo.s = "S"; }; }
-          ]).sub
-          (exactly "gen-merge: option `main.sub' has no definitions after priority resolution");
-      # A CLASS key whose every definition discharges is not this refusal: it is the class option's own
-      # absence, `null`, as T4's is (ci/tests `guard-nested-property`
-      # `test-all-discharged-class-key-is-t4s-null`).
+      # A guard read as config has its keys take the `mkIf`, and a switched-off `__guard` is refused by name, never
+      # served as an empty aspect: a reader of the tree tests that key as a Boolean. RED (the empty value served for
+      # every key): the walk aborts, "expected a Boolean but found a set", for every host.
+      test-switched-off-guard-inside-a-priority-refused-by-name = switchedOffGuard (genMerge.mkForce (genMerge.mkIf false always));
+      test-switched-off-guard-from-a-module-function-refused-by-name = switchedOffGuard ({ config, ... }: genMerge.mkIf false always);
       # Survivors that are not all plain attrsets take `anything` whole, so an attrset beside a scalar is
       # its leaf conflict, refused by name. RED (the field level applied to every survivor list): refused
       # instead as definitions `lazyAttrsOf' cannot consume, and the scalar cells in `ci/tests` refuse.

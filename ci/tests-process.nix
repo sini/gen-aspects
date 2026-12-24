@@ -347,7 +347,7 @@
 
           # den-hoag-named-include-instance-bodies-sfkyy: what a static graphFacts reader pays per include
           # site, each shape less the include-free control, between 16 / 32 / 64 / 128 aspects. Linear, and
-          # the same on all three evaluators at this lock: 1855 thunks per named site and 2307 per anonymous
+          # the same on all three evaluators at this lock: 1860 thunks per named site and 2312 per anonymous
           # one, so one more thunk per site reds.
           # The figure carries the type's own per-element cost, so a pin that moves it re-anchors the bound.
           for shape in named anon none; do
@@ -357,7 +357,7 @@
             done
           done
           for shape in named anon; do
-            bound=$([ "$shape" = named ] && echo 1855 || echo 2307)
+            bound=$([ "$shape" = named ] && echo 1860 || echo 2312)
             per=""
             for iv in 16:32 32:64 64:128; do
               k1=''${iv%:*} k2=''${iv#*:}
@@ -379,9 +379,9 @@
           # nothing (`lists`) and including one guard record (`guard`), between 16 / 32 / 64 aspects. The
           # whole aspect is counted, with no control taken off, because an include-free control pays for
           # the same types. Building either list type, the join or the guard's member per aspect reds. The
-          # bounds are upstream Nix's figures; Lix reads 22 fewer in each (5260 and 7335).
+          # bounds are upstream Nix's figures; Lix reads 22 fewer in each (5287 and 7362).
           for shape in lists guard; do
-            bound=$([ "$shape" = lists ] && echo 5282 || echo 7357)
+            bound=$([ "$shape" = lists ] && echo 5309 || echo 7384)
             for k in 16 32 64; do
               appliedAt "static-sites-$shape" "$k"
               eval "it_$k=$thunks"
