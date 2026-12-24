@@ -203,6 +203,61 @@ in
         expr = builtins.mapAttrs (_: hasContent) forms;
         expected = builtins.mapAttrs (_: survivesInGenMerge) forms;
       };
+    # AN ASPECT MODULE that writes a nested key under a condition writes it in every aspect, the empty one included, so
+    # a switched-off key below a switched-off aspect is refused as undefined (the text: ci/tests-error.nix). RED (`{ }`
+    # there): every reader of the tree overflows the stack, uncatchably, also for an aspect the module does nothing in.
+    test-a-module-key-under-a-condition-is-refused-catchably =
+      let
+        shapes = {
+          whole = { name, ... }: { config = mkIf (name == "main") { sub = body; }; };
+          key = { name, ... }: { sub = mkIf (name == "main") body; };
+          on-config = { config, ... }: { config = mkIf (config.description == "m") { sub = body; }; };
+          never = {
+            config = mkIf false { sub = body; };
+          };
+        };
+        nodes =
+          m:
+          builtins.attrNames (
+            aspects.flatten
+              (mkSchemaEval {
+                aspectModules = [ m ];
+                modules = [
+                  {
+                    config.aspects = {
+                      main.description = "m";
+                      other = { };
+                    };
+                  }
+                ];
+              }).config.aspects
+          );
+      in
+      {
+        expr = builtins.mapAttrs (_: m: try (nodes m)) shapes;
+        expected = builtins.mapAttrs (_: _: "THROWS") shapes;
+      };
+    # Below a switched-off aspect a live module key is an aspect as it is below `{ }`; one that recurs under its own
+    # name has no end, and is refused by name (the text: ci/tests-error.nix).
+    test-a-live-module-key-below-a-switched-off-aspect =
+      let
+        sub =
+          key:
+          (mkSchemaEval {
+            aspectModules = [ ({ name, ... }: { config = mkIf (name == "sub") { ${key} = body; }; }) ];
+            modules = [ { config.aspects.main.sub = mkIf false body; } ];
+          }).config.aspects.main.sub.${key};
+      in
+      {
+        expr = {
+          other = try (sub "kid").description;
+          itself = try (sub "sub").description;
+        };
+        expected = {
+          other = "s";
+          itself = "THROWS";
+        };
+      };
     test-undeclared-key-under-closed-keys-stays-refused = {
       expr = try (
         (mkSchemaEval {

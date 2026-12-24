@@ -2126,6 +2126,34 @@ in
       test-switched-off-guard-from-a-module-function-refused-by-name = switchedOffGuard (
         { config, ... }: genMerge.mkIf false always
       );
+      # A nested key that an aspect module switches off is refused as undefined where nobody else wrote into the aspect
+      # above it: `main.sub.sub` is the empty aspect of a switched-off key, and the key below it is refused. RED (`{ }`
+      # there): the tree has no end, and its reader overflows the stack.
+      test-module-key-switched-off-below-a-switched-off-aspect-refused-by-name =
+        thrown
+          (mkSchemaEval {
+            aspectModules = [
+              ({ name, ... }: { config = genMerge.mkIf (name == "main") { sub.description = "s"; }; })
+            ];
+            modules = [ { config.aspects.main = { }; } ];
+          }).config.aspects.main.sub.sub
+          (exactly "gen-merge: option `main.sub.sub.sub' has no definitions after priority resolution");
+      # An aspect module that writes a key inside the aspect of that name, where nobody else wrote, has no end.
+      test-module-key-recurring-below-a-switched-off-aspect-refused-by-name =
+        thrown
+          (mkSchemaEval {
+            aspectModules = [
+              ({ name, ... }: { config = genMerge.mkIf (name == "sub") { sub.description = "s"; }; })
+            ];
+            modules = [ { config.aspects.main.sub = genMerge.mkIf false { }; } ];
+          }).config.aspects.main.sub.sub
+          (
+            exactly (
+              "gen-aspects: aspect `main.sub.sub`: an aspect module writes the nested key `sub' again inside an aspect of "
+              + "that name that nobody else wrote into, so the tree has no end. Give the module a condition that is false "
+              + "there."
+            )
+          );
       # Survivors that are not all plain attrsets take `anything` whole, so an attrset beside a scalar is
       # its leaf conflict, refused by name. RED (the field level applied to every survivor list): refused
       # instead as definitions `lazyAttrsOf' cannot consume, and the scalar cells in `ci/tests` refuse.

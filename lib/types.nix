@@ -562,17 +562,32 @@ let
   # the key's definition is `{ }`, and the aspect has the path and id `{ }` gives there; any other list is handed on as it
   # is. The conditions are read with the key's value, whose fold reads them, never with its name. A reserved key
   # (`__guard`) is data its readers test, never an aspect: switched off, it stays refused as undefined.
+  # Beside a guard (lib/guard.nix) nothing is `{ }`, as raw content. An aspect's container hands on `switchedOff`, still
+  # nothing inside a priority, so the aspect type tells a key that was switched off from one written `{ }` (`dispatch`).
   orEmpty =
     k: defs:
     if builtins.any (d: survives d.value) defs || prelude.hasPrefix "__" k then
       defs
     else
-      [
-        {
-          inherit (builtins.head defs) file;
-          value = { };
-        }
-      ];
+      [ (builtins.head defs // { value = { }; }) ];
+  orOff =
+    k: defs:
+    if builtins.any (d: survives d.value) defs || prelude.hasPrefix "__" k then
+      defs
+    else
+      [ (builtins.head defs // { value = switchedOff; }) ];
+  switchedOff = merge.mkForce (merge.mkMerge [ ]);
+  # Its content, as the type's fold receives it. No condition is read to tell it.
+  isSwitchedOff = v: (v._type or null) == "merge" && v.contents == [ ];
+  # BELOW A SWITCHED-OFF ASPECT (`nesting.off`, the length of its path) every key is written by an aspect module, for
+  # nobody else wrote into it. A module that writes a nested key under a condition writes it there again, so a
+  # switched-off one is refused as undefined, in gen-merge's words, or the tree would have no end. A live one is an
+  # aspect, until its name recurs on the way down: that module writes itself without end, and is refused by name.
+  offRepeatRefusal =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module writes the nested key "
+    + "`${prelude.last loc}' again inside an aspect of that name that nobody else wrote into, so the tree has no end. "
+    + "Give the module a condition that is false there.";
   # Whether gen-merge's discharge (`dischargeIn`) leaves anything of a definition. It repeats that rule for `if` and
   # `merge` alone; whatever it does not decide, a condition that is no Boolean included, survives, so gen-merge reads
   # the list as written and refuses it in its own words. `ci/tests/nested-aspect-switched-off.nix` holds the two together.
@@ -1111,7 +1126,18 @@ let
         loc: r: "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: " + refusalReachedText r;
       dispatch =
         loc: defs:
-        if builtins.any isFunctorModuleDef defs then
+        if nesting ? off && isSwitchedOff (builtins.head defs).value then
+          {
+            value = throw "gen-merge: option `${prelude.concatStringsSep "." loc}' has no definitions after priority resolution";
+          }
+        else if
+          nesting ? off
+          && builtins.elem (prelude.last loc) (
+            builtins.genList (i: builtins.elemAt loc (nesting.off - 1 + i)) (builtins.length loc - nesting.off)
+          )
+        then
+          { value = throw (offRepeatRefusal loc); }
+        else if builtins.any isFunctorModuleDef defs then
           { value = throw (functorModuleRefusal loc); }
         else if builtins.any isFunctorClosureDef defs then
           { value = throw (functorClosureRefusal loc); }
@@ -1166,6 +1192,12 @@ let
             { value = v; }
           else if builtins.isFunction v then
             { member = sub; }
+          else if v ? _type && isSwitchedOff v && !(sub.nests.declAt or false) then
+            {
+              member = aspectSubmoduleAt cnf (
+                (if nesting == null then { } else nesting) // { off = builtins.length loc; }
+              );
+            }
           else if builtins.isAttrs v then
             { member = sub; }
           else
@@ -1851,6 +1883,12 @@ let
                 anchor = prefix;
                 deep = false;
               }
+            else if nesting ? off then
+              {
+                anchor = nesting.anchor or prefix;
+                deep = nesting ? anchor;
+                inherit (nesting) off;
+              }
             else
               {
                 inherit (nesting) anchor;
@@ -2082,7 +2120,7 @@ let
   # never handed.
   mergeElemTypes = merge.mergeTypes;
 
-  # `aspectsUnderWith` is an aspect's freeform slot: gen-merge's `lazyAttrsOf`, whose keys read `orEmpty` definitions.
+  # `aspectsUnderWith` is an aspect's freeform slot: gen-merge's `lazyAttrsOf`, whose keys read `orOff` definitions.
   # It overlays the split and the threaded fold, as gen-merge's own `partialAttrsOf` does, and a merge (`typeMergeRel`)
   # or a re-carry of it is overlaid again; `substructure.rebuild` is not, and an element's own `check` or `verify` is not
   # read here: an aspect position states neither.
@@ -2092,7 +2130,7 @@ let
     base
     // {
       split =
-        loc: defs: map (e: e // { defs = orEmpty (builtins.head e.step) e.defs; }) (base.split loc defs);
+        loc: defs: map (e: e // { defs = orOff (builtins.head e.step) e.defs; }) (base.split loc defs);
       recarry = c: aspectsUnder (base.recarry c);
       typeMergeRel = base.typeMergeRel // {
         __functor =
@@ -2110,7 +2148,7 @@ let
               name = builtins.head e.step;
               value = merge.mergeDefs e.loc {
                 mergeDefs = e.type.mergeDefs.threaded (ev // { position = ev.position ++ e.step; });
-              } (orEmpty (builtins.head e.step) e.defs);
+              } (orOff (builtins.head e.step) e.defs);
             }) (base.split loc defs)
           );
       };
@@ -2139,7 +2177,7 @@ let
         map (k: {
           step = [ k ];
           loc = [ k ];
-          defs = orEmpty k byKey.${k};
+          defs = orOff k byKey.${k};
           type = elemType;
         }) (builtins.attrNames byKey);
       foldWith =
