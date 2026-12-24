@@ -74,6 +74,35 @@ let
     at: type:
     "${at}: wrapped-include-element: the element is a module-system `${type}` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`.";
 
+  exactNames = builtins.attrNames (
+    algebra.mkIntensional hashIdentity {
+      revision = 0;
+      members.x = _: null;
+    } "x" null
+  );
+  isExactCtor =
+    v: builtins.isAttrs v && algebra.hasDeclaredSubject v && builtins.attrNames v == exactNames;
+  # The rung over two sightings (`{ nm = { val; exact; }; }`). Rung 2 is sound under failure: a
+  # comparison that throws (a lazy leaf no graph reader demands, an unfree package's `outPath`) is NOT
+  # the same, so the two sightings stay two classes. `tryEval` catches no `abort` and no stack overflow
+  # (identity design §4 row 4). The class join runs it once per pair of sightings at one §2 key, so it
+  # is one function with nothing wrapped round it.
+  same =
+    a: b:
+    if a.nm.exact && b.nm.exact then
+      algebra.conservativeEq a.nm.val b.nm.val
+    else
+      let
+        eq = builtins.tryEval (a.nm.val == b.nm.val);
+      in
+      eq.success && eq.value;
+  ownDigest' =
+    v:
+    let
+      d = builtins.tryEval (hashIdentity "aspect-content" [ "value" ] (_: v));
+    in
+    if d.success then d.value else null;
+
   inherit (import ./path.nix) render escape;
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise
   # (gen-schema `lib/entry-type.nix`, the same binding).
@@ -367,8 +396,10 @@ rec {
           }) (builtins.filter isPlacedGuard (v.includes or [ ]));
       anonGuards = builtins.listToAttrs (
         builtins.concatMap (e: anonGuardsOf (idOf e.path) e.value) entries
-        ++ builtins.concatLists (
-          builtins.attrValues (builtins.mapAttrs (id: a: anonGuardsOf id a.value) anon)
+        # Every copy's, not one per class: a guard is keyed where it is declared, and a host that wrote a
+        # copy reaches the guard written in that copy.
+        ++ builtins.concatMap (r: anonGuardsOf (idOfRec r) r.elem) (
+          builtins.filter (r: !r.back && (r.elem ? key || !(r.elem ? id))) allRecs
         )
       );
 
@@ -578,10 +609,12 @@ rec {
               # id of the named value enclosing it.
               ix.__atPos.${builtins.toJSON p} or null
             else
+              # By the place it is written, `[ <declaring node> <position> ]`: two copies of one class can
+              # hold equal content declared at two source positions, whose ids differ.
               ix.${
                 builtins.toJSON [
-                  parent
-                  (prelude.last p)
+                  id
+                  p
                 ]
               } or null;
           targeted =
@@ -845,27 +878,6 @@ rec {
       # one class, and that plus its least inclusion site (rendered as one segment) when it holds
       # several. Content inside a class is keyed under the class (F10), so two sightings share it.
       s2Of = elem: prelude.last (builtins.filter builtins.isString (builtins.split "/" elem.key));
-      exactNames = builtins.attrNames (
-        algebra.mkIntensional hashIdentity {
-          revision = 0;
-          members.x = _: null;
-        } "x" null
-      );
-      isExactCtor =
-        v: builtins.isAttrs v && algebra.hasDeclaredSubject v && builtins.attrNames v == exactNames;
-      # Rung 2 is sound under failure: a comparison that throws (a lazy leaf no graph reader demands,
-      # an unfree package's `outPath`) is NOT the same, so the two sightings stay two classes. `tryEval`
-      # catches no `abort` and no stack overflow (identity design §4 row 4).
-      same =
-        a: b:
-        if a.nm.exact && b.nm.exact then
-          algebra.conservativeEq a.nm.val b.nm.val
-        else
-          let
-            eq = builtins.tryEval (a.nm.val == b.nm.val);
-          in
-          eq.success && eq.value;
-
       # Every content sighting reached from a walk node, through content, by structure alone (no id):
       # `encl` is the nearest enclosing NAMED sighting and `rel` the index path below it. A named
       # sighting the rung identifies with one on its own path is a BACK EDGE (C3): an edge to that
@@ -878,6 +890,8 @@ rec {
             s2 = s2Of elem;
             val = elem.meta.sighting.value;
             exact = isExactCtor val;
+            # Built once per sighting: the join's index and `includeDigestsOf` read this one.
+            digest = ownDigest' val;
           }
         else
           null;
@@ -1009,7 +1023,7 @@ rec {
               (_: rs: componentsOf (builtins.filter (r: joinFor r == null) rs))
           ) (builtins.groupBy (r: r.s2) namedRecs);
           # Each member's digest, per class (null where the mint refuses the member).
-          digestsAt = builtins.mapAttrs (_: map (map (m: ownDigest' m.nm.val))) classesAt;
+          digestsAt = builtins.mapAttrs (_: map (map (m: m.nm.digest))) classesAt;
           # Per §2 key, every class indexed by each digest its members mint (so OQ8's `==`-equal pair with
           # two digests is reached from either), read only by a later stratum's join.
           digestIxAt = builtins.mapAttrs (
@@ -1153,15 +1167,14 @@ rec {
             # Whether it joins a static class: the digest lookup, then the rung, where a static class sits at
             # its key; nothing is read where none does.
             joined = r.named && joinFor r != null;
+            # The digest `id` is decided by, null where the mint refuses the value.
+            digest = if r.named then digestOf r else null;
           };
           recIndex =
             rs:
             builtins.listToAttrs (
               map (r: {
-                name = builtins.toJSON [
-                  (parentIdOf r)
-                  (prelude.last r.pos)
-                ];
+                name = r.addr;
                 # The static stratum publishes no `info`, so its entry is the id alone.
                 value = if prior == null then { id = idOfRec r; } else recInfo r;
               }) rs
@@ -1320,12 +1333,6 @@ rec {
         in
         items
       ) (prelude.filterAttrs (_: isGuardLeaf) walkNodeData);
-      ownDigest' =
-        v:
-        let
-          d = builtins.tryEval (hashIdentity "aspect-content" [ "value" ] (_: v));
-        in
-        if d.success then d.value else null;
       sitesOfInstances =
         vertices: instantiates:
         let
@@ -1417,6 +1424,20 @@ rec {
         ) anon
         // builtins.mapAttrs (id: _: declOf.${id}.sites) anonGuards;
 
+      # `includeDigestsOf.<declaring node>.<toJSON position>`: each named include value's own content
+      # digest, null where the mint refuses it, by the place it is WRITTEN (its class is a closure over
+      # the tree, so a class names no one digest). Beside `includeSitesOf`, never inside its records:
+      # reading a digest opens the value, so only a reader that asks for one opens it.
+      includeDigestsOf = builtins.mapAttrs (
+        _: rs:
+        builtins.listToAttrs (
+          map (r: {
+            name = builtins.toJSON r.pos;
+            value = r.nm.digest;
+          }) rs
+        )
+      ) (builtins.groupBy (r: r.host) (builtins.filter (r: r.named) allRecs));
+
       # The top-level sites with their positions, which is what each projection selects over.
       topSites =
         kinds: id:
@@ -1506,6 +1527,7 @@ rec {
           parentOf
           placedGuards
           includeSitesOf
+          includeDigestsOf
           includesOf
           foreignIncludesOf
           unresolvedIncludesOf
@@ -1561,6 +1583,26 @@ rec {
   graphFacts = cnfDoor prelude "gen-aspects.graphFacts" (
     cnf: aspects: sayDeadNested warn cnf (graphCore cnf aspects).facts
   );
+
+  # `sameSighting a b`: are two sightings of one named value the same, by the comparison its classes
+  # are made of? Each is `{ elem; applied; digest; }`: the include element, whether an applied body holds
+  # it, and its digest as published (`includeDigestsOf`,
+  # or an applied site's `info.digest`). Two static ones by the rung; where either is applied, by the mint's digest too, as a join is.
+  # A reader holding several sightings of one class (gen-delivery) compares its own by this, since a
+  # class is a closure over the whole tree's.
+  sameSighting =
+    a: b:
+    let
+      valueOf = s: s.elem.meta.sighting.value or s.elem;
+      nm = v: {
+        nm = {
+          val = v;
+          exact = isExactCtor v;
+        };
+      };
+    in
+    (!(a.applied || b.applied) || (a.digest != null && a.digest == b.digest))
+    && same (nm (valueOf a)) (nm (valueOf b));
 
   # `includeSitesOfInstance cnf aspects instances iid` → the include sites of the vertex `iid` of the
   # instance relation `instances` (`instancesFor`'s), by the classification `graphFacts` publishes as
