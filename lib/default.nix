@@ -68,6 +68,8 @@ let
       keyCategory
       hasClassContent
       GT
+      aspectSubmodule
+      undeclaredKeyRemedy
       ;
   };
   guardModule = import ./guard.nix {

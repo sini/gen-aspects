@@ -140,7 +140,9 @@ identity (an unchecked first-order guard) refuses the relation even unreached (d
 bound). Tests: `ci/tests/source-door.nix`; `instance-relation-doors.test-source-own-*`.
 `includeSitesOfInstance cnf aspects instances iid` is `graphFacts`' `includeSitesOf` classification
 over the vertex `iid` of the instance relation `instances`, whose entry it reads itself (none: no
-sites): a key-less attrset that is not a guard leaf is content (den-hoag-lwbb1 OQ-U2.9 arm (B)), one
+sites): a key-less attrset that is not a guard leaf is content (den-hoag-lwbb1 OQ-U2.9 arm (B)) when
+every top-level key is declared, a nested aspect, null or a function, and is refused by name otherwise (den-hoag-a2fqb;
+`ci/tests/unrecognised-include.nix`), one
 writing `id` refuses by name at `includesDoor` (den-hoag-l2yba; `ci/tests/include-element-id.nix`), each
 content site's `target` is `<iid>/includes/<i>`, recursively (den-hoag-8hlo3), and a named value's
 `target` is its class (den-hoag-named-include-instance-bodies-sfkyy spec §5): the static class it joins

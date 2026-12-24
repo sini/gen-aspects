@@ -62,6 +62,19 @@
       # `fixtureKeySemantics` is deliberately not a library word: a harness-only name colliding with
       # a future recognised `cnf` key would be stripped by the `removeAttrs` below and so become
       # unreachable from the suite.
+      # The type module, for the one refusal no published route reaches: `unnamedSite` over a seed
+      # handed no declaration address (`siteRefusal`). Every include member states `nests.declAt`,
+      # so the cell calls the binding directly and asserts its text on the renderer. Bound here, so the
+      # facts renderers below read the same remedy wording (`undeclaredKeyRemedy`).
+      typesInternals = import ../lib/types.nix {
+        prelude = gen-prelude.lib;
+        merge = genMerge;
+        schema = genSchema;
+        cnfDoor = null;
+        T = null;
+        inherit (genIdentity) hashIdentity;
+        inherit (genAlgebra) identityOf isExact sealedCollisionEq;
+      };
       mkSchemaEval =
         {
           modules,
@@ -136,6 +149,10 @@
           # Unread here too: only `graphFacts`' `deliversOf` reads them.
           keyCategory = _: _: null;
           hasClassContent = _: false;
+          # Unread by the renderers: only `graphFacts`' include-element judgement reads the submodule;
+          # the unrecognised-include renderer reads the type's remedy wording.
+          aspectSubmodule = null;
+          inherit (typesInternals) undeclaredKeyRemedy;
           # Unread too: only `graphFacts`' named-content rung and its applied sightings read them.
           algebra = null;
           hashIdentity = null;
@@ -143,18 +160,8 @@
           # Unread too: only `graphFacts`' walk reads it.
           walker = null;
         };
-        # The type module, for the one refusal no published route reaches: `unnamedSite` over a seed
-        # handed no declaration address (`siteRefusal`). Every include member states `nests.declAt`,
-        # so the cell calls the binding directly and asserts its text on the renderer.
-        typesInternals = import ../lib/types.nix {
-          prelude = gen-prelude.lib;
-          merge = genMerge;
-          schema = genSchema;
-          cnfDoor = null;
-          T = null;
-          inherit (genIdentity) hashIdentity;
-          inherit (genAlgebra) identityOf isExact sealedCollisionEq;
-        };
+        # The type module (bound above), for `siteRefusal` and the remedy wording.
+        inherit typesInternals;
         # The guard-term instance's depth budget, so the cells straddling it read the bound rather than
         # restate it, and the instance a guard is checked under, for the cell that checks a checked
         # record's whole body against gen-algebra as published (den-hoag-egkyp). `instanceFor` takes a
