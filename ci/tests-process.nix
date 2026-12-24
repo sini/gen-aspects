@@ -270,10 +270,9 @@
             || die applied-onehost "adjusted costs differ by more than 1%: $o1 / $o2 at 16 / 128 hosts"
           # What walking every OTHER vertex's site structure costs per extra host (a consumer projecting every
           # instance walks them all): the lift arm less the one-host read, between 16 and 128 hosts. A
-          # bound, not a ratio: the walk is 36 thunks per vertex on all three evaluators against the bound
-          # of 37 (main reads 41 in this harness through its two-argument `iid entry` call), so one more
-          # thunk per site reads exactly the bound and passes, and two more red it, which the
-          # named-less-unnamed figure above cannot see (both arms share the walk).
+          # bound, not a ratio, pinned with no slack: the walk is 37 thunks per vertex, 35 before the include
+          # judgement (den-hoag-a2fqb) and 2 for its raw element's by-value read; one more thunk per site reds,
+          # which the named-less-unnamed figure above cannot see (both arms share the walk).
           appliedAt applied-onehost-lift 16; l1=$thunks
           appliedAt applied-onehost-lift 128; l2=$thunks
           wk=$(((l2 - h2) - (l1 - h1)))
@@ -283,16 +282,23 @@
             || die applied-onehost-lift "the structural walk costs more than 37 thunks per extra host: $wk over 112"
           # The same over STAMPED typed content (its `meta.sighting` set by another evaluation): whether a site
           # names its node is decided structurally on the applied stratum, so the walk builds no vertex's
-          # index. 49 thunks per extra host on all three evaluators; deciding it from the index reads 163.
+          # index. Pinned with no slack at 51 thunks per extra host (writer ruling 01MAKM237B, den-hoag-a2fqb): 48
+          # before the include judgement, and 3 for reading a merged element's freeform kind record
+          # (`meta.freeformKinds`) per vertex; deciding it from the index reads 163.
+          # The stamped one-host arm itself is pinned too: 298930 thunks from 16 to 128 hosts, 290978 before the
+          # judgement, the rest being the kind record's fold (41 per host), the slot's wrapper (12), the case
+          # dispatch and merged test (7), the record's channel (5) and its read (3) (den-hoag-a2fqb).
           appliedAt applied-onehost-stamped 16; s1=$thunks
           appliedAt applied-onehost-stamped-lift 16; t1=$thunks
           appliedAt applied-onehost-stamped 128; s2=$thunks
           appliedAt applied-onehost-stamped-lift 128; t2=$thunks
+          [ $((s2 - s1)) -le 298930 ] \
+            || die applied-onehost-stamped "the stamped one-host arm costs more than 298930 thunks from 16 to 128 hosts: $((s2 - s1))"
           ws=$(((t2 - s2) - (t1 - s1)))
           echo "applied-onehost-stamped-lift: the structural walk over stamped content costs $ws thunks over 112 extra hosts"
           [ "$ws" -gt 0 ] || die applied-onehost-stamped-lift "could not measure: the walk costs nothing ($t1 - $s1, $t2 - $s2)"
-          [ "$ws" -le $((112 * 49)) ] \
-            || die applied-onehost-stamped-lift "the structural walk over stamped content costs more than 49 thunks per extra host: $ws over 112"
+          [ "$ws" -le $((112 * 51)) ] \
+            || die applied-onehost-stamped-lift "the structural walk over stamped content costs more than 51 thunks per extra host: $ws over 112"
           # What a value's width costs the classes, at 16 and 32 hosts: the named arms less the unnamed
           # control, between widths 16 and 64. A value shared by every host is read once, so the cost is
           # the same at both host counts; read per host, it doubles.
@@ -338,8 +344,10 @@
 
           # den-hoag-named-include-instance-bodies-sfkyy: what a static graphFacts reader pays per include
           # site, each shape less the include-free control, between 16 / 32 / 64 / 128 aspects. Linear, and
-          # the same on all three evaluators at this lock: 2879 thunks per named site and 3331 per anonymous
-          # one, against 2895 and 3337 before the static stratum's levers, so one more thunk per site reds.
+          # pinned with no slack at the figure measured at this lock (writer ruling 01MAKM237B, den-hoag-a2fqb):
+          # 2672 thunks per named site and 3136 per anonymous one, 2650 and 3102 before the include judgement
+          # (+22 / +34: its case dispatch and merged test, the freeform slot's record wrapper and its kind
+          # type), so one more thunk per site reds.
           # The figure carries the type's own per-element cost, so a pin that moves it re-anchors the bound.
           for shape in named anon none; do
             for k in 16 32 64 128; do
@@ -348,7 +356,7 @@
             done
           done
           for shape in named anon; do
-            bound=$([ "$shape" = named ] && echo 2879 || echo 3331)
+            bound=$([ "$shape" = named ] && echo 2672 || echo 3136)
             per=""
             for iv in 16:32 32:64 64:128; do
               k1=''${iv%:*} k2=''${iv#*:}
