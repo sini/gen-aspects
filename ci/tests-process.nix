@@ -402,14 +402,21 @@
           done
 
           # A guard carrier's nested positions read each winner as module config (lib/guard.nix `pushDown`):
-          # what one more nested aspect key costs an ordinary carrier, which holds no residual property,
-          # between 16 / 64 / 256 keys, on three counters. Thunks are linear and the same on all three
-          # evaluators: 122 per key, so one more reds. Function and primop calls: 140 and 76 per key on Nix and
-          # Determinate, about 149 and 80.3 on Lix, whose per-key figure grows by about 1% over the range;
-          # the bounds are Lix's, and each counter's later slope is within 2% of its first. Main reads 119
-          # thunks, 137 calls and 74 primop calls per key on Nix: the receiver adds 3 / 3 / 2, under the
-          # 5 / 11 / 5 admitted for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the
-          # push-down, rather than testing for a marker first, reads 126 / 143 / 77 and reds.
+          # what one more nested aspect key costs an ordinary carrier, which holds no residual property, over
+          # 16 / 64 / 256 keys, on three counters, pinned EXACTLY per evaluator family, as gen-merge's
+          # redeclaration-cost pins are: any growth reds, and so does a fall, which re-anchors the pin. Each pin is
+          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 122 per
+          # key on all three. Nix and Determinate: 140 calls and 76 primop calls per key. Lix: its call figures grow
+          # by about 1% over the range (main's do too), so the later slope is also held within 2% of the first.
+          # Main reads 119 / 137 / 74 per key on Nix: the receiver adds 3 / 3 / 2, under the 5 / 11 / 5 admitted
+          # for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the push-down, rather than testing
+          # for a marker first, reads 126 / 143 / 77 and reds.
+          nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
+          [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
+          case "$nestedFamily" in
+            Lix) nestedPins="nrThunks:5856:23424 nrFunctionCalls:7036:28548 nrPrimOpCalls:3806:15426" ;;
+            *) nestedPins="nrThunks:5856:23424 nrFunctionCalls:6720:26880 nrPrimOpCalls:3648:14592" ;;
+          esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
             export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
@@ -427,15 +434,16 @@
           nestedAt 16
           nestedAt 64
           nestedAt 256
-          for c in nrThunks:122 nrFunctionCalls:149 nrPrimOpCalls:81; do
-            ctr=''${c%:*} bound=''${c#*:}
+          for pin in $nestedPins; do
+            ctr=''${pin%%:*} rest=''${pin#*:}
+            p1=''${rest%:*} p2=''${rest#*:}
             eval "d1=\$((nc_''${ctr}_64 - nc_''${ctr}_16)) d2=\$((nc_''${ctr}_256 - nc_''${ctr}_64))"
             [ "$d1" -gt 0 ] && [ "$d2" -gt 0 ] || die guard-nested-carrier "could not measure: a nested key costs no $ctr ($d1, $d2)"
-            echo "guard-nested-carrier: $ctr $((d1 * 100 / 48)) / $((d2 * 100 / 192)) (x100) per key over 16 / 64 / 256 keys"
+            echo "guard-nested-carrier: $nestedFamily $ctr $d1 over 48 keys, $d2 over 192 (pins $p1, $p2)"
             [ $((100 * d2 * 48)) -le $((102 * d1 * 192)) ] \
               || die guard-nested-carrier "$ctr per nested key grows with the key count: $d1 over 48 keys, then $d2 over 192"
-            [ "$d2" -le $((bound * 192)) ] \
-              || die guard-nested-carrier "a nested key costs more than $bound $ctr: $d2 over 192 keys"
+            [ "$d1" = "$p1" ] && [ "$d2" = "$p2" ] \
+              || die guard-nested-carrier "$nestedFamily: a nested key's $ctr moved: $d1 over 48 keys and $d2 over 192, pinned at $p1 and $p2"
           done
 
           # den-hoag-qxip5: the declared abort (identity design §4 row 4). Each cell dies on the
