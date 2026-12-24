@@ -1083,6 +1083,51 @@ let
   # `anchor` is the declared aspect's own loc and `deep` says the enclosing aspect was itself reached
   # through the freeform slot. A scalar or list at a `deep` position is the orphan leaf `orphanLeaf`
   # refuses; how the key is spelled plays no part.
+  # MUTANT MB (32jgz v1.1): the view's declared defaults, evaluated at the aspect's OWN name (gen-merge
+  # `declaredOptions`, declarations without values), read lazily per key: the declaration evaluation
+  # runs only where a module reads a key no definition sets.
+  amViewDefaultsWith =
+sub: declaredKeys: loc:
+    let
+      D = merge.declaredOptions {
+        specialArgs.name = prelude.last loc;
+        prefix = loc;
+      } sub.getSubModules;
+    in
+    prelude.mapAttrs (
+      k: o:
+      (D.${k} or o).default
+        or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
+    ) declaredKeys
+    // {
+      name = prelude.last loc;
+    };
+  # OQ6 (MB): every module source T4's aspect submodule applies, in its import order
+  amSourcesWith =
+    cnf:
+    let
+      # the content-capable test of guard.nix `amModsOf`, applied before labelling
+      capable =
+        m:
+        prelude.isFunction m
+        || !(builtins.isAttrs m)
+        || m ? config
+        || m ? imports
+        || (!(m ? options) && removeAttrs m [ "_class" "_file" "key" "disabledModules" "imports" "options" "config" "meta" "freeformType" ] != { });
+      # each source labelled by its origin, so a refusal names it (`_file` is read by the collector)
+      label = file: m: if capable m then [ { _file = file; imports = [ m ]; } ] else [ ];
+      facets = prelude.filterAttrs (
+        _: e: builtins.isAttrs e && (e.category or null) == "facet" && e ? module
+      ) cnf.keySemantics;
+    in
+    builtins.concatLists (prelude.mapAttrsToList (k: e: label "cnf.keySemantics.${k}.module" e.module) facets)
+    # the schema module's own imports (empty where no kind extension declares any), not its wrapper
+    ++ builtins.concatLists (
+      prelude.imap0 (i: label "cnf.schemaDefs (schema kind extension ${toString i})") (
+        if cnf.schemaDefs or null != null then cnf.schemaDefs.module.imports or [ cnf.schemaDefs.module ] else [ ]
+      )
+    )
+    ++ builtins.concatLists (prelude.imap0 (i: label "cnf.aspectModules[${toString i}]") cnf.aspectModules);
   aspectType = cnf: aspectTypeAt cnf null;
   publishingCnf =
     cnf:
@@ -1496,6 +1541,11 @@ let
             # whether a module function stands among the definitions
             functions = builtins.any (d: !(isGuardRecordDef d) && holdsFunctionIn 0 d.value) defs;
             inherit contributed;
+            # 32jgz content half: the view's declared defaults at the aspect's own name (and at a nested position's),
+            # and every module source T4's submodule applies
+            optionDefaults = amViewDefaultsWith sub declaredKeys loc;
+            optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
+            amSources = amSourcesWith cnf;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built.fragments;
           };
@@ -1889,6 +1939,11 @@ let
                 meta = (v.meta or { }) // {
                   inherit loc;
                   file = (builtins.head defs).file or "<unknown>";
+                  # 32jgz content half: the lone guard's declared law, as the carrier carries it
+                  inherit (guardVocab) classKeys declared;
+                  optionDefaults = amViewDefaultsWith sub declaredKeys loc;
+                  optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
+                  amSources = amSourcesWith cnf;
                 };
               };
             }
