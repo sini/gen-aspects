@@ -112,8 +112,8 @@ in
       };
     };
     # The scope path itself (gate C2), through the unpoisoned door, at depth 2: the inner of the outer at
-    # h1 fired with h1's scope reads it (`via = "scope"`); with h0's scope, whose keys are h0's nested
-    # identifiers, and with none, it takes the fallback (`via = "reapply"`), and all three values are
+    # h1 fired with h1's scope reads it (`witness.via = "scope"`); with h0's scope, whose keys are h0's nested
+    # identifiers, and with none, it takes the fallback (`witness.via = "reapply"`), and all three values are
     # equal (G2). RED (no scope plumbing): `right` reads "reapply".
     test-scope-path-and-wrong-key = {
       expr =
@@ -123,7 +123,7 @@ in
           at = scope: innerAt 2 false o1 "h1" scope "u0";
         in
         {
-          via = map (s: (at s).via) [
+          via = map (s: (at s).witness.via) [
             o1.scope
             o0.scope
             { }
