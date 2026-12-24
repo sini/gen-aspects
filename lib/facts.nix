@@ -1584,13 +1584,13 @@ rec {
     cnf: aspects: sayDeadNested warn cnf (graphCore cnf aspects).facts
   );
 
-  # `sameSighting a b`: are two sightings of one named value the same, by the comparison its classes
+  # `sameCopy a b`: are two sightings of one named value the same, by the comparison its classes
   # are made of? Each is `{ elem; applied; digest; }`: the include element, whether an applied body holds
   # it, and its digest as published (`includeDigestsOf`,
   # or an applied site's `info.digest`). Two static ones by the rung; where either is applied, by the mint's digest too, as a join is.
   # A reader holding several sightings of one class (gen-delivery) compares its own by this, since a
   # class is a closure over the whole tree's.
-  sameSighting =
+  sameCopy =
     a: b:
     let
       valueOf = s: s.elem.meta.sighting.value or s.elem;

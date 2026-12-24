@@ -184,7 +184,7 @@ in
   # anonymous content keyed under `iid`, and a named value keyed by its own sighting: a static class it
   # joins, its content digest, or, where the mint refuses it, a class within its instance. See
   # lib/facts.nix.
-  inherit (factsModule) includeSitesOfInstance sameSighting;
+  inherit (factsModule) includeSitesOfInstance sameCopy;
   inherit (guardModule)
     mkGuardVocab
     pred
