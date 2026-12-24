@@ -148,6 +148,30 @@ let
 in
 {
   flake.tests.placed-guard = {
+    test-a-shared-named-value-with-a-placed-guard-refuses-catchably =
+      let
+        f = import ../placed-guard-pair.nix { inherit aspects genMerge; };
+        count = name: builtins.length (builtins.concatLists (builtins.attrValues (f.only name)));
+      in
+      {
+        expr = {
+          caught = !(builtins.tryEval (builtins.deepSeq f.pair true)).success;
+          alone = map count [
+            "a"
+            "b"
+          ];
+          inherit (f) plain;
+        };
+        expected = {
+          caught = true;
+          alone = [
+            1
+            1
+          ];
+          plain = { };
+        };
+      };
+
     # A placed guard reached only UNDER A BOUND OCCURRENCE (a vertex bound to `u1` reaching the plain
     # `Pplaced`) is neither minted nor declined at the node: its binding there is undecided
     # (den-hoag-vy2fy), so gen-delivery refuses its site as sealed. Reached through the node's own static

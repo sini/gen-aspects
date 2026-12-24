@@ -509,7 +509,9 @@ let
               startSet = map (k: { key = k; }) ids;
               operator =
                 x:
-                if isGuardLeaf nodeData.${x.key} then
+                if !(nodeData ? ${x.key}) then
+                  throw "${rdoor}: include target '${x.key}' has no node while walking from ${builtins.toJSON ids}."
+                else if isGuardLeaf nodeData.${x.key} then
                   [ ]
                 else
                   map (k: { key = k; }) (locals includeSitesOf.${x.key});
