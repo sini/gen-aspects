@@ -49,6 +49,10 @@
   namedSegment,
   keyCategory,
   hasClassContent,
+  # The aspect type's submodule, read for its declared option names (extension options included)
+  # where an include element's root is judged; and the one remedy wording for an undeclared key.
+  aspectSubmodule,
+  undeclaredKeyRemedy,
   algebra,
   hashIdentity,
   # The walk `lib/default.nix` builds (`walk.nix` `walkWith`): its node and edge entries.
@@ -67,6 +71,23 @@ let
   # recover a thrown message through `tryEval`, so the CI asserts catchability on the real path and
   # message CONTENT on this renderer. A message
   # that exists only inside a `throw` is one nothing can hold to naming its subject.
+  # An include element no branch of `resolve` recognises: a record holding a value at a key that is
+  # neither declared nor a nested aspect (`bad`, each `{ name; type; }`), or, with `bad` empty, a value of
+  # no include shape (`type`, its type). `extensible` selects the remedy the orphan leaf gives (`types.nix`).
+  unrecognisedIncludeRecordRefusal =
+    extensible: id: i: bad: type:
+    "gen-aspects: aspect '${id}', include position ${toString i}: the element is not an include gen-aspects recognises"
+    + (
+      if bad == [ ] then
+        " (a value of type ${type})"
+      else
+        ": its key(s) ${
+          builtins.concatStringsSep ", " (map (b: "`${b.name}' (a value of type ${b.type})") bad)
+        } are neither declared (a structural key, or a keySemantics class, channel or facet) nor a nested aspect"
+    )
+    + ". An include element is a reference (a key string, a keyRef, an aspect by value), inline aspect content, or a guard (`gen-aspects.guard`). "
+    + "A framework's own record is lifted by the framework before gen-aspects reads the list. "
+    + undeclaredKeyRemedy extensible;
   danglingIncludeRefusal =
     id: i: target:
     "gen-aspects: aspect '${id}' declares at include position ${toString i} a keyRef to '${target}', "
@@ -169,6 +190,7 @@ rec {
   # the number from here.
   inherit
     danglingIncludeRefusal
+    unrecognisedIncludeRecordRefusal
     declarationMemberRefusal
     staticTermRefusal
     includeSitesDepthRefusal
@@ -439,7 +461,7 @@ rec {
             throw (danglingIncludeRefusal id i target)
         else if builtins.isAttrs elem && elem ? key then
           if isIncludeContent (includesDoor id i) elem then
-            { kind = "content"; }
+            recognisedContent id i elem
           else
             local (includesDoor id i) elem
         else if builtins.isString elem then
@@ -455,7 +477,7 @@ rec {
           if elem ? id then
             throw "${includesDoor id i}: an include element writes `id', which is reserved on an include element: an include element is never keyed by an `id' it writes. Declare the node as an aspect and include it, or remove the definition."
           else
-            { kind = "content"; }
+            recognisedContent id i elem
         else if
           builtins.isAttrs elem
           && !(elem ? fragments)
@@ -483,8 +505,55 @@ rec {
             }
           else
             throw "${includesDoor id i}: a guard placed by value names the declared path `${k}', and it is not that guard of this tree (no guard node is declared there, its term was checked elsewhere, or its fields were changed by an edit): include the guard by key, or write it at this position as its own declaration."
+        else if isGuardLeaf elem || builtins.isFunction elem then
+          # What fires per instance: a guard leaf, a function.
+          { kind = "sealed"; }
         else
-          { kind = "sealed"; };
+          throw (unrecognisedIncludeRecordRefusal extensible id i [ ] (typeName elem));
+
+      # AN INCLUDE ELEMENT IS ADMITTED EXACTLY WHEN A BRANCH ABOVE RECOGNISES IT. A record reaching a
+      # content arm (a keyed literal, or a key-less one) is content when every top-level key is
+      # declared at the position, holds a nested aspect (an attrset that is not a term), or holds
+      # null: the orphan-leaf judgement (`types.nix` `orphanLeafText`, "neither class content nor an
+      # aspect") at the element's own root, which the type's freeform slot admits there. Any other key
+      # is one gen-aspects does not recognise, and the element is refused by name at its site.
+      # The element judged is the MERGED one (a module function at the position is seen as the record
+      # it merges to), static and fired alike, under the position's declared names: the aspect type's
+      # option names, extension options included. Those are read only for a key outside the native
+      # structural keys and keySemantics, so a content-only tree evaluates no submodule here.
+      extensible = cnf.schemaDefs != null;
+      typeName = v: if T.isTerm v then "term" else builtins.typeOf v;
+      positionDeclared = builtins.listToAttrs (
+        map (n: {
+          name = n;
+          value = null;
+        }) (builtins.attrNames ((aspectSubmodule cnf).getSubOptions [ ]))
+      );
+      unrecognisedKeysOf =
+        elem:
+        builtins.filter (
+          k:
+          let
+            v = elem.${k};
+          in
+          catOf k == null
+          && !(v == null || (builtins.isAttrs v && !(T.isTerm v)))
+          && !(positionDeclared ? ${k})
+        ) (builtins.attrNames elem);
+      recognisedContent =
+        id: i: elem:
+        let
+          bad = unrecognisedKeysOf elem;
+        in
+        if bad == [ ] then
+          { kind = "content"; }
+        else
+          throw (
+            unrecognisedIncludeRecordRefusal extensible id i (map (k: {
+              name = k;
+              type = typeName elem.${k};
+            }) bad) null
+          );
 
       # A KEYED value is include content exactly when it was WRITTEN at an include position, and
       # the test is that its stamped `meta.aspect-chain` has an `includes` segment past the first.
@@ -812,7 +881,8 @@ rec {
             r.success && r.value
           else
             !(isGuardLeaf elem)
-        );
+        )
+        && unrecognisedKeysOf elem == [ ];
       listOr = v: if builtins.isList v then v else [ ];
 
       # ── NAMED CONTENT: one node per CLASS of sightings (identity design §2; Q5 "yes") ────────────

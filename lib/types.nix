@@ -1482,19 +1482,24 @@ let
     + "aspect vocabulary admits an undeclared key only as a namespace attrset that recurses to a "
     + "declared class/channel/facet; a primitive/function/list value here is a typo or misplaced "
     + "content). Declare it in keySemantics, or nest it under a declared key.";
+  # The remedy for a key no declaration names, ONE wording for every refusal of one: the orphan leaf
+  # below, and an include element gen-aspects does not recognise (`facts.nix`). `extensible` is the
+  # vocabulary's (`cnf.schemaDefs != null`): whether this aspect type reads a schema extension.
+  undeclaredKeyRemedy =
+    extensible:
+    if extensible then
+      "Declare the key — a keySemantics class/channel/facet, or a schema extension "
+      + "`schema.aspect.options.<key>` — or correct its spelling."
+    else
+      "Declare the key as a keySemantics class/channel/facet (this aspect type reads no schema "
+      + "extension; `mkAspectModule` threads them), or correct its spelling.";
   orphanLeafText =
     vocab: anchor: loc: v:
     let
       run = builtins.genList (i: builtins.elemAt loc (builtins.length anchor + i)) (
         builtins.length loc - builtins.length anchor - 1
       );
-      remedy =
-        if vocab.extensible then
-          "Declare the key — a keySemantics class/channel/facet, or a schema extension "
-          + "`schema.aspect.options.<key>` — or correct its spelling."
-        else
-          "Declare the key as a keySemantics class/channel/facet (this aspect type reads no schema "
-          + "extension; `mkAspectModule` threads them), or correct its spelling.";
+      remedy = undeclaredKeyRemedy vocab.extensible;
     in
     "gen-aspects: aspect `${merge.showOption anchor}`: orphan leaf at `${merge.showOption loc}` "
     + "(a value of type ${builtins.typeOf v} below the undeclared key path `${merge.showOption run}` "
@@ -2179,6 +2184,7 @@ in
     isTypedAspect
     GT
     classContentType
+    undeclaredKeyRemedy
     ;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
