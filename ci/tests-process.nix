@@ -254,12 +254,13 @@
           [ $((100 * (f3 - f2))) -le $((210 * (f2 - f1))) ] \
             || die applied-factory "thunks grow faster than linear in n: $f1 / $f2 / $f3 at n = 100 / 200 / 400"
           # Compare fleets that differ at every vertex so a named-content walk cannot cancel.
-          # Unnamed content costs five extra thunks per host. Pin that slope in both directions
+          # Unnamed content costs three extra thunks per host (five before the include judgement,
+          # den-hoag-a2fqb, measured with no slack). Pin that slope in both directions
           # by removing it before comparing the residuals. Common work still cancels.
           onehostAt() {
             appliedAt applied-onehost "$1"; a=$thunks
             appliedAt applied-onehost-unnamed "$1"; b=$thunks
-            o=$((a - b + 5 * $1))
+            o=$((a - b + 3 * $1))
             echo "applied-onehost: n=$1 named=$a unnamed=$b adjusted=$o"
             [ "$b" -gt 0 ] && [ "$o" -gt 0 ] \
               || die applied-onehost "n=$1: expected a positive control and adjusted cost"
