@@ -323,10 +323,26 @@ let
   malformedDoorRef =
     ns: builtins.filter (n: n.__bodyTerm == "Ref" && isDoorId n.id && decodeDoorId n.id == null) ns;
 
+  # gen-algebra's refusal witness is open (`{ left = { code; witness; }; }`, gen-algebra AGENTS.md), so a
+  # `message` is read only where it is a string. `lit-payload-throws` carries `message = null`: `tryEval`
+  # keeps only that the value failed, not its text, and `or` defaults a missing attribute only, so a
+  # present null would be interpolated, an uncatchable coercion error. Its path is the failing value's
+  # path inside its literal, not inside the term: gen-algebra refuses when it builds the `lit`.
   render =
     at: l:
+    let
+      w = l.witness or { };
+      m = w.message or null;
+    in
     "gen-aspects.guard: ${at}: ${l.code}: ${
-      l.witness.message or (builtins.toJSON (removeAttrs (l.witness or { }) [ "message" ]))
+      if builtins.isString m then
+        m
+      else if l.code == "lit-payload-throws" then
+        "a value in this guard's term fails when it is read (at its literal path ${
+          builtins.toJSON (w.path or [ ])
+        }); Nix keeps only that it failed, not its message, so the value itself must be corrected"
+      else
+        builtins.toJSON (removeAttrs w [ "message" ])
     }"
     + (
       if l.code == "term-function" then
