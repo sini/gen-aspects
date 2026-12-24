@@ -1449,12 +1449,15 @@ in
       # Each name below is exercised in this suite by BOTH a catchability assertion (on the real
       # path) and a message assertion (on the renderer); `declarationMemberRefusal`'s are in
       # ci/tests/instantiation-edge.nix, beside the relation they gate.
+      # `unrecognisedIncludeRecordRefusal`'s catchability cells are in ci/tests/unrecognised-include.nix,
+      # its text on the real path in ci/tests-error.nix, and its renderer's below.
       covered = [
         "danglingIncludeRefusal"
         "declarationMemberRefusal"
         "includeSitesDepthRefusal"
         "memberKeyRefusal"
         "staticTermRefusal"
+        "unrecognisedIncludeRecordRefusal"
       ];
     };
     expected = {
@@ -1464,6 +1467,7 @@ in
         "includeSitesDepthRefusal"
         "memberKeyRefusal"
         "staticTermRefusal"
+        "unrecognisedIncludeRecordRefusal"
       ];
       covered = [
         "danglingIncludeRefusal"
@@ -1471,6 +1475,7 @@ in
         "includeSitesDepthRefusal"
         "memberKeyRefusal"
         "staticTermRefusal"
+        "unrecognisedIncludeRecordRefusal"
       ];
     };
   };

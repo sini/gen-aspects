@@ -2,9 +2,10 @@
 # `outer { thimble } → mid { thimble } → inner { thimble, bobbin }` (den-hoag-ohvjc). Each output's
 # closures are lowered to door nodes keyed by nested registration identifiers, the closures returned
 # in `scope`. A nested firing handed `captured` applies it; handed none it is the fallback, which
-# re-applies its outer (recursively) to recover the closure. Every output carries `via`, the path that
-# produced it. `door poison` is the same door whose declared outer closure THROWS when applied: a
-# firing that reaches the fallback throws, one that reads its closure from the scope does not.
+# re-applies its outer (recursively) to recover the closure. Every output carries `witness.via`, the path
+# that produced it, under a nested attrset (an include element holds no scalar at an undeclared key).
+# `door poison` is the same door whose declared outer closure THROWS when applied: a firing that
+# reaches the fallback throws, one that reads its closure from the scope does not.
 {
   aspects,
   T,
@@ -124,7 +125,7 @@ let
             };
           }
         else
-          { right = lower id sources (fn context // { inherit via; }); };
+          { right = lower id sources (fn context // { witness = { inherit via; }; }); };
     in
     self;
 in

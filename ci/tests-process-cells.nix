@@ -162,8 +162,8 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # The control renames `name` to `nm`: the same body shape, so every reader but the classes
-      # does the same work.
+      # The control replaces `name` by `nm = null`: the same body shape, so every reader but the
+      # classes does the same work (null, as an include element holds no scalar at an undeclared key).
       v =
         m:
         if named then
@@ -171,7 +171,7 @@ let
         else
           builtins.removeAttrs (wide m 0) [ "name" ]
           // {
-            nm = "t";
+            nm = null;
           };
       as =
         (spiedDoored.evalModuleTree { } [
