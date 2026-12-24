@@ -193,6 +193,48 @@
           [ "$s" -le $((48 * 2)) ] \
             || die guard-check-width "the declaration check costs more than 2 thunks per body field: $s over 48 fields"
 
+          # den-hoag-1cw8z: the refusal renderer stays on the error path. n aspects, each a lone guard and a
+          # carrier, placed, checked and fired where the condition holds, at n = 1 / 8 / 32. Each counter's
+          # rise over 7 aspects, then over 24 (thunks, function calls, primop calls), is pinned EXACTLY per
+          # evaluator family, as gen-merge's redeclaration-cost pins are: any growth reds, and so does a fall,
+          # which re-anchors the pin. The figures equal main's before the renderer was made to read `message`
+          # only where it is a string. Forcing a carrier's refusal position on the success path reads one more
+          # thunk and two more primop calls per aspect, and reds. Allocated bytes are printed and not pinned: the
+          # same sources read different totals outside this runner (Determinate by 20480 over 24 aspects).
+          successFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
+          [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
+          # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
+          case "$successFamily" in
+            Determinate | Lix | Nix) successPins="nrThunks:14021:48072 nrFunctionCalls:11032:37824 nrPrimOpCalls:12215:41880" ;;
+          esac
+          successAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm guard-success-path "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die guard-success-path "n=$1: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die guard-success-path "n=$1: expected $1, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die guard-success-path "n=$1: could not measure, no statistics written"
+            for ctr in nrThunks nrFunctionCalls nrPrimOpCalls totalBytes; do
+              v=$(sed -n "s/.*\"$ctr\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die guard-success-path "n=$1: could not measure, no $ctr in the statistics"
+              eval "gs_''${ctr}_$1=$v"
+            done
+          }
+          successAt 1
+          successAt 8
+          successAt 32
+          echo "guard-success-path: $successFamily totalBytes $((gs_totalBytes_8 - gs_totalBytes_1)) over 7 aspects, $((gs_totalBytes_32 - gs_totalBytes_8)) over 24 (not pinned)"
+          for pin in $successPins; do
+            ctr=''${pin%%:*} rest=''${pin#*:}
+            p1=''${rest%:*} p2=''${rest#*:}
+            eval "d1=\$((gs_''${ctr}_8 - gs_''${ctr}_1)) d2=\$((gs_''${ctr}_32 - gs_''${ctr}_8))"
+            [ "$d1" -gt 0 ] && [ "$d2" -gt 0 ] || die guard-success-path "could not measure: an aspect costs no $ctr ($d1, $d2)"
+            echo "guard-success-path: $successFamily $ctr $d1 over 7 aspects, $d2 over 24 (pins $p1, $p2)"
+            [ "$d1" = "$p1" ] && [ "$d2" = "$p2" ] \
+              || die guard-success-path "$successFamily: an aspect's success-path $ctr moved: $d1 over 7 aspects and $d2 over 24, pinned at $p1 and $p2"
+          done
+
           # den-hoag-016hl / den-hoag-cg8kg: a guard chain is one guard, so checking, keying and firing
           # n chains costs per guard what n flat guards cost. chainAt <arm> <n> leaves `thunks` set, read
           # as above. Per-guard slopes at n = 100 / 200 / 400 / 800, for a guard with no chain (`-plain`),
@@ -574,8 +616,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "115" ] || die runner "expected 115 evaluations, ran $ran"
-          echo "tests-process: 30 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "118" ] || die runner "expected 118 evaluations, ran $ran"
+          echo "tests-process: 31 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
