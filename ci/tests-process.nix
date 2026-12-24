@@ -401,6 +401,43 @@
             done
           done
 
+          # A guard carrier's nested positions read each winner as module config (lib/guard.nix `pushDown`):
+          # what one more nested aspect key costs an ordinary carrier, which holds no residual property,
+          # between 16 / 64 / 256 keys, on three counters. Thunks are linear and the same on all three
+          # evaluators: 122 per key, so one more reds. Function and primop calls: 140 and 76 per key on Nix and
+          # Determinate, about 149 and 80.3 on Lix, whose per-key figure grows by about 1% over the range;
+          # the bounds are Lix's, and each counter's later slope is within 2% of its first. Main reads 119
+          # thunks, 137 calls and 74 primop calls per key on Nix: the receiver adds 3 / 3 / 2, under the
+          # 5 / 11 / 5 admitted for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the
+          # push-down, rather than testing for a marker first, reads 126 / 143 / 77 and reds.
+          nestedAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm guard-nested-carrier "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die guard-nested-carrier "n=$1: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die guard-nested-carrier "n=$1: expected $1 nested keys, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die guard-nested-carrier "n=$1: could not measure, no statistics written"
+            for c in nrThunks nrFunctionCalls nrPrimOpCalls; do
+              v=$(sed -n "s/.*\"$c\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die guard-nested-carrier "n=$1: could not measure, no $c in the statistics"
+              eval "nc_''${c}_$1=$v"
+            done
+          }
+          nestedAt 16
+          nestedAt 64
+          nestedAt 256
+          for c in nrThunks:122 nrFunctionCalls:149 nrPrimOpCalls:81; do
+            ctr=''${c%:*} bound=''${c#*:}
+            eval "d1=\$((nc_''${ctr}_64 - nc_''${ctr}_16)) d2=\$((nc_''${ctr}_256 - nc_''${ctr}_64))"
+            [ "$d1" -gt 0 ] && [ "$d2" -gt 0 ] || die guard-nested-carrier "could not measure: a nested key costs no $ctr ($d1, $d2)"
+            echo "guard-nested-carrier: $ctr $((d1 * 100 / 48)) / $((d2 * 100 / 192)) (x100) per key over 16 / 64 / 256 keys"
+            [ $((100 * d2 * 48)) -le $((102 * d1 * 192)) ] \
+              || die guard-nested-carrier "$ctr per nested key grows with the key count: $d1 over 48 keys, then $d2 over 192"
+            [ "$d2" -le $((bound * 192)) ] \
+              || die guard-nested-carrier "a nested key costs more than $bound $ctr: $d2 over 192 keys"
+          done
+
           # den-hoag-qxip5: the declared abort (identity design §4 row 4). Each cell dies on the
           # evaluator's stack-overflow channel, which Nix, Determinate ("stack overflow; max-call-depth
           # exceeded") and Lix ("stack overflow (possible infinite recursion)") all print; a value, an
