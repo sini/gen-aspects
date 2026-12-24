@@ -1,8 +1,8 @@
-# Test: the published `isWrappedElem` agrees with what a consumer intake expects of it.
+# Test: the published `isWrappedElem` agrees with the aspect-element classification it states.
 #
 # The export IS `lib/facts.nix`'s binding (the one `resolve` refuses a fired-body wrapper by), so
 # this cell restates no `_type` set: the wrappers are built by gen-merge's own constructors, and the
-# expected column is the consumer's reading, one boolean per input.
+# expected column is one boolean per element.
 { aspects, genMerge, ... }:
 let
   inherit (aspects) isWrappedElem;
@@ -10,14 +10,14 @@ let
   unforced = throw "wrapped-elem-export: isWrappedElem forced a wrapper's content";
 in
 {
-  flake.tests.wrapped-elem-export.test-is-wrapped-elem-agrees-with-intake = {
+  flake.tests.wrapped-elem-export.test-is-wrapped-elem-classifies-aspect-elements = {
     expr = {
-      # The four wrapper records gen-merge builds. `override` carries a throwing content: true
-      # without forcing it.
-      overrideUnforced = isWrappedElem (genMerge.mkOverride 50 unforced);
-      ifWrapper = isWrappedElem (genMerge.mkIf true unforced);
-      mergeWrapper = isWrappedElem (genMerge.mkMerge [ unforced ]);
-      orderWrapper = isWrappedElem (genMerge.mkOrder 500 unforced);
+      # The four wrapper records gen-merge builds, every payload field a throw: each reads true
+      # with nothing but WHNF and `_type` forced.
+      overrideUnforced = isWrappedElem (genMerge.mkOverride unforced unforced);
+      ifUnforced = isWrappedElem (genMerge.mkIf unforced unforced);
+      mergeUnforced = isWrappedElem (genMerge.mkMerge unforced);
+      orderUnforced = isWrappedElem (genMerge.mkOrder unforced unforced);
       # A definition record is a definition builder in gen-merge, NOT a wrapper at this check.
       definition = isWrappedElem (
         genMerge.mkDefinition {
@@ -25,19 +25,24 @@ in
           value = unforced;
         }
       );
-      # An unknown `_type`, a record with none, a list, a functor.
-      unknownType = isWrappedElem { _type = "option"; };
+      # Unknown `_type`s, a record with none, a list, a functor.
+      unknownTypeFoo = isWrappedElem {
+        _type = "foo";
+        content = unforced;
+      };
+      unknownTypeOption = isWrappedElem { _type = "option"; };
       untyped = isWrappedElem { content = unforced; };
       list = isWrappedElem [ (genMerge.mkOverride 50 unforced) ];
       functor = isWrappedElem { __functor = _self: x: x; };
     };
     expected = {
       overrideUnforced = true;
-      ifWrapper = true;
-      mergeWrapper = true;
-      orderWrapper = true;
+      ifUnforced = true;
+      mergeUnforced = true;
+      orderUnforced = true;
       definition = false;
-      unknownType = false;
+      unknownTypeFoo = false;
+      unknownTypeOption = false;
       untyped = false;
       list = false;
       functor = false;
