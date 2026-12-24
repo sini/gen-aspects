@@ -979,7 +979,17 @@ let
 
   isProperty = v: isContentV v || isMergeV v;
   # a condition that fails
-  isOff = v: v._type == "if" && !v.condition;
+  # A condition that throws switches nothing off here: the throw is met where the value is read, as in a plain
+  # definition, and not by a listing of what the aspect holds.
+  isOff =
+    v:
+    v._type == "if"
+    && (
+      let
+        asked = builtins.tryEval v.condition;
+      in
+      asked.success && !asked.value
+    );
   holdsFunction =
     isModuleFn: v:
     if isContentV v then

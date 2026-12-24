@@ -137,7 +137,7 @@ let
                   && contributed.${k} or null != null
                   && !(strongest ds != null && strongest ds < contributed.${k})
                 then
-                  throw "gen-aspects: aspect `${merge.showOption at}`: an aspect module (`cnf.aspectModules`, or a facet's `module`) defines this key, and a guard stands among the aspect's definitions. What such a module defines does not reach an aspect with a guard, so the value would be incomplete. Write it in a definition of the aspect, or give the guarded content an aspect of its own and include it."
+                  throw "gen-aspects: aspect `${merge.showOption at}`: an aspect module (`cnf.aspectModules`, or a facet's `module`) defines this key, and a guard stands among the aspect's definitions. What such a module defines does not reach an aspect with a guard, so the value would be incomplete. Write what the module defines for this key as the last definition of the aspect, and keep the module from defining it for this aspect."
                 else
                   v;
               # the priority the definitions stand at, null where none does
