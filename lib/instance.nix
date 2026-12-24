@@ -500,6 +500,13 @@ let
           else
             [ ]
         ) sites;
+      missingTarget =
+        id:
+        throw (
+          "${rdoor}: gen-aspects could not resolve the placed guard at '${id}'. "
+          + "A named include with a guard can have several sightings but only one guard declaration. "
+          + "Declare the guard separately and include it by key."
+        );
       # The parametric nodes reached from `ids` through static nodes, never entering a parametric one.
       paramsFrom =
         ids:
@@ -510,7 +517,7 @@ let
               operator =
                 x:
                 if !(nodeData ? ${x.key}) then
-                  throw "${rdoor}: include target '${x.key}' has no node while walking from ${builtins.toJSON ids}."
+                  missingTarget x.key
                 else if isGuardLeaf nodeData.${x.key} then
                   [ ]
                 else
@@ -529,7 +536,7 @@ let
             sources = builtins.intersectAttrs i.formals t.sources;
           };
           targets = locals (core.instanceSites a i.entry);
-          params = builtins.filter (r: mintable nodeData.${r}) targets;
+          params = builtins.filter (r: mintable (nodeData.${r} or (missingTarget r))) targets;
         in
         {
           inherit (i)
@@ -546,7 +553,7 @@ let
           # on a vertex's account: under a bound occurrence its binding is undecided (den-hoag-vy2fy), so
           # it is minted only where the node's own static closure reaches it, and refused elsewhere.
           statics = builtins.filter (r: !(placedGuards ? ${r})) (
-            paramsFrom (builtins.filter (r: !(isGuardLeaf nodeData.${r})) targets)
+            paramsFrom (builtins.filter (r: !(isGuardLeaf (nodeData.${r} or (missingTarget r)))) targets)
           );
         };
       # A descendant is tried only when the aspect takes the coordinate of every LEVEL its chain crosses
@@ -912,7 +919,8 @@ in
   # contributions are one declaration applied to one input, identical by construction, and the order
   # picks among identical values. No content rule is exercised (ADR-0016 OPEN 2.C is not reached).
   #
-  # THE DOORS, each a catchable `throw` naming the node or the containment entity: the input is not
+  # THE DOORS, each a catchable `throw` naming the node, containment entity or include position:
+  # a placed guard has no node at a repeated sighting of a named include; the input is not
   # `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` is not an attrset; a
   # scope is not `{ members; sources; }` (the retired `context` and `descendants` are unknown fields);
   # `members` is not a list or names an id that is not a node of this tree; `sources` is not an

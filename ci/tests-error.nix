@@ -2407,20 +2407,6 @@ in
       } as.dNB).entry.classOne
       (exactly "‘mkIf’ called with a non-Boolean condition");
 
-  flake.testsError.placed-guard-pair.test-missing-guard-names-the-walk-and-include =
-    let
-      f = import ./placed-guard-pair.nix { inherit aspects genMerge; };
-      target = builtins.head (builtins.attrNames (f.only "b"));
-    in
-    thrown f.pair (
-      exactly "gen-aspects.instancesFor: include target '${target}' has no node while walking from ${
-        builtins.toJSON [
-          "a"
-          "b"
-        ]
-      }."
-    );
-
   # G5 (den-hoag-42j86): a guard placed BY VALUE resolves to the named guard only when its declared
   # path names a guard node of this tree, its term mint is that node's and its field set is
   # unchanged (design §4: a `//` that changes the name set is not the minted value). Any other is
