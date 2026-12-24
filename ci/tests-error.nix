@@ -1421,6 +1421,81 @@ in
           );
     };
 
+  # den-hoag-1cw8z: a guard term holding a value that throws is refused catchably and by name, wherever the
+  # guard is checked (ADR-0025 item 1). gen-algebra refuses the literal as `lit-payload-throws` with
+  # `message = null`, since `tryEval` keeps no thrown text; the renderer reads `message` only where it is a
+  # string, so the refusal names the aspect and the failing value's path inside its literal. Each cell is
+  # `thrown`, so it asserts the throw is catchable (`ThrownError`) as well as its whole text. RED mutants:
+  # render reading `l.witness.message or (…)` interpolates the null, an uncatchable coercion error, and every
+  # cell fails; toFragment naming `d.loc or [ "<guard-carrier>" ]` names `<guard-carrier>` in the two
+  # carrier cells. The same refusal through the gen-rules door is gen-rules' to pin (its unused-aspect cell).
+  flake.testsError.guard-term-throwing-literal =
+    let
+      place =
+        defs:
+        (mkSchemaEval {
+          nodeKinds = [ "host" ];
+          keySemantics.nixos.category = "class";
+          modules = map (d: { config.aspects.ed = d; }) defs;
+        }).config.aspects;
+      gvh = aspects.mkGuardVocab {
+        nodeKinds = [ "host" ];
+        keySemantics.nixos.category = "class";
+      };
+      fire = gvh.applyGuard { host.name = "igloo"; };
+      body = {
+        nixos.x = 1;
+      };
+      eqName = v: aspects.pred.eq [ "host" "name" ] v;
+      gT = v: aspects.guard (eqName v) body;
+      fails =
+        at: p:
+        exactly "gen-aspects.guard: ${at}: lit-payload-throws: a value in this guard's term fails when it is read (at its literal path ${p}); Nix keeps only that it failed, not its message, so the value itself must be corrected";
+    in
+    {
+      test-lone-guard = thrown (fire (place [ (gT (throw "T")) ]).ed) (fails "aspect `ed`" "[]");
+      test-throwing-value-deep-in-the-literal = thrown (fire
+        (place [
+          (gT {
+            a = [
+              1
+              (throw "T")
+            ];
+          })
+        ]).ed
+      ) (fails "aspect `ed`" ''["a","1"]'');
+      test-carrier-fragment = thrown (fire
+        (place [
+          { nixos.p = 1; }
+          (gT (throw "T"))
+        ]).ed
+      ) (fails "aspect `ed`" "[]");
+      test-nested-key = thrown (fire (place [ { sub = gT (throw "T"); } ]).ed.sub) (
+        fails "aspect `ed.sub`" "[]"
+      );
+      test-nested-carrier = thrown (fire
+        (place [
+          { sub.nixos.p = 1; }
+          { sub = gT (throw "T"); }
+        ]).ed.sub
+      ) (fails "aspect `ed.sub`" "[]");
+      # The literal is an operand of `all`; its path is still inside the literal.
+      test-inside-all = thrown (fire
+        (place [
+          (aspects.guard (aspects.pred.all [
+            (aspects.pred.has "host")
+            (eqName (throw "T"))
+          ]) body)
+        ]).ed
+      ) (fails "aspect `ed`" "[]");
+      # A raw record has no position, so the refusal keeps the `<guard>` placeholder.
+      test-raw-guard-record = thrown (fire (gT (throw "T"))) (fails "aspect `<guard>`" "[]");
+      # A guard chain collapses before the check that refuses here.
+      test-guard-chain = thrown (fire
+        (place [ (aspects.guard (aspects.pred.has "host") (gT (throw "T"))) ]).ed
+      ) (fails "aspect `ed`" "[]");
+    };
+
   # Stage 2b, the message (spec §2.10 [v1 G-C4], §3a): every site that refuses a context closure names
   # the gen-rules door and the guard-term remedy. The structure
   # half (that each refusal is catchable, beside its admitted control) is `ci/tests` `closure-door`.
