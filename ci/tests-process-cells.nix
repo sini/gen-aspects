@@ -161,8 +161,10 @@ let
     named: lift: stamped:
     let
       ix = builtins.genList (i: "h${toString (100000 + i)}") (builtins.fromJSON n);
-      # Build unnamed content directly, with `nm = null` in place of `name` (an include element holds no
-      # scalar at an undeclared key, den-hoag-a2fqb). Removing name and adding nm costs two thunks per host.
+      # Build unnamed content directly, as `wide` builds the named value (its `extra` lazily), with `nm = null`
+      # in place of `name`: an include element holds no scalar at an undeclared key, and the include judgement
+      # forces each undeclared key's value, so `extra` is built as the named arm builds it (den-hoag-a2fqb,
+      # den-hoag-1m73m). Removing name and adding nm costs two thunks per host.
       v =
         m:
         if named then
@@ -171,7 +173,12 @@ let
           {
             nm = null;
             T.marks = [ m ];
-            extra = { };
+            extra = builtins.listToAttrs (
+              builtins.genList (i: {
+                name = "e${toString i}";
+                value.v = i;
+              }) 0
+            );
           };
       as =
         (spiedDoored.evalModuleTree { } [
