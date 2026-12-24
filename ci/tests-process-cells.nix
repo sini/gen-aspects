@@ -538,6 +538,32 @@ let
     guard-fire-true = fireWidth { thimble = "p"; };
     guard-fire-false = fireWidth { };
 
+    # A guard carrier's nested positions read each winner as module config, so a residual property is
+    # pushed down onto its keys (lib/guard.nix `pushDown`). An ordinary carrier holds none: a plain
+    # definition of n nested aspect keys beside a guard that fires, fired and forced. The verdict is the
+    # per-key slope of three counters (thunks, function calls, primop calls) at three sizes, read by the
+    # runner: constant per added key, and at most its pinned figure.
+    guard-nested-carrier =
+      let
+        k = builtins.fromJSON n;
+        gv = ga.mkGuardVocab { keySemantics.T.category = "class"; };
+        c =
+          (spiedDoored.evalModuleTree { } [
+            { options.aspects = (ga.mkAspectSchema { keySemantics.T.category = "class"; }).mkAspectOption { }; }
+            {
+              aspects.c = builtins.listToAttrs (
+                builtins.genList (i: {
+                  name = "k${toString i}";
+                  value.T.marks = [ "v${toString i}" ];
+                }) k
+              );
+            }
+            { aspects.c = ga.guard (ga.pred.eq [ "thimble" ] "p") { T.marks = [ "g" ]; }; }
+          ]).config.aspects.c;
+        v = gv.applyGuard { thimble = "p"; } c;
+      in
+      builtins.deepSeq v (builtins.length (builtins.filter (x: x != "T") (builtins.attrNames v)));
+
     # den-hoag-016hl / den-hoag-cg8kg: a guard chain is one guard, checked into one flat `all` at the
     # declaration check. n guards, each placed, keyed (`guardKey`) and fired where its condition holds:
     # `-plain` `guard A b`, a guard with no chain (the walk's overhead on the common path); `-nest`
