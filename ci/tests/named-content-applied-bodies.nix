@@ -565,7 +565,14 @@ in
         let
           at = aspects.includeSitesOfInstance { } as {
             vertices = {
-              a.entry.includes = [ (mkv { first = true; }) ];
+              a.entry.includes = [
+                (mkv {
+                  T = {
+                    marks = [ "v" ];
+                    first = true;
+                  };
+                })
+              ];
               b.entry.includes = [ (mkv b) ];
               c.entry.includes = [ (mkv c) ];
             };
@@ -581,7 +588,14 @@ in
         let
           at = aspects.includeSitesOfInstance { } as {
             vertices = {
-              a.entry.includes = [ (mkv { first = true; }) ];
+              a.entry.includes = [
+                (mkv {
+                  T = {
+                    marks = [ "v" ];
+                    first = true;
+                  };
+                })
+              ];
               b.entry.includes = [ fv ];
               c.entry.includes = [ fv ];
             };
@@ -595,7 +609,20 @@ in
     in
     {
       expr = builtins.mapAttrs (_: tryValue) {
-        intFloat = ids { x = 1; } { x = 1.0; };
+        intFloat =
+          ids
+            {
+              T = {
+                marks = [ "v" ];
+                x = 1;
+              };
+            }
+            {
+              T = {
+                marks = [ "v" ];
+                x = 1.0;
+              };
+            };
         outPath =
           ids
             {
@@ -653,8 +680,10 @@ in
         }).config.aspects;
       f = v: {
         name = "t";
-        T.marks = [ "t" ];
-        inherit v;
+        T = {
+          marks = [ "t" ];
+          inherit v;
+        };
       };
       withStatic =
         vs:
@@ -737,8 +766,10 @@ in
     let
       f = v: {
         name = "t";
-        T.marks = [ "t" ];
-        inherit v;
+        T = {
+          marks = [ "t" ];
+          inherit v;
+        };
       };
       as =
         (mkSchemaEval {
@@ -782,8 +813,12 @@ in
   # (sfkyy-a4): `apart` false; RED each sighting its own class: `within` false.
   # A static class at the key holding that value is joined by neither instance's sighting: content the
   # mint refuses is keyed per instance whatever is declared statically (owner P2-b), so under it they
-  # read two ids, neither the static one (`joined`). RED a refused sighting joined to an `==` refused
-  # static class (`sfkyy-v3`, `6f156f3`): both read the static id.
+  # read two ids (`joinedApart`). RED a refused sighting joined to an `==` refused static class
+  # (`sfkyy-v3`, `6f156f3`): both read the static id, so `joinedApart` false.
+  # The static class itself is no node (den-hoag-a2fqb, writer 01MAKCEVHS): merged by the aspect type, `fn`
+  # is a context closure at a nested-aspect position, which the type refuses by name (types.nix
+  # `isClosureDef` -> `bareClosureRefusal`), and the include judgement forces it, so the static site
+  # refuses (`joined`). In the instance bodies, never merged, `fn` is a function and is admitted.
   flake.tests.named-content-applied-bodies.test-refused-content-is-keyed-per-instance =
     let
       as =
@@ -821,7 +856,7 @@ in
       st = first (aspects.graphFacts { } asS).includesOf.s;
     in
     {
-      expr = tryValue {
+      expr = builtins.mapAttrs (_: tryValue) {
         within = builtins.elemAt ta 0 == builtins.elemAt ta 1 && suffixed "t" (builtins.head ta);
         apart = builtins.head ta != builtins.head tb;
         joined = map (v: first (map (s: s.target) (atS v)) == st) [
@@ -833,10 +868,7 @@ in
       expected = {
         within = true;
         apart = true;
-        joined = [
-          false
-          false
-        ];
+        joined = "REFUSED";
         joinedApart = true;
       };
     };
