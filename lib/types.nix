@@ -2095,12 +2095,15 @@ let
               freeformType = freeformOf cnf _prefix;
               # The lifted carrier's reader (`liftedIncludes`), where the cnf mounts a table that can
               # hold one, entered only where the loader's bit (`cnf.hasLift`) says a lift can stand
-              # here; with no bit supplied, everywhere.
+              # here; with no bit supplied, everywhere. There the declaration asks gen-merge for its
+              # definitions' module ordinals (`modIndex`, served as `definitionModules`), which the
+              # reader orders by; a cnf mounting no carrier asks for nothing and pays nothing.
               options.includes = merge.mkOption (
                 {
                   type = liftElemList;
                 }
                 // prelude.optionalAttrs (liftMounts != [ ]) {
+                  modIndex = true;
                   apply =
                     v:
                     if cnf.hasLift != null && !(cnf.hasLift _prefix) then

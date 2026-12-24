@@ -401,7 +401,8 @@ as `{ <class> = [ node … ]; }`, one definition per lifting module. It never wr
 priority is discharged per option, so an author's `mkForce` or `mkDefault` on `includes` would rank the
 lifted node too, and no single priority for it is correct. The `includes` option reads the carrier's
 definitions back and places each as a definition of its own module at default order, exempt from the
-override filter that ranks `includes` (gen-merge's `definitionModules` orders them), so `includes`
+override filter that ranks `includes` (gen-merge's `definitionModules` orders them, served to the
+`includes` declaration and the carrier's mount because each states `modIndex`), so `includes`
 holds the authored winners and the lifted nodes in definition order. A guard carrier's fired content
 gains its fragments' lifted nodes after its authored elements.
 

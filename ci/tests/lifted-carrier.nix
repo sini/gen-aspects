@@ -17,9 +17,11 @@ let
   ck = aspects.liftCarrierKey or "__lifted";
   mount = {
     key = "gen-rules.lambdasMount";
+    # the mount asks for its definitions' module ordinals, as gen-rules' does
     options.lambdas = M.mkOption {
       type = M.lazyAttrsOf M.raw;
       default = { };
+      modIndex = true;
     };
   };
   node = d: aspects.guard aspects.pred.always { description = d; };
