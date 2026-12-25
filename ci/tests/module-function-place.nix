@@ -1816,7 +1816,8 @@ in
     # A declared key reaches a module's `config` through its option's `apply` exactly ONCE, whichever way the value
     # arrives (a definition beside the guard, the default, the lone guard's body, the guard body beside a plain
     # definition, a nested aspect's default, a submodule option's value): an `apply` that appends "z" shows one "z", as
-    # without a guard and in nixpkgs. RED if any path hands a finished value through `apply` again.
+    # without a guard and in nixpkgs. RED if any path hands a finished value through `apply` again. The all-off rows
+    # (`offTop`, `offInBody`, `offKs`) are pinned to this repair's refusal; the act re-pins them to T4.
     test-a-declared-options-apply-runs-once-per-value =
       let
         decl =
@@ -1850,7 +1851,16 @@ in
             category = "channel";
             option = wOpt genMerge;
           };
+          kt = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ "d" ];
+              apply = x: x ++ [ "z" ];
+            };
+          };
         };
+        rdKt = { config, ... }: { config.w = config.kt; };
         rdTag = { config, ... }: { config.w = config.tag; };
         rdSub = { config, ... }: { config.w = config.sub.tag; };
         rdSf = { config, ... }: { config.w = config.sf.a; };
@@ -1926,6 +1936,19 @@ in
             { sf.a = "x"; }
             (h (L "g"))
           ];
+          # every author definition switched off: the key's value is its default, through `apply` once
+          offTop = read rdTag [
+            (L "p" // { tag = mkIf false [ "x" ]; })
+            (h (L "g"))
+          ];
+          offInBody = read rdTag [
+            (L "p")
+            (h (L "g" // { tag = mkIf false [ "x" ]; }))
+          ];
+          offKs = read rdKt [
+            (L "p" // { kt = mkIf false [ "x" ]; })
+            (h (L "g"))
+          ];
         };
       in
       {
@@ -1962,10 +1985,28 @@ in
                 "z"
               ];
               submodule = "xz";
+              offTop = [
+                "d"
+                "z"
+              ];
+              offInBody = [
+                "d"
+                "z"
+              ];
+              offKs = [
+                "d"
+                "z"
+              ];
             };
           in
           {
-            guarded = v;
+            # The all-off rows are refused by name on this repair alone: an all-off key is the channel default's
+            # domain. The act's tree (this repair with the channel default) must read T4's `[ "d" "z" ]` here.
+            guarded = v // {
+              offTop = "refused";
+              offInBody = "refused";
+              offKs = "refused";
+            };
             plain = v;
             nixpkgs = {
               inherit (v) set unset submodule;
