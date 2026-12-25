@@ -1137,31 +1137,31 @@ let
         }
     else
       res m;
-  # `srcs` are the aspect-module sources (`amSourcesWith`). Only an option one of them declares can read `config`
-  # (the aspect type's own and the schema's declarations are closed records), so a type none of whose sources declares
-  # an option keeps the plain declaration evaluation and pays nothing per position; which it is, is read once per type
-  # from the sources' own declarations (a source whose declarations cannot be read counts as declaring).
+  # Only an option an aspect-module source (`amSourcesWith`) declares can read `config` (the aspect type's own and the
+  # schema's declarations are closed records), so a type none of whose sources declares an option keeps the plain
+  # declaration evaluation and pays nothing per position. Which it is (`amDeclaringOf`) is read from the sources' own
+  # declarations once per cnf, beside `contributed` (`aspectTypeAt`); a source whose declarations cannot be read counts
+  # as declaring.
+  amDeclaringOf =
+    cnf:
+    let
+      srcs = amSourcesWith cnf;
+      r = builtins.tryEval (
+        builtins.any (k: k != "_module" && k != "_freeformOptions") (
+          builtins.attrNames (
+            merge.declaredOptions {
+              specialArgs.name = "‹name›";
+              prefix = [ ];
+            } srcs
+          )
+        )
+      );
+    in
+    srcs != [ ] && (!r.success || r.value);
   amViewWith =
-    sub: declaredKeys: srcs:
+    sub: declaredKeys: declaring:
     let
       mods = map amViewWrap sub.getSubModules;
-      declaring =
-        srcs != [ ]
-        && (
-          let
-            r = builtins.tryEval (
-              builtins.any (k: k != "_module" && k != "_freeformOptions") (
-                builtins.attrNames (
-                  merge.declaredOptions {
-                    specialArgs.name = "‹name›";
-                    prefix = [ ];
-                  } srcs
-                )
-              )
-            );
-          in
-          !r.success || r.value
-        );
     in
     {
       inherit declaring;
@@ -1378,7 +1378,15 @@ let
     let
       # what the aspect modules define, evaluated once for a type and every position nested in it, and only if read;
       # outside the vocabulary, so no identity reads it
-      cnf = if cnf0 ? contributed then cnf0 else cnf0 // { contributed = contributionsOf cnf0; };
+      cnf =
+        if cnf0 ? contributed then
+          cnf0
+        else
+          cnf0
+          // {
+            contributed = contributionsOf cnf0;
+            amDeclaring = amDeclaringOf cnf0;
+          };
       sub = aspectSubmoduleAt cnf nesting;
     in
     aspectTypeOver cnf nesting [
@@ -1728,7 +1736,7 @@ let
             # one), and every module source T4's submodule applies. Only as a function of the position: an
             # attrset here would hold a refusal per key without a default, and the carrier, used as a value,
             # would throw where it is forced whole
-            optionViewAt = amViewWith sub declaredKeys (amSourcesWith cnf);
+            optionViewAt = amViewWith sub declaredKeys (cnf.amDeclaring or (amDeclaringOf cnf));
             amSources = amSourcesWith cnf;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built.fragments;
@@ -2127,7 +2135,7 @@ let
                   # defaults only as a function of the position: a guard is a value, and forcing it whole
                   # (`deepSeq`, a comparison, a door's output) must not meet a per-key refusal
                   inherit (guardVocab) classKeys declared;
-                  optionViewAt = amViewWith sub declaredKeys (amSourcesWith cnf);
+                  optionViewAt = amViewWith sub declaredKeys (cnf.amDeclaring or (amDeclaringOf cnf));
                   amSources = amSourcesWith cnf;
                 };
               };
