@@ -1407,6 +1407,133 @@ in
             ];
           };
       };
+    # An argument two definitions set in `_module.args` is refused by name where read, as the module system refuses
+    # it, whichever modules set it (two modules, an import and its importer, a module function, equal values); one
+    # outranked by a property is refused too where the aspect without a guard serves it (pinned literally). Another
+    # argument stays served. RED before: the last definition won, a silent "B".
+    test-a-module-beside-a-guard-refuses-an-argument-set-twice =
+      let
+        ks = keySemantics // {
+          w = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+        };
+        req = { held, ... }: { config.w = held; };
+        read =
+          mods: defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = mods;
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          mods:
+          let
+            t = builtins.tryEval (
+              (lib.evalModules {
+                modules = mods ++ [
+                  {
+                    options.w = lib.mkOption {
+                      type = lib.types.raw;
+                      default = "none";
+                    };
+                  }
+                ];
+              }).config.w
+            );
+          in
+          if t.success then t.value else "refused";
+        on = h: [
+          (L "p")
+          (h (L "g"))
+        ];
+        rows = {
+          twoModules = [
+            { config._module.args.held = "A"; }
+            { config._module.args.held = "B"; }
+            req
+          ];
+          importer = [
+            {
+              config._module.args.held = "A";
+              imports = [ { config._module.args.held = "B"; } ];
+            }
+            req
+          ];
+          function = [
+            { config._module.args.held = "A"; }
+            (_: { config._module.args.held = "B"; })
+            req
+          ];
+          equal = [
+            { config._module.args.held = "A"; }
+            { config._module.args.held = "A"; }
+            req
+          ];
+          other = [
+            { config._module.args.other = "A"; }
+            { config._module.args.other = "B"; }
+            { config._module.args.held = "H"; }
+            req
+          ];
+          forced = [
+            { config._module.args.held = "A"; }
+            { config._module.args.held = mkForce "B"; }
+            req
+          ];
+        };
+        program = h: builtins.mapAttrs (_: mods: read mods (on h)) rows;
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+          nixpkgs = builtins.mapAttrs (_: nixpkgs) rows;
+        };
+        expected =
+          let
+            v = {
+              twoModules = "refused";
+              importer = "refused";
+              function = "refused";
+              equal = "refused";
+              other = "H";
+              forced = "B";
+            };
+          in
+          {
+            guarded = v // {
+              forced = "refused";
+            };
+            plain = v;
+            nixpkgs = v;
+          };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {

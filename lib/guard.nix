@@ -221,6 +221,8 @@ let
               noArg a "and an aspect module's `_module.args` is not an attribute set this evaluation can read"
             else if ds == [ ] then
               noArg a "which no aspect module sets in `_module.args` (a module function's default for it is not used: the module system passes every argument it names from `_module.args`)"
+            else if builtins.length ds > 1 then
+              noArg a "which ${toString (builtins.length ds)} definitions set in `_module.args`, where the module system takes one"
             else if builtins.isAttrs x && x ? _type then
               noArg a "which an aspect module sets in `_module.args` with the property `${x._type}`, which the per-instance application does not resolve"
             else
