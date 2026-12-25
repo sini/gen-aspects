@@ -706,20 +706,25 @@ let
       # aspect is defined once, that is the reading main has always given. Where every definition is
       # a function of a coordinate the scope does not bind, main refused the reach; each definition is
       # now served for whom it says, so the module's content would go missing with no message. There,
-      # and only there, the aspect modules are asked what they make of the aspect with no definition
-      # of its own (`written`), and a class read of the reach refuses by name where some of it would
-      # survive: that class, or an `includes` list, the modules write that no instance there defines
-      # under a stronger priority (its `ranks`), as the module system ranks a module's definition
-      # against the aspect's own; with no instance there, all of it survives. A module's definition a
-      # stronger one outranks is dropped by the module system too, and does not refuse.
+      # and only there, the aspect modules are asked what they make of the aspect AS THE DEFINITIONS
+      # THERE MAKE IT (`seen`: every instance's entry at the scope, as definitions of the one aspect, as
+      # the module system has them), so a module that writes because of what a definition says
+      # (`mkIf (config.description == ..)`) is seen with what it says. A class read of the reach
+      # refuses by name where some of the modules' content would survive: that class, or an
+      # `includes` list, that no instance there defines under a stronger priority (its `ranks`), as
+      # the module system ranks a module's definition against the aspect's own; with no instance
+      # there, all of it survives. A module's definition a stronger one outranks is dropped by the
+      # module system too, and does not refuse.
       # THE QUESTION IS ASKED PER CLASS, WHERE THE CLASS IS READ. Whether to ask is structural: every
       # such reach, wherever there are aspect modules at all, carries one more instance of an id of
       # its own, which reaches nothing, lists nothing, and whose class `k` is `null` unless the
-      # modules' `k` (or their list) would be dropped, where it refuses. Reading nixos asks the modules
-      # about nixos and their list, never about home. The walk and the readers that list every
-      # vertex's sites read only its empty `includes`.
-      # A module that writes only because of what a definition says (`mkIf (config.tag != "")`) is
-      # not seen by this question.
+      # modules' `k` (or their list) would be dropped, where it refuses. Reading nixos asks about
+      # nixos and the list, never about home. The walk and the readers that list every vertex's
+      # sites read only its empty `includes`.
+      # ITS BOUND: the modules see the definitions without their classes and their `includes` (those
+      # are the definitions' own content, and an instance's list is already resolved), so a module
+      # whose condition reads `config.<a class>` or `config.includes` is asked without them. Asked
+      # so, one evaluation per scope answers every class (`fromModules`).
       mergedWith =
         a: vs:
         (aspectType cnf).merge (nodeData.${a}.meta.loc or [ "<guard-carrier>" ]) (
@@ -732,24 +737,39 @@ let
         _type = "override";
         inherit priority content;
       };
-      # the aspect as the modules alone make it, read one key at a time
-      written = builtins.mapAttrs (a: _: mergedWith a [ { } ]) defsOf;
-      # whether the modules' definition of `k` survives beside one at `priority` (null: none): beside
-      # n + 1 empty definitions at that priority, n module definitions that survive among themselves
-      # leave n + 1 standing only when all of them are outranked
+      # what the instances at the scope say, but for their classes and their lists
+      seen = ms: map (m: removeAttrs m.entry ([ "includes" ] ++ classKeysHere)) ms;
+      # how many of the modules' definitions of `k` stand among themselves, beside what the instances
+      # say: `e` is the one evaluation of the scope
+      fromModules =
+        e: k:
+        let
+          v = e.${k} or null;
+        in
+        if k == "includes" then
+          builtins.length (if v == null then [ ] else v)
+        else if hasClassContent v then
+          builtins.length (v.imports or [ v ])
+        else
+          0;
+      # whether they survive beside one at `priority` (null: none): beside n + 1 empty definitions at
+      # that priority, n module definitions leave n + 1 standing only when all of them are outranked
       survives =
-        a: k: priority:
+        a: ms: k: n: priority:
         priority == null
         || (
-          if k == "includes" then
-            (mergedWith a [ { includes = overriding priority [ ]; } ]).includes != [ ]
-          else
-            let
-              v = written.${a}.${k};
-              n = builtins.length (v.imports or [ v ]);
-              e = mergedWith a (builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1));
-            in
-            builtins.length (e.${k}.imports or [ ]) != n + 1
+          let
+            e = mergedWith a (
+              seen ms
+              ++ (
+                if k == "includes" then
+                  [ { includes = overriding priority [ ]; } ]
+                else
+                  builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
+              )
+            );
+          in
+          if k == "includes" then e.includes != [ ] else builtins.length (e.${k}.imports or [ ]) != n + 1
         );
       # Every instance at the scope is a definition of the one aspect, so the modules' definition
       # stands against the strongest of them, as `rivals` ranks them against each other.
@@ -762,13 +782,20 @@ let
           in
           if p != null && (acc == null || p < acc) then p else acc
         ) null ms;
-      lostAt =
-        a: ms: k:
+      # per scope: one evaluation, and the list's answer shared by every class
+      lostAtScope =
+        a: ms:
         let
-          w = written.${a};
+          e = mergedWith a (seen ms ++ [ { } ]);
+          dropped =
+            key:
+            let
+              n = fromModules e key;
+            in
+            n > 0 && survives a ms key n (strongestOf ms key);
+          list = dropped "includes";
         in
-        (hasClassContent (w.${k} or null) && survives a k (strongestOf ms k))
-        || ((w.includes or [ ]) != [ ] && survives a "includes" (strongestOf ms "includes"));
+        k: dropped k || list;
       unheldPart =
         s: a: ms:
         let
@@ -780,13 +807,14 @@ let
               s.sources
               nodeData.${a};
           refusal = throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ]));
+          lostAt = lostAtScope a ms;
         in
         {
           inherit (m) id formals;
           entry = {
             includes = [ ];
           }
-          // prelude.genAttrs classKeysHere (k: if lostAt a ms k then refusal else null);
+          // prelude.genAttrs classKeysHere (k: if lostAt k then refusal else null);
           scope = { };
           tuple = {
             context = builtins.intersectAttrs m.formals s.context;

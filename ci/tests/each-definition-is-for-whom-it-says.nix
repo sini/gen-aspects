@@ -240,6 +240,51 @@ in
         alone = { };
       };
     };
+    # A MODULE WHOSE WRITE DEPENDS ON WHAT A DEFINITION SAYS (the gate's conditional.nix and
+    # inverse.nix): the modules are asked about the aspect as the definitions there make it. With
+    # `==` the module writes M at h1, where nixpkgs has it, so the reach refuses; with `!=` it writes
+    # nothing there and the kit's answer stands. At `h0` nobody says "present". RED before: `eq.h1`
+    # false (silent) and `ne.h1` true (a right answer refused).
+    test-a-module-reads-what-the-definitions-say = {
+      expr =
+        let
+          refuses =
+            same:
+            let
+              module =
+                { config, name, ... }:
+                {
+                  nixos = genMerge.mkIf (name == "main" && (config.description == "present") == same) {
+                    marks = [ "M" ];
+                  };
+                };
+              r = relationWith [ module ] (main [
+                (has [ "user" ] ({ description = "present"; } // mark "k"))
+                (has [ "user" ] (mark "q"))
+              ]);
+            in
+            builtins.mapAttrs (
+              _: e:
+              !(builtins.tryEval (
+                builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+              )).success
+            ) r.reaches;
+        in
+        {
+          eq = refuses true;
+          ne = refuses false;
+        };
+      expected = {
+        eq = {
+          h0 = false;
+          h1 = true;
+        };
+        ne = {
+          h0 = true;
+          h1 = false;
+        };
+      };
+    };
     # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
     # throw, and both definitions write nixos: reading nixos of the reach asks the module about nixos
     # alone; the control reads home. RED before: reading nixos opened home.
