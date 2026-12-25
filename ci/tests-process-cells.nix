@@ -754,6 +754,57 @@ let
         r = (ga.projectionFacts cnf { root = level 1; }).registry;
       in
       builtins.deepSeq (builtins.attrNames r) (builtins.length (builtins.attrNames r));
+
+    # The containment's cost in depth (den-hoag-qkzaz): a chain of `n` entities, each its own level
+    # (an entity key is bound once along containment, so each binds its own key) and each held by a
+    # node scope binding its key. Every scope's descendants are checked, and the relation's
+    # function-free fields are forced. The value is the number of entities, `n`.
+    containment-depth =
+      let
+        d = builtins.fromJSON n;
+        is = builtins.genList (i: i) d;
+        nm = i: "s${toString i}";
+        key = i: "k${toString i}";
+        entity = i: identity.hashIdentity "entity" [ "name" ] (_: nm i);
+        nv = name: value: { inherit name value; };
+        rel =
+          ga.instancesFor { } { }
+            {
+              suppliers = builtins.listToAttrs (map (i: nv (entity i) { ${key i} = nm i; }) is);
+              containment = builtins.listToAttrs (
+                map (
+                  i:
+                  nv (nm i) {
+                    parent = if i > 0 then nm (i - 1) else null;
+                    key = key i;
+                    identity = entity i;
+                    marked = false;
+                    bindings = { };
+                  }
+                ) is
+              );
+            }
+            (
+              builtins.listToAttrs (
+                map (
+                  i:
+                  nv (nm i) {
+                    members = [ ];
+                    sources.${key i} = entity i;
+                  }
+                ) is
+              )
+            );
+      in
+      builtins.deepSeq {
+        inherit (rel)
+          innermost
+          reaches
+          nestedAt
+          declined
+          containment
+          ;
+      } (builtins.length (builtins.attrNames rel.containment));
   };
   childrenSites =
     arm:
