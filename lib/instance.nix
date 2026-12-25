@@ -332,67 +332,91 @@ let
         };
       # what an entity binds itself: its key, and the argument bindings declared at it
       ownOf = y: entities.${y}.bindings // { ${entities.${y}.key} = entities.${y}.identity; };
+      # The refusal of a key bound twice along the chain `up` (x first): walking up from x, the first
+      # ancestor `y` that binds a key already bound below it, where that key is `y`'s entity key or
+      # the entity key of one below it, names the lowest entity `z` binding the key. Reached only on a
+      # chain `chains` found clashing, so its walk over the whole chain is paid once, by the refusal.
+      clashOf =
+        up:
+        builtins.foldl'
+          (
+            acc: y:
+            let
+              below = acc.levels;
+              again = builtins.filter (
+                k: acc.sources ? ${k} && (k == entities.${y}.key || builtins.elem k below)
+              ) (builtins.attrNames (ownOf y));
+              k = builtins.head again;
+              z = prelude.findFirst (z: (ownOf z) ? ${k}) null up;
+            in
+            if again != [ ] then
+              throw "${edoor z}: entity key `${k}` is bound by '${z}' and again by its ancestor '${y}'; an entity key is bound once along containment (an argument binding re-declared there shadows)."
+            else
+              {
+                sources = ownOf y // acc.sources;
+                levels = below ++ [ entities.${y}.key ];
+              }
+          )
+          {
+            sources = { };
+            levels = [ ];
+          }
+          up;
       chains = builtins.mapAttrs (
         x: _:
         let
           up = map (p: p.key) (upOf x);
           top = entities.${prelude.last up};
+          e = entities.${x};
+          own = ownOf x;
+          # the parent's chain; acyclic whenever this one is, being its suffix
+          p = if e.parent == null then null else chains.${e.parent};
+          # Whether a key is bound twice along the chain where either binding is an entity's key:
+          # the parent's chain clashes, or x binds a key an ancestor binds and that key is x's own
+          # entity key or an ancestor's. A clash among the ancestors is the parent's; one through x
+          # pairs x with an ancestor, and every other binding of x's own key is an ancestor's.
+          clashes =
+            p != null
+            && (
+              p.clashes
+              || builtins.any (k: p.sources ? ${k} && (k == e.key || builtins.elem k p.levels)) (
+                builtins.attrNames own
+              )
+            );
         in
         if top.parent != null then
           throw "${edoor x}: its parent chain is a cycle through '${top.parent}'; containment is a forest."
         else
           {
-            inherit up;
+            inherit up clashes;
             # the entity's coordinate: its own key and argument bindings and every ancestor's. An
             # argument binding inherits down containment, and one re-declared below SHADOWS the
             # ancestor's for the re-declaring entity and its descendants, as a new binding id (gen-scope
             # `argumentBinding`, R10). An ENTITY key is a level and is bound once: a key bound twice
-            # along the chain refuses when either binding is an entity's key.
-            inherit
-              (builtins.foldl'
-                (
-                  acc: y:
-                  let
-                    below = acc.levels;
-                    again = builtins.filter (
-                      k: acc.sources ? ${k} && (k == entities.${y}.key || builtins.elem k below)
-                    ) (builtins.attrNames (ownOf y));
-                    k = builtins.head again;
-                    z = prelude.findFirst (z: (ownOf z) ? ${k}) null up;
-                  in
-                  if again != [ ] then
-                    throw "${edoor z}: entity key `${k}` is bound by '${z}' and again by its ancestor '${y}'; an entity key is bound once along containment (an argument binding re-declared there shadows)."
-                  else
-                    {
-                      sources = ownOf y // acc.sources;
-                      levels = below ++ [ entities.${y}.key ];
-                    }
-                )
-                {
-                  sources = { };
-                  levels = [ ];
-                }
-                up
-              )
-              sources
-              ;
+            # along the chain refuses when either binding is an entity's key. Built on the parent's
+            # coordinate, so each entity adds its own bindings once.
+            sources =
+              if clashes then
+                (clashOf up).sources
+              else if p == null then
+                own
+              else
+                p.sources // own;
             # the entity keys along the chain, the LEVELS a fan-out from an ancestor crosses
             levels = map (y: entities.${y}.key) up;
           }
       ) entities;
-      # the ancestors x reaches walking up, never leaving a marked entity
+      # the ancestors x reaches walking up, never leaving a marked entity: `up` after x, to the first
+      # marked entity inclusive
       reachUp =
         x:
         let
           up = chains.${x}.up;
-          go =
-            i:
-            if i >= builtins.length up || entities.${builtins.elemAt up (i - 1)}.marked then
-              [ ]
-            else
-              [ (builtins.elemAt up i) ] ++ go (i + 1);
+          len = builtins.length up;
+          # the first index past the reach: the end of the chain, or one past the first marked entity
+          endAt = i: if i >= len || entities.${builtins.elemAt up (i - 1)}.marked then i else endAt (i + 1);
         in
-        go 1;
+        builtins.genList (j: builtins.elemAt up (j + 1)) (endAt 1 - 1);
       # a descendant's tuple carries its whole coordinate, and `own`, the key it binds itself
       dTuple = builtins.mapAttrs (
         x: _: tupleOf (edoor x) { inherit (chains.${x}) sources; } // { inherit (chains.${x}) levels; }
@@ -445,12 +469,14 @@ let
           cands = builtins.attrValues (
             builtins.foldl' (acc: m: builtins.intersectAttrs m acc) (builtins.head maps) (builtins.tail maps)
           );
+          # The keys the tuple binds that the descendant binds to another source, in name order. Only
+          # entity keys can be rebound (a shadowing argument binding is the descendant's own), and the
+          # level test, linear in depth, runs last, on a key already found rebound.
           rebinds =
             d:
-            builtins.filter (k: t.sources ? ${k} && t.sources.${k} != d.sources.${k}) (
-              # only entity keys can be rebound; a shadowing argument binding is the descendant's own
-              builtins.filter (k: builtins.elem k d.levels) (builtins.attrNames d.sources)
-            );
+            builtins.filter (
+              k: d.sources ? ${k} && t.sources.${k} != d.sources.${k} && builtins.elem k d.levels
+            ) (builtins.attrNames t.sources);
           checked =
             d:
             if rebinds d == [ ] then

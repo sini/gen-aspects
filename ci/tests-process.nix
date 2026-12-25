@@ -599,6 +599,33 @@
           [ $((9 * (r80 - r10))) -le $((70 * (r10 - r1) + 630)) ] \
             || die registry-depth "the registry grows faster than linear in depth: $r1 / $r10 / $r80 thunks at d = 1 / 10 / 80"
 
+          # den-hoag-qkzaz: the containment is quadratic in depth, never more. depthAt <n> runs
+          # `containment-depth` on a chain of n entities and leaves `thunks` set, read as above.
+          depthAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm containment-depth "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die containment-depth "n=$1: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die containment-depth "n=$1: expected $1 entities, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die containment-depth "n=$1: could not measure, no statistics written"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die containment-depth "n=$1: could not measure, no nrThunks in the statistics"
+          }
+          depthAt 25; c1=$thunks
+          depthAt 50; c2=$thunks
+          depthAt 100; c3=$thunks
+          depthAt 200; c4=$thunks
+          echo "containment-depth: thunks $c1 / $c2 / $c3 / $c4 at n = 25 / 50 / 100 / 200"
+          # The derived view holds the chain's n(n-1)/2 (ancestor, descendant) pairs, so the cost may be
+          # quadratic in depth: each doubling's increment at most 4x the one before, which a quadratic with
+          # a positive linear term stays under. The increments grow 3.19x and 3.49x, the same counts on all
+          # three evaluators. Re-walking the chain per entity or per (scope, descendant) pair is cubic: the
+          # descendant check testing every key of the descendant against its levels reads 6.28x and 7.16x.
+          [ $((c2 - c1)) -gt 0 ] || die containment-depth "could not measure: no growth from n = 25 to 50 ($c1 / $c2)"
+          [ $((c3 - c2)) -le $((4 * (c2 - c1))) ] && [ $((c4 - c3)) -le $((4 * (c3 - c2))) ] \
+            || die containment-depth "thunks grow faster than quadratic in depth: $c1 / $c2 / $c3 / $c4 at n = 25 / 50 / 100 / 200"
+
           # den-hoag-vt1wn (lib/walk.nix): H3 keeps its finite answer, and the walk's open limitations
           # (S1, S3, S4) still die on the stack-overflow channel, which tryEval cannot contain, so each
           # is witnessed in its own process. A limitation that answers fails its cell: it is never
@@ -618,8 +645,8 @@
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "118" ] || die runner "expected 118 evaluations, ran $ran"
-          echo "tests-process: 31 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "122" ] || die runner "expected 122 evaluations, ran $ran"
+          echo "tests-process: 32 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
