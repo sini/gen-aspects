@@ -1086,45 +1086,173 @@ let
   # MUTANT MB (32jgz v1.1): the view's declared defaults, evaluated at the aspect's OWN name (gen-merge
   # `declaredOptions`, declarations without values), read lazily per key: the declaration evaluation
   # runs only where a module reads a key no definition sets.
-  amViewWith =
-    sub: declaredKeys: loc:
+  # C1 (theory's ruling, arm (a)): the declarations are evaluated per position with the module view as their
+  # `config`, as nixpkgs evaluates a submodule's declarations against its final config, so an `apply` or `default`
+  # that reads `config` reads the instance's value, never the declaration-time placeholder. The view reaches a
+  # declaring module through one special argument: each module function taking `config` is wrapped ONCE per
+  # aspect type to read its `config` from it, so a position pays one argument, not a pass over the modules.
+  amViewArg = "__genAspectsView";
+  amViewWrap =
+    m0:
     let
-      D = merge.declaredOptions {
-        specialArgs.name = prelude.last loc;
-        prefix = loc;
-      } sub.getSubModules;
+      m =
+        if builtins.isPath m0 || (builtins.isString m0 && builtins.substring 0 1 m0 == "/") then
+          {
+            _file = toString m0;
+            imports = [ (import m0) ];
+          }
+        else
+          m0;
+      res =
+        r:
+        if builtins.isAttrs r && builtins.isList (r.imports or null) then
+          r // { imports = map amViewWrap r.imports; }
+        else
+          r;
+      fa = prelude.functionArgs m;
+    in
+    if prelude.isFunction m then
+      if fa ? config then
+        {
+          __functionArgs = removeAttrs fa [ "config" ] // {
+            ${amViewArg} = false;
+          };
+          __functor =
+            _: args:
+            res (
+              m (
+                removeAttrs args [ amViewArg ]
+                // {
+                  config = args.${amViewArg};
+                }
+              )
+            );
+        }
+      else if fa == { } then
+        m
+      else
+        {
+          __functionArgs = fa;
+          __functor = _: args: res (m args);
+        }
+    else
+      res m;
+  # `srcs` are the aspect-module sources (`amSourcesWith`). Only an option one of them declares can read `config`
+  # (the aspect type's own and the schema's declarations are closed records), so a type none of whose sources declares
+  # an option keeps the plain declaration evaluation and pays nothing per position; which it is, is read once per type
+  # from the sources' own declarations (a source whose declarations cannot be read counts as declaring).
+  amViewWith =
+    sub: declaredKeys: srcs:
+    let
+      mods = map amViewWrap sub.getSubModules;
+      declaring =
+        srcs != [ ]
+        && (
+          let
+            r = builtins.tryEval (
+              builtins.any (k: k != "_module" && k != "_freeformOptions") (
+                builtins.attrNames (
+                  merge.declaredOptions {
+                    specialArgs.name = "‹name›";
+                    prefix = [ ];
+                  } srcs
+                )
+              )
+            );
+          in
+          !r.success || r.value
+        );
     in
     {
-      defaults =
-        prelude.mapAttrs (
-          k: o:
-          (D.${k} or o).default
-            or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
-        ) declaredKeys
-        // {
-          name = prelude.last loc;
-        };
-      # a declared key's value as its option gives it: the instance's value, as one definition, through the
-      # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result), both read from
-      # the position's own declaration evaluation `D`, so a type or `apply` that reads `name` reads this
-      # aspect's name, never the aspect type's placeholder
-      typed =
-        k: v:
+      inherit declaring;
+      # a type none of whose sources declares: the declarations need no view
+      at0 =
+        loc:
         let
-          o = D.${k} or declaredKeys.${k} or null;
-          f = if builtins.isAttrs o && (o.apply or null) != null then o.apply else (x: x);
+          D = merge.declaredOptions {
+            specialArgs.name = prelude.last loc;
+            prefix = loc;
+          } sub.getSubModules;
         in
-        if builtins.isAttrs o && o ? type && builtins.isAttrs o.type && o.type ? merge then
-          f (
-            o.type.merge (loc ++ [ k ]) [
-              {
-                file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
-                value = v;
-              }
-            ]
-          )
-        else
-          v;
+        {
+          defaults =
+            prelude.mapAttrs (
+              k: o:
+              (D.${k} or o).default
+                or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
+            ) declaredKeys
+            // {
+              name = prelude.last loc;
+            };
+          # a declared key's value as its option gives it: the instance's value, as one definition, through the
+          # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result), both read from
+          # the position's own declaration evaluation `D`, so a type or `apply` that reads `name` or `config` reads
+          # this aspect's, never the aspect type's placeholder. The value is handed over once: a value already through
+          # `typed` is never typed again.
+          typed =
+            k: v:
+            let
+              o = D.${k} or declaredKeys.${k} or null;
+              f = if builtins.isAttrs o && (o.apply or null) != null then o.apply else (x: x);
+            in
+            if builtins.isAttrs o && o ? type && builtins.isAttrs o.type && o.type ? merge then
+              f (
+                o.type.merge (loc ++ [ k ]) [
+                  {
+                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
+                    value = v;
+                  }
+                ]
+              )
+            else
+              v;
+        };
+      # the declarations evaluated with `view` as their `config`. The record is written out twice, not shared
+      # through a helper, so that `at0` costs a position exactly what the view cost before C1.
+      at =
+        loc: view:
+        let
+          D = merge.declaredOptions {
+            specialArgs = {
+              name = prelude.last loc;
+              ${amViewArg} = view;
+            };
+            prefix = loc;
+          } mods;
+        in
+        {
+          defaults =
+            prelude.mapAttrs (
+              k: o:
+              (D.${k} or o).default
+                or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
+            ) declaredKeys
+            // {
+              name = prelude.last loc;
+            };
+          # a declared key's value as its option gives it: the instance's value, as one definition, through the
+          # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result), both read from
+          # the position's own declaration evaluation `D`, so a type or `apply` that reads `name` or `config` reads
+          # this aspect's, never the aspect type's placeholder. The value is handed over once: a value already through
+          # `typed` is never typed again.
+          typed =
+            k: v:
+            let
+              o = D.${k} or declaredKeys.${k} or null;
+              f = if builtins.isAttrs o && (o.apply or null) != null then o.apply else (x: x);
+            in
+            if builtins.isAttrs o && o ? type && builtins.isAttrs o.type && o.type ? merge then
+              f (
+                o.type.merge (loc ++ [ k ]) [
+                  {
+                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
+                    value = v;
+                  }
+                ]
+              )
+            else
+              v;
+        };
     };
   # OQ6 (MB): every module source T4's aspect submodule applies, in its import order
   amSourcesWith =
@@ -1600,7 +1728,7 @@ let
             # one), and every module source T4's submodule applies. Only as a function of the position: an
             # attrset here would hold a refusal per key without a default, and the carrier, used as a value,
             # would throw where it is forced whole
-            optionViewAt = amViewWith sub declaredKeys;
+            optionViewAt = amViewWith sub declaredKeys (amSourcesWith cnf);
             amSources = amSourcesWith cnf;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built.fragments;
@@ -1999,7 +2127,7 @@ let
                   # defaults only as a function of the position: a guard is a value, and forcing it whole
                   # (`deepSeq`, a comparison, a door's output) must not meet a per-key refusal
                   inherit (guardVocab) classKeys declared;
-                  optionViewAt = amViewWith sub declaredKeys;
+                  optionViewAt = amViewWith sub declaredKeys (amSourcesWith cnf);
                   amSources = amSourcesWith cnf;
                 };
               };

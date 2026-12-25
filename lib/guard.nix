@@ -304,10 +304,18 @@ let
       # option's defaulted field is there (den-hoag-32jgz F7). A guard or carrier HELD BY VALUE anywhere inside a
       # key's value (an attrset, a list, a typed aspect, a function's result) is refused by name where read: it
       # fires on its own, so its value is not known here (F6, theory F1's rule one level further).
-      # `viewAt l` is the position's record `{ defaults; typed; }`; `V` is the one for `loc`.
+      # `viewAt` is the aspect type's `{ declaring; at0; at; }` (lib/types.nix `amViewWith`): `at0 l` is the position's
+      # record `{ defaults; typed; }`, and where an aspect-module source declares an option, `at l cfg` is the record
+      # whose declarations read `cfg` as their `config` (C1, nixpkgs' answer), handed the view being built, so an
+      # `apply` or `default` reading `config` reads this instance's. `V` is the one for `loc`.
       amNoView = {
         defaults = { };
         typed = _: x: x;
+      };
+      amNoViewAt = {
+        declaring = false;
+        at0 = _: amNoView;
+        at = _: _: amNoView;
       };
       amWalk =
         at: x:
@@ -357,10 +365,19 @@ let
                 e
             ) x
           else if !(builtins.elem k declared) && builtins.isAttrs x && !(x ? _type) && !(x ? outPath) then
-            let
-              W = viewAt at;
-            in
-            amViewOf declared viewAt at W (W.defaults // x)
+            (
+              if viewAt.declaring then
+                let
+                  V = viewAt.at at self;
+                  self = amViewOf declared viewAt at V (V.defaults // x);
+                in
+                self
+              else
+                let
+                  V = viewAt.at0 at;
+                in
+                amViewOf declared viewAt at V (V.defaults // x)
+            )
           else if builtins.elem k declared then
             V.typed k (amWalk at x)
           else
@@ -630,7 +647,7 @@ let
             # 32jgz content half: the aspect modules at the reached instance, and at each nested authored position
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            viewAt = g.meta.optionViewAt or (_: amNoView);
+            viewAt = g.meta.optionViewAt or amNoViewAt;
             modsAt =
               l: fin: authored:
               map
@@ -642,10 +659,17 @@ let
                 (
                   amShape declaredG authored l args.context (
                     amSrcDefsIn gMods l (
-                      let
-                        V = viewAt l;
-                      in
-                      amViewOf declaredG viewAt l V (V.defaults // fin)
+                      if viewAt.declaring then
+                        let
+                          V = viewAt.at l self;
+                          self = amViewOf declaredG viewAt l V (V.defaults // fin);
+                        in
+                        self
+                      else
+                        let
+                          V = viewAt.at0 l;
+                        in
+                        amViewOf declaredG viewAt l V (V.defaults // fin)
                     )
                   )
                 );
@@ -723,7 +747,7 @@ let
             # content law; every other key of the body stays as fired
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            viewAt = g.meta.optionViewAt or (_: amNoView);
+            viewAt = g.meta.optionViewAt or amNoViewAt;
             modsAt =
               l: fin: authored:
               map
@@ -735,10 +759,17 @@ let
                 (
                   amShape declaredG authored l args.context (
                     amSrcDefsIn gMods l (
-                      let
-                        V = viewAt l;
-                      in
-                      amViewOf declaredG viewAt l V (V.defaults // fin)
+                      if viewAt.declaring then
+                        let
+                          V = viewAt.at l self;
+                          self = amViewOf declaredG viewAt l V (V.defaults // fin);
+                        in
+                        self
+                      else
+                        let
+                          V = viewAt.at0 l;
+                        in
+                        amViewOf declaredG viewAt l V (V.defaults // fin)
                     )
                   )
                 );

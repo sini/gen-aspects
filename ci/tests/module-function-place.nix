@@ -1552,6 +1552,337 @@ in
             nixpkgs = v;
           };
       };
+    # An option an aspect module declares, whose `apply` or `default` reads `config`, reads the INSTANCE's config
+    # beside a guard (the declarations are evaluated per position with the module view as their `config`), as without
+    # a guard and in nixpkgs' submodule. RED before: the declaration-time config, `other`'s default "o1" where the
+    # instance sets "o2".
+    test-a-declared-options-apply-reads-the-instances-config =
+      let
+        decl =
+          M:
+          { config, ... }:
+          {
+            options.other = M.mkOption {
+              type = M.types.listOf M.types.str;
+              default = [ "o1" ];
+            };
+            options.tag = M.mkOption {
+              type = M.types.listOf M.types.str;
+              default = [ "d" ];
+              apply = x: x ++ config.other;
+            };
+            options.dflt = M.mkOption {
+              type = M.types.listOf M.types.str;
+              default = [ "d" ] ++ config.other;
+            };
+          };
+        wOpt =
+          M:
+          M.mkOption {
+            type = M.types.raw;
+            default = "none";
+          };
+        ks = keySemantics // {
+          w = {
+            category = "channel";
+            option = wOpt genMerge;
+          };
+        };
+        rdTag = { config, ... }: { config.w = config.tag; };
+        rdDflt = { config, ... }: { config.w = config.dflt; };
+        rdSub = { config, ... }: { config.w = config.sub.tag; };
+        read =
+          m: defs:
+          let
+            mods = [
+              (decl genMerge)
+              m
+            ];
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = mods;
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          m: def:
+          (lib.evalModules {
+            modules = [
+              {
+                options.aspects = lib.mkOption {
+                  type = lib.types.attrsOf (
+                    lib.types.submodule [
+                      (decl lib)
+                      { options.w = wOpt lib; }
+                      m
+                    ]
+                  );
+                };
+                config.aspects.main = def;
+              }
+            ];
+          }).config.aspects.main.w;
+        program = h: {
+          set = read rdTag [
+            {
+              tag = [ "l" ];
+              other = [ "o2" ];
+            }
+            (h (L "g"))
+          ];
+          unset = read rdTag [
+            (L "p" // { other = [ "o2" ]; })
+            (h (L "g"))
+          ];
+          lone = read rdTag [
+            (h (
+              L "g"
+              // {
+                tag = [ "l" ];
+                other = [ "o2" ];
+              }
+            ))
+          ];
+          default = read rdDflt [
+            (L "p" // { other = [ "o2" ]; })
+            (h (L "g"))
+          ];
+          nested = read rdSub [
+            {
+              sub = {
+                tag = [ "l" ];
+                other = [ "o2" ];
+              };
+            }
+            (h (L "g"))
+          ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+          nixpkgs = {
+            set = nixpkgs rdTag {
+              tag = [ "l" ];
+              other = [ "o2" ];
+            };
+            unset = nixpkgs rdTag { other = [ "o2" ]; };
+            default = nixpkgs rdDflt { other = [ "o2" ]; };
+          };
+        };
+        expected =
+          let
+            v = {
+              set = [
+                "l"
+                "o2"
+              ];
+              unset = [
+                "d"
+                "o2"
+              ];
+              lone = [
+                "l"
+                "o2"
+              ];
+              default = [
+                "d"
+                "o2"
+              ];
+              nested = [
+                "l"
+                "o2"
+              ];
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+            nixpkgs = removeAttrs v [
+              "lone"
+              "nested"
+            ];
+          };
+      };
+    # A declared key reaches a module's `config` through its option's `apply` exactly ONCE, whichever way the value
+    # arrives (a definition beside the guard, the default, the lone guard's body, the guard body beside a plain
+    # definition, a nested aspect's default, a submodule option's value): an `apply` that appends "z" shows one "z", as
+    # without a guard and in nixpkgs. RED if any path hands a finished value through `apply` again.
+    test-a-declared-options-apply-runs-once-per-value =
+      let
+        decl =
+          M:
+          { ... }:
+          {
+            options.tag = M.mkOption {
+              type = M.types.listOf M.types.str;
+              default = [ "d" ];
+              apply = x: x ++ [ "z" ];
+            };
+            options.sf = M.mkOption {
+              type = M.types.submodule {
+                options.a = M.mkOption {
+                  type = M.types.str;
+                  default = "A";
+                };
+              };
+              default = { };
+              apply = x: x // { a = x.a + "z"; };
+            };
+          };
+        wOpt =
+          M:
+          M.mkOption {
+            type = M.types.raw;
+            default = "none";
+          };
+        ks = keySemantics // {
+          w = {
+            category = "channel";
+            option = wOpt genMerge;
+          };
+        };
+        rdTag = { config, ... }: { config.w = config.tag; };
+        rdSub = { config, ... }: { config.w = config.sub.tag; };
+        rdSf = { config, ... }: { config.w = config.sf.a; };
+        read =
+          m: defs:
+          let
+            mods = [
+              (decl genMerge)
+              m
+            ];
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = mods;
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          m: def:
+          (lib.evalModules {
+            modules = [
+              {
+                options.aspects = lib.mkOption {
+                  type = lib.types.attrsOf (
+                    lib.types.submodule [
+                      (decl lib)
+                      { options.w = wOpt lib; }
+                      m
+                    ]
+                  );
+                };
+                config.aspects.main = def;
+              }
+            ];
+          }).config.aspects.main.w;
+        program = h: {
+          set = read rdTag [
+            { tag = [ "l" ]; }
+            (h (L "g"))
+          ];
+          unset = read rdTag [
+            (L "p")
+            (h (L "g"))
+          ];
+          lone = read rdTag [ (h (L "g" // { tag = [ "l" ]; })) ];
+          inBody = read rdTag [
+            (L "p")
+            (h (L "g" // { tag = [ "l" ]; }))
+          ];
+          nested = read rdSub [
+            { sub.nixos.l = [ "s" ]; }
+            (h (L "g"))
+          ];
+          submodule = read rdSf [
+            { sf.a = "x"; }
+            (h (L "g"))
+          ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+          nixpkgs = {
+            set = nixpkgs rdTag { tag = [ "l" ]; };
+            unset = nixpkgs rdTag { };
+            submodule = nixpkgs rdSf { sf.a = "x"; };
+          };
+        };
+        expected =
+          let
+            v = {
+              set = [
+                "l"
+                "z"
+              ];
+              unset = [
+                "d"
+                "z"
+              ];
+              lone = [
+                "l"
+                "z"
+              ];
+              inBody = [
+                "l"
+                "z"
+              ];
+              nested = [
+                "d"
+                "z"
+              ];
+              submodule = "xz";
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+            nixpkgs = {
+              inherit (v) set unset submodule;
+            };
+          };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {
