@@ -608,7 +608,7 @@ let
             p = partsAt s a;
             ms = rivals a p.parts;
           in
-          ms ++ prelude.optional (p.heldByNone && dropsModuleContent a ms) (unheldPart s a)
+          ms ++ prelude.optional (p.heldByNone && (cnf.aspectModules or [ ]) != [ ]) (unheldPart s a ms)
         else if admits s a then
           [ (mintOne a s) ]
         else
@@ -707,14 +707,17 @@ let
       # a function of a coordinate the scope does not bind, main refused the reach; each definition is
       # now served for whom it says, so the module's content would go missing with no message. There,
       # and only there, the aspect modules are asked what they make of the aspect with no definition
-      # of its own (`written`), and the reach refuses by name where some of it would survive: a class
-      # or `includes` the modules write that no instance there defines under a stronger priority (its
-      # `ranks`), as the module system ranks a module's definition against the aspect's own; with no
-      # instance there, all of it survives. A module's definition a stronger one outranks is dropped
-      # by the module system too, and does not refuse.
-      # The refusal is an instance that reaches nothing and whose every class value throws, so the
-      # walk and the readers that list every vertex's sites, shared by every node, never force it; it
-      # stands beside the definitions' instances, and a node that reads a class of the reach refuses.
+      # of its own (`written`), and a class read of the reach refuses by name where some of it would
+      # survive: that class, or an `includes` list, the modules write that no instance there defines
+      # under a stronger priority (its `ranks`), as the module system ranks a module's definition
+      # against the aspect's own; with no instance there, all of it survives. A module's definition a
+      # stronger one outranks is dropped by the module system too, and does not refuse.
+      # THE QUESTION IS ASKED PER CLASS, WHERE THE CLASS IS READ. Whether to ask is structural: every
+      # such reach, wherever there are aspect modules at all, carries one more instance of an id of
+      # its own, which reaches nothing, lists nothing, and whose class `k` is `null` unless the
+      # modules' `k` (or their list) would be dropped, where it refuses. Reading nixos asks the modules
+      # about nixos and their list, never about home. The walk and the readers that list every
+      # vertex's sites read only its empty `includes`.
       # A module that writes only because of what a definition says (`mkIf (config.tag != "")`) is
       # not seen by this question.
       mergedWith =
@@ -729,19 +732,8 @@ let
         _type = "override";
         inherit priority content;
       };
-      written = builtins.mapAttrs (
-        a: _:
-        let
-          e = mergedWith a [ { } ];
-          classes = builtins.filter (k: hasClassContent (e.${k} or null)) classKeysHere;
-        in
-        {
-          inherit classes;
-          # how many of the modules' definitions of each class survive among themselves
-          count = prelude.genAttrs classes (k: builtins.length (e.${k}.imports or [ e.${k} ]));
-          includes = (e.includes or [ ]) != [ ];
-        }
-      ) defsOf;
+      # the aspect as the modules alone make it, read one key at a time
+      written = builtins.mapAttrs (a: _: mergedWith a [ { } ]) defsOf;
       # whether the modules' definition of `k` survives beside one at `priority` (null: none): beside
       # n + 1 empty definitions at that priority, n module definitions that survive among themselves
       # leave n + 1 standing only when all of them are outranked
@@ -753,43 +745,48 @@ let
             (mergedWith a [ { includes = overriding priority [ ]; } ]).includes != [ ]
           else
             let
-              n = written.${a}.count.${k};
+              v = written.${a}.${k};
+              n = builtins.length (v.imports or [ v ]);
               e = mergedWith a (builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1));
             in
             builtins.length (e.${k}.imports or [ ]) != n + 1
         );
       # Every instance at the scope is a definition of the one aspect, so the modules' definition
       # stands against the strongest of them, as `rivals` ranks them against each other.
-      dropsModuleContent =
-        a: ms:
+      strongestOf =
+        ms: k:
+        builtins.foldl' (
+          acc: m:
+          let
+            p = if m ? ranks then m.ranks k else null;
+          in
+          if p != null && (acc == null || p < acc) then p else acc
+        ) null ms;
+      lostAt =
+        a: ms: k:
         let
           w = written.${a};
-          strongest =
-            k:
-            builtins.foldl' (
-              acc: m:
-              let
-                p = if m ? ranks then m.ranks k else null;
-              in
-              if p != null && (acc == null || p < acc) then p else acc
-            ) null ms;
         in
-        builtins.any (k: survives a k (strongest k)) (w.classes ++ prelude.optional w.includes "includes");
+        (hasClassContent (w.${k} or null) && survives a k (strongestOf ms k))
+        || ((w.includes or [ ]) != [ ] && survives a "includes" (strongestOf ms "includes"));
       unheldPart =
-        s: a:
+        s: a: ms:
         let
-          # an id of its own, so no instance of the aspect's definitions at the scope stands for it
-          m = mintAt { } "${aspectIdOf.${a}}/unheld" s.context s.sources nodeData.${a};
+          # an id of its own and of this scope's: what it refuses depends on the instances here, so no
+          # instance of the aspect's definitions, nor its refusal at another scope, stands for it
+          m =
+            mintAt { } "${aspectIdOf.${a}}/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}"
+              s.context
+              s.sources
+              nodeData.${a};
+          refusal = throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ]));
         in
         {
           inherit (m) id formals;
-          # an entry with no list whose every class refuses: the relation's readers that list every
-          # vertex's sites (gen-delivery's content index) read its `includes`, and only a class read
-          # reaches the refusal
           entry = {
             includes = [ ];
           }
-          // prelude.genAttrs classKeysHere (_: throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ])));
+          // prelude.genAttrs classKeysHere (k: if lostAt a ms k then refusal else null);
           scope = { };
           tuple = {
             context = builtins.intersectAttrs m.formals s.context;

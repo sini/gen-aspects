@@ -50,13 +50,17 @@ let
   mark = n: { nixos.marks = [ n ]; };
   has = ks: guard (pred.all (map pred.has ks));
   relationOf = relationWith [ ];
-  # `modules`: the aspect modules (`cnf.aspectModules`)
-  relationWith =
-    modules: defs:
+  # `modules`: the aspect modules (`cnf.aspectModules`); `extra`: more of `cnf`
+  relationWith = relationIn { };
+  relationIn =
+    extra: modules: defs:
     let
-      cnf' = cnf // {
-        aspectModules = modules;
-      };
+      cnf' =
+        cnf
+        // extra
+        // {
+          aspectModules = modules;
+        };
       values =
         (mkSchemaEval {
           inherit (cnf') nodeKinds keySemantics aspectModules;
@@ -234,6 +238,55 @@ in
           ]
         ];
         alone = { };
+      };
+    };
+    # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
+    # throw, and both definitions write nixos: reading nixos of the reach asks the module about nixos
+    # alone; the control reads home. RED before: reading nixos opened home.
+    test-a-module-is-asked-about-the-class-read = {
+      expr =
+        let
+          module =
+            { name, ... }:
+            {
+              home = genMerge.mkIf (name == "main" && throw "the home condition was opened") {
+                marks = [ "hidden" ];
+              };
+            };
+          r =
+            relationIn
+              {
+                keySemantics = cnf.keySemantics // {
+                  home.category = "class";
+                };
+              }
+              [ module ]
+              (main [
+                (has [ "user" ] (mark "k"))
+                (has [ "user" ] (mark "q"))
+              ]);
+          opens =
+            k:
+            builtins.mapAttrs (
+              _: e:
+              !(builtins.tryEval (
+                builtins.deepSeq (map (i: r.vertices.${i}.entry.${k} or null) (e.main or [ ])) null
+              )).success
+            ) r.reaches;
+        in
+        {
+          nixos = opens "nixos";
+          home = opens "home";
+        };
+      expected = {
+        nixos = {
+          h0 = false;
+          h1 = false;
+        };
+        home = {
+          h0 = true;
+          h1 = true;
+        };
       };
     };
     # AN ASPECT MODULE BESIDE DEFINITIONS THAT ARE ALL FUNCTIONS OF THE USER. A carrier is no aspect
