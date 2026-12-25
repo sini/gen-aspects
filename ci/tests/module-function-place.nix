@@ -1583,10 +1583,16 @@ in
     # instance sets "o2".
     test-a-declared-options-apply-reads-the-instances-config =
       let
-        decl =
-          M:
-          { config, ... }:
-          {
+        # `form` writes the declaring module: with a named `config` formal, through an @-pattern, or with no formals
+        forms = {
+          named = body: { config, ... }: body config;
+          atPattern = body: { ... }@a: body a.config;
+          namedAt = body: { name, ... }@a: body a.config;
+          bare = body: a: body a.config;
+        };
+        declAs =
+          form: M:
+          forms.${form} (config: {
             options.other = M.mkOption {
               type = M.types.listOf M.types.str;
               default = [ "o1" ];
@@ -1600,7 +1606,8 @@ in
               type = M.types.listOf M.types.str;
               default = [ "d" ] ++ config.other;
             };
-          };
+          });
+        decl = declAs "named";
         wOpt =
           M:
           M.mkOption {
@@ -1616,11 +1623,11 @@ in
         rdTag = { config, ... }: { config.w = config.tag; };
         rdDflt = { config, ... }: { config.w = config.dflt; };
         rdSub = { config, ... }: { config.w = config.sub.tag; };
-        read =
-          m: defs:
+        readAs =
+          form: m: defs:
           let
             mods = [
-              (decl genMerge)
+              (declAs form genMerge)
               m
             ];
             a =
@@ -1648,15 +1655,16 @@ in
             );
           in
           if t.success then t.value else "refused";
-        nixpkgs =
-          m: def:
+        read = readAs "named";
+        nixpkgsAs =
+          form: m: def:
           (lib.evalModules {
             modules = [
               {
                 options.aspects = lib.mkOption {
                   type = lib.types.attrsOf (
                     lib.types.submodule [
-                      (decl lib)
+                      (declAs form lib)
                       { options.w = wOpt lib; }
                       m
                     ]
@@ -1666,47 +1674,77 @@ in
               }
             ];
           }).config.aspects.main.w;
-        program = h: {
-          set = read rdTag [
-            {
-              tag = [ "l" ];
-              other = [ "o2" ];
-            }
-            (h (L "g"))
-          ];
-          unset = read rdTag [
-            (L "p" // { other = [ "o2" ]; })
-            (h (L "g"))
-          ];
-          lone = read rdTag [
-            (h (
-              L "g"
-              // {
+        nixpkgs = nixpkgsAs "named";
+        program =
+          h:
+          {
+            set = read rdTag [
+              {
                 tag = [ "l" ];
                 other = [ "o2" ];
               }
-            ))
-          ];
-          default = read rdDflt [
-            (L "p" // { other = [ "o2" ]; })
-            (h (L "g"))
-          ];
-          nested = read rdSub [
-            {
-              sub = {
-                tag = [ "l" ];
-                other = [ "o2" ];
-              };
-            }
-            (h (L "g"))
-          ];
-        };
+              (h (L "g"))
+            ];
+            unset = read rdTag [
+              (L "p" // { other = [ "o2" ]; })
+              (h (L "g"))
+            ];
+            lone = read rdTag [
+              (h (
+                L "g"
+                // {
+                  tag = [ "l" ];
+                  other = [ "o2" ];
+                }
+              ))
+            ];
+            default = read rdDflt [
+              (L "p" // { other = [ "o2" ]; })
+              (h (L "g"))
+            ];
+            nested = read rdSub [
+              {
+                sub = {
+                  tag = [ "l" ];
+                  other = [ "o2" ];
+                };
+              }
+              (h (L "g"))
+            ];
+            # a declaring module that reaches `config` without a named formal (RED before the wrap covered it: "o1")
+          }
+          // builtins.listToAttrs (
+            map
+              (form: {
+                name = form;
+                value = readAs form rdTag [
+                  {
+                    tag = [ "l" ];
+                    other = [ "o2" ];
+                  }
+                  (h (L "g"))
+                ];
+              })
+              [
+                "atPattern"
+                "namedAt"
+                "bare"
+              ]
+          );
       in
       {
         expr = {
           guarded = program g;
           plain = program id;
           nixpkgs = {
+            atPattern = nixpkgsAs "atPattern" rdTag {
+              tag = [ "l" ];
+              other = [ "o2" ];
+            };
+            bare = nixpkgsAs "bare" rdTag {
+              tag = [ "l" ];
+              other = [ "o2" ];
+            };
             set = nixpkgs rdTag {
               tag = [ "l" ];
               other = [ "o2" ];
@@ -1738,6 +1776,18 @@ in
                 "l"
                 "o2"
               ];
+              atPattern = [
+                "l"
+                "o2"
+              ];
+              namedAt = [
+                "l"
+                "o2"
+              ];
+              bare = [
+                "l"
+                "o2"
+              ];
             };
           in
           {
@@ -1746,6 +1796,7 @@ in
             nixpkgs = removeAttrs v [
               "lone"
               "nested"
+              "namedAt"
             ];
           };
       };

@@ -1089,8 +1089,8 @@ let
   # C1 (theory's ruling, arm (a)): the declarations are evaluated per position with the module view as their
   # `config`, as nixpkgs evaluates a submodule's declarations against its final config, so an `apply` or `default`
   # that reads `config` reads the instance's value, never the declaration-time placeholder. The view reaches a
-  # declaring module through one special argument: each module function taking `config` is wrapped ONCE per
-  # aspect type to read its `config` from it, so a position pays one argument, not a pass over the modules.
+  # declaring module through one special argument: each module function is wrapped once per guard record that
+  # carries the view (its `meta`), never per position, to read its `config` from it.
   amViewArg = "__genAspectsView";
   amViewWrap =
     m0:
@@ -1111,30 +1111,25 @@ let
           r;
       fa = prelude.functionArgs m;
     in
+    # Every module function is wrapped, whatever its formals: one written with `config`, one that reaches `config`
+    # through an @-pattern (`{ name, ... }@a`, `{ ... }@a`) or one written without formals (`args:`). Each receives the
+    # argument set gen-merge hands it, with `config` replaced by the view.
     if prelude.isFunction m then
-      if fa ? config then
-        {
-          __functionArgs = removeAttrs fa [ "config" ] // {
-            ${amViewArg} = false;
-          };
-          __functor =
-            _: args:
-            res (
-              m (
-                removeAttrs args [ amViewArg ]
-                // {
-                  config = args.${amViewArg};
-                }
-              )
-            );
-        }
-      else if fa == { } then
-        m
-      else
-        {
-          __functionArgs = fa;
-          __functor = _: args: res (m args);
-        }
+      {
+        __functionArgs = removeAttrs fa [ "config" ] // {
+          ${amViewArg} = false;
+        };
+        __functor =
+          _: args:
+          let
+            base = removeAttrs args [ amViewArg ];
+          in
+          res (
+            m (
+              if fa ? config || fa == { } || base ? config then base // { config = args.${amViewArg}; } else base
+            )
+          );
+      }
     else
       res m;
   # Only an option an aspect-module source (`amSourcesWith`) declares can read `config` (the aspect type's own and the
