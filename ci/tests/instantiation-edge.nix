@@ -328,6 +328,7 @@ in
           "innermost"
           "instantiates"
           "nestedAt"
+          "outranked"
           "reaches"
           "vertices"
         ];

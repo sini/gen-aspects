@@ -224,6 +224,41 @@ let
                   }) kept
                 );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
+            # The priority under which this instance defines `k`, null where it does not: the other
+            # definitions of the aspect, which stand in instances of their own, are ranked against
+            # it (lib/instance.nix `rivals`).
+            ranks =
+              k:
+              let
+                least =
+                  ps:
+                  if ps == [ ] then null else builtins.foldl' (a: p: if p < a then p else a) (builtins.head ps) ps;
+                priorityOf =
+                  v:
+                  if !(builtins.isAttrs v && v ? _type) then
+                    100
+                  else if v._type == "if" then
+                    if v.condition then priorityOf v.content else null
+                  else if v._type == "merge" then
+                    least (builtins.filter (p: p != null) (map priorityOf v.contents))
+                  else if v._type == "override" then
+                    v.priority
+                  else
+                    100;
+              in
+              least (
+                builtins.concatMap (
+                  r:
+                  let
+                    # What a function gave has an `includes` nobody wrote, `[ ]`: that is no
+                    # definition. An empty one somebody wrote can't be told from it, and doesn't
+                    # outrank a default list, as at a user's node.
+                    defines = builtins.isAttrs r.value && r.value ? ${k} && r.value.${k} != [ ];
+                    p = if defines then priorityOf r.value.${k} else null;
+                  in
+                  prelude.optional (p != null) p
+                ) survivors
+              );
           }
         else if (g.__guard or false) == true then
           fireAt args (g.meta.loc or [ "<guard>" ]) g
@@ -242,7 +277,7 @@ let
         fires
         ;
       applyGuardWith = firingRecord (args: applyGuardWithCore args);
-      applyGuardScoped = firingRecord (args: applyGuardScoped args);
+      applyGuardScoped = firingRecord (args: g: removeAttrs (applyGuardScoped args g) [ "ranks" ]);
       vocab = {
         whenClass = name: guard (pred.class name);
         whenTagEq = tag: value: guard (pred.tagEq tag value);

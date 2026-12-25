@@ -167,6 +167,7 @@ let
         } fired.value;
         inherit (fired) scope;
         inherit formals;
+        ${if carrier then "ranks" else null} = fired.ranks;
       };
   instancesForRecord = prelude.door {
     name = "gen-aspects.instancesFor";
@@ -548,10 +549,22 @@ let
         );
 
       # ── a vertex: one record per mint, whose body is classified once ──
-      mintOne =
-        a: t:
+      mintOne = a: mintPart a { } aspectIdOf.${a} nodeData.${a};
+      # `as`: { unlisted = true; } where a priority drops the list of these definitions
+      mintPart =
+        a: as: id: value: t:
         let
-          i = mintAt { } aspectIdOf.${a} t.context t.sources nodeData.${a};
+          m = mintAt { } id t.context t.sources value;
+          i =
+            if as ? unlisted then
+              m
+              // {
+                entry = m.entry // {
+                  includes = [ ];
+                };
+              }
+            else
+              m;
           tuple = {
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
@@ -567,6 +580,7 @@ let
             scope
             ;
           inherit tuple params;
+          ${if i ? ranks then "ranks" else null} = i.ranks;
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
@@ -587,7 +601,9 @@ let
       # the scope's tuple when it admits, else each tried descendant that does (one mint per tuple)
       mintsAt =
         s: a:
-        if admits s a then
+        if nodeData.${a} ? fragments then
+          rivals a (partsAt s a)
+        else if admits s a then
           [ (mintOne a s) ]
         else
           builtins.concatMap (
@@ -597,6 +613,125 @@ let
             in
             if admits t a && crosses s t m then [ m ] else [ ]
           ) s.descendants;
+      # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
+      # left out because another one holds here. Those that hold at the scope are one instance
+      # there. Then, for each entity below it, those that hold for nobody but there are one
+      # instance: `{ id; value; t; }`, a definition left out saying nothing in its place.
+      classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
+        builtins.attrNames cnf.keySemantics
+      );
+      defsOf = builtins.mapAttrs (
+        _: v:
+        map (
+          f:
+          if f.kind == "record" then
+            GT.checkGuardIn null [ "<fragment>" ] cnf "a definition" (f // { __guard = true; })
+          else
+            null
+        ) v.fragments
+      ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) nodeData);
+      holdsIn = t: g: g == null || GT.holds cnf t.context g;
+      crossesFor =
+        s: t: g:
+        !(t ? levels)
+        || (
+          let
+            reads = set (GT.derivedReads cnf t.context g);
+          in
+          builtins.all (k: s.bound ? ${k} || reads ? ${k}) t.levels
+        );
+      partsAt =
+        s: a:
+        let
+          defs = defsOf.${a};
+          v = nodeData.${a};
+          whole = {
+            id = aspectIdOf.${a};
+            value = v;
+            t = s;
+          };
+          all = builtins.genList (i: i) (builtins.length defs);
+          away = builtins.filter (i: !(holdsIn s (builtins.elemAt defs i))) all;
+          further = builtins.concatMap (
+            t:
+            let
+              is = builtins.filter (i: crossesFor s t (builtins.elemAt defs i)) away;
+            in
+            if builtins.any (i: holdsIn t (builtins.elemAt defs i)) is then
+              [
+                (
+                  if builtins.any (i: !(builtins.elem i is) && holdsIn t (builtins.elemAt defs i)) all then
+                    {
+                      # it names the definitions it holds: the whole aspect says more there
+                      id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
+                      value = v // {
+                        fragments = prelude.imap0 (
+                          i: f:
+                          if builtins.elem i is then
+                            f
+                          else
+                            {
+                              kind = "unconditional";
+                              body = null;
+                            }
+                        ) v.fragments;
+                      };
+                      inherit t;
+                    }
+                  else
+                    whole // { inherit t; }
+                )
+              ]
+            else
+              [ ]
+          ) s.descendants;
+        in
+        if away == [ ] then
+          [ whole ]
+        else
+          prelude.optional (builtins.length away != builtins.length all) whole ++ further;
+      # The instances of one aspect in one scope are the definitions of ONE aspect, so a priority on
+      # a whole key ranks between them as between definitions that stand together. On `includes` it
+      # is settled here, where the lists are read: one that is outranked is not listed, and the id
+      # says so. On a class key it is settled where the class is read (`outranked`).
+      rivals =
+        a: qs:
+        let
+          mint = as: q: mintPart a as q.id q.value q.t;
+          minted = map (q: {
+            inherit q;
+            m = mint { } q;
+          }) qs;
+          strongest =
+            k:
+            builtins.foldl' (
+              acc: x:
+              let
+                p = x.m.ranks k;
+              in
+              if acc == null || p != null && p < acc then p else acc
+            ) null minted;
+          lists = strongest "includes";
+          against = prelude.genAttrs classKeysHere strongest;
+        in
+        if qs == [ ] || builtins.tail qs == [ ] then
+          map (x: x.m) minted
+        else
+          map (
+            { q, m }:
+            let
+              p = m.ranks "includes";
+            in
+            (
+              if p != null && p > lists && m.entry.includes != [ ] then
+                mint { unlisted = true; } (q // { id = "${q.id}/unlisted"; })
+              else
+                m
+            )
+            // {
+              inherit against;
+            }
+          ) minted;
       atNode = n: mintsAt sc.${n};
       # THE MEET (den-hoag-8g2rn, OQ1 ruled S3c). A vertex read at node n fans its nested parametric
       # targets out at the meet of its tuple and n's: what n binds is bound before any fan-out is tried,
@@ -746,10 +881,26 @@ let
       ) nestedAt;
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
       # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
+      # One of several definitions is judged as a guard of its own, and all of them must be false.
       falseAt = t: a: termGuard nodeData.${a} && GT.decide cnf t.context nodeData.${a} == false;
+      falseFor =
+        s: g:
+        g != null
+        && builtins.all (t: GT.decide cnf t.context g == false) (
+          [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+        );
       declinedOf =
         edges: s: walked:
-        builtins.filter (a: !(edges ? ${a}) && builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)) walked;
+        builtins.filter (
+          a:
+          !(edges ? ${a})
+          && (
+            if nodeData.${a} ? fragments then
+              builtins.all (falseFor s) defsOf.${a}
+            else
+              builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
+          )
+        ) walked;
       # every entity's record, identity, coordinate and descendant tuple is checked at every call,
       # reached or not, so a malformed record, an aliased identity, a repeated entity key or an
       # unsupplied coordinate refuses whichever nodes are read
@@ -769,6 +920,36 @@ let
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
       inherit reaches nestedAt containment;
+      # Per handed scope and class key, the instances whose content a priority drops there: another
+      # definition of the same aspect defines the class under a stronger one, wherever the instance
+      # is reached. Asked only where the class is read.
+      outranked =
+        if builtins.catAttrs "ranks" (builtins.attrValues final.seen) == [ ] then
+          { }
+        else
+          builtins.mapAttrs (
+            n: ks:
+            let
+              ms = final.edges.${n} ++ builtins.concatMap (k: k.children) (builtins.attrValues ks);
+              contested = builtins.filter (m: m ? against) ms;
+            in
+            if contested == [ ] then
+              { }
+            else
+              prelude.genAttrs classKeysHere (
+                c:
+                let
+                  loses =
+                    m:
+                    let
+                      p = m.ranks c;
+                    in
+                    m ? against && p != null && p > m.against.${c};
+                  lost = builtins.filter loses contested;
+                in
+                if lost == [ ] then { } else removeAttrs (set (ids lost)) (ids (builtins.filter (m: !(loses m)) ms))
+              )
+          ) final.kids;
       # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
       # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
       # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
@@ -789,7 +970,12 @@ in
     let
       mintAt = mint cnf;
     in
-    instanceOptions (o: instanceRecord (r: mintAt (o.scope or { }) r.aspect r.context r.sources))
+    instanceOptions (
+      o:
+      instanceRecord (
+        r: value: removeAttrs (mintAt (o.scope or { }) r.aspect r.context r.sources value) [ "ranks" ]
+      )
+    )
   );
 
   # THE INSTANCE RELATION (den-hoag-0cmbt spec §2.6, owner-ruled C1; den-hoag-8g2rn): `instancesFor cnf
@@ -874,13 +1060,15 @@ in
   # `GT.decide` carries that refusal as `null`, which is neither TRUE nor FALSE, so the guard is in
   # neither set and the consumer refuses the reach. Under a declared coordinate set the same absence
   # is FALSE (Clark completion), and `eq` over an absent coordinate does not fire, FALSE in both
-  # worlds. A carrier admits every tuple, so it is never declined. A guard never walked at a scope is
+  # worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope
+  # is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
   # entry reads only its own scope's or vertex's tuples, so the restriction property below holds.
   #
   # FAN-OUT (design §3; ruling 7, T1). `admits` decides whether a tuple can mint at all: a
-  # first-order guard where its condition holds at the tuple's context (`GT.holds`), a carrier always.
+  # first-order guard where its condition holds at the tuple's context (`GT.holds`), and so each
+  # definition of a carrier for itself (`partsAt`): one aspect can have instances at both.
   # At a tuple (a node's, or a meet): the tuple when it admits; otherwise each descendant of its
   # innermost held entities whose coordinate admits AND whose chain crosses, below the entities the
   # reading node binds, only levels whose key the minted instance takes (`crosses`); otherwise no edge,
