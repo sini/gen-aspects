@@ -460,9 +460,10 @@ in
           guarded = v;
         };
     };
-    # What an ASPECT MODULE defines reaches no aspect with a guard. A value it would be part of is refused by name where
-    # it used to be whole: a declared key, and class content beside a module function (which a child carried before). One
-    # that a stronger definition decides is complete without it. RED before: handed out short, with no message.
+    # What an ASPECT MODULE defines reaches an aspect with a guard as it reaches one without (den-hoag-32jgz, OQ-B1 "A as
+    # content"): a declared key, and class content beside a module function or a plain definition, each the value of the
+    # same program with the guard written plain (T4). A stronger definition still decides alone. RED before: on main,
+    # handed out short with no message; on joint-5086bf83, refused by name.
     test-an-aspect-modules-contribution-is-never-dropped-in-silence =
       let
         ks = keySemantics // {
@@ -495,27 +496,31 @@ in
             in
             builtins.deepSeq r r
           );
-        refused = x: !x.success;
         chan = { name, ... }: { config.chan = [ "m-${name}" ]; };
         mild = { name, ... }: { config.chan = mkDefault [ "m-${name}" ]; };
       in
       {
         expr = {
-          declared = both (d: refused (read chan "chan" d)) (f: [ (f { chan = [ "l" ]; }) ]);
+          declared = both (d: (read chan "chan" d).value) (f: [ (f { chan = [ "l" ]; }) ]);
           outranked = both (d: (read chan "chan" d).value) (f: [ (f { chan = mkForce [ "l" ]; }) ]);
           default = both (d: (read mild "chan" d).value) (f: [ (f { chan = [ "l" ]; }) ]);
-          class = both (d: refused (read (L "am") "nixos" d)) (f: [ (f (L "m")) ]);
+          class = both (d: (read (L "am") "nixos" d).value) (f: [ (f (L "m")) ]);
           other = both (d: (read chan "nixos" d).value) (f: [ (f (L "m")) ]);
         };
         expected = {
-          declared = same true;
+          # the module's channel definition before the aspect's own, as T4 orders them
+          declared = same [
+            "m-main"
+            "l"
+          ];
           outranked = same [ "l" ];
           default = same [ "l" ];
-          # the plain form has always been short here, on main too
-          class = {
-            function = true;
-            plain = false;
-          };
+          # the module's class content after the aspect's own; the plain form, short on main, is whole too
+          class = same [
+            "g"
+            "m"
+            "am"
+          ];
           other = same [
             "g"
             "m"
@@ -523,7 +528,8 @@ in
         };
       };
     # The same at a NESTED aspect, and for a module the SCHEMA declares (`schema.aspect`), which only the aspect's own
-    # type knows. RED before: `[ "l" ]`, without the module's part and without a message.
+    # type knows: applied at the nested aspect, with its own name, as T4 applies it. RED before: on main `[ "l" ]`,
+    # without the module's part and without a message; on joint-5086bf83, refused by name.
     # `off`: below a guard, a lone nested guard whose declared key is switched off is refused; before, the raw `mkIf` came out.
     test-a-nested-aspect-says-what-it-would-lose =
       let
@@ -577,8 +583,8 @@ in
       in
       {
         expr = {
-          module = both (d: refused (read { inherit contribution; } "chan" d)) (nested "chan");
-          schema = both (d: refused (read { inherit schema; } "own" d)) (nested "own");
+          module = both (d: (read { inherit contribution; } "chan" d).value) (nested "chan");
+          schema = both (d: (read { inherit schema; } "own" d).value) (nested "own");
           neither = both (d: (read { } "chan" d).value) (nested "chan");
           off = refused (
             read { } "chan" [
@@ -589,11 +595,116 @@ in
           );
         };
         expected = {
-          module = same true;
-          schema = same true;
+          module = same [
+            "m-sub"
+            "l"
+          ];
+          schema = same [
+            "s-sub"
+            "l"
+          ];
           neither = same [ "l" ];
           off = true;
         };
+      };
+    # An aspect module beside a guard reads a NESTED aspect the instance holds as the aspect type reads it: a key no
+    # definition sets there is that position's declared default, as in the program with the guard written plain and in
+    # nixpkgs' module system. Live, switched off at the top, in a lone guard, and deeper. `set` is the control: a key
+    # the definitions do set. RED before (den-hoag-32jgz content half): "nosub", the nested position without defaults.
+    test-a-module-reads-a-nested-aspects-default-beside-a-guard =
+      let
+        ks = keySemantics // {
+          lst = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ "d" ];
+            };
+          };
+          w = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+        };
+        peek = { config, ... }: {
+          config.w = {
+            sub = config.sub.lst or "nosub";
+            deep = config.sub.deep.lst or "nosub";
+            name = config.sub.name or "noname";
+          };
+        };
+        read =
+          defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = [ peek ];
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+          in
+          (
+            if a.__guard or false then
+              (mkGuardVocab {
+                keySemantics = ks;
+                aspectModules = [ peek ];
+              }).applyGuard
+                { host.name = "x"; }
+                a
+            else
+              a
+          ).w;
+        program = h: {
+          live = read [
+            { sub.deep.nixos.a = 1; }
+            (h (L "g"))
+          ];
+          off = read [
+            {
+              w = mkIf false { };
+              sub.deep.nixos.a = 1;
+            }
+            (h (L "g"))
+          ];
+          lone = read [ (h (L "g" // { sub.deep.nixos.b = 1; })) ];
+          set = read [
+            {
+              sub.lst = [ "a" ];
+              sub.deep.lst = [ "b" ];
+            }
+            (h (L "g"))
+          ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+        };
+        expected =
+          let
+            d = {
+              sub = [ "d" ];
+              deep = [ "d" ];
+              name = "sub";
+            };
+            v = {
+              live = d;
+              off = d;
+              lone = d;
+              set = d // {
+                sub = [ "a" ];
+                deep = [ "b" ];
+              };
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+          };
       };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.

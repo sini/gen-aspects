@@ -121,14 +121,16 @@ let
       # a cnf whose aspect modules are all declarations pays nothing at a firing. Read once per cnf.
       # OQ6: the module sources T4 applies to an aspect, in its import order: facet modules, the
       # schema-declared module, then `cnf.aspectModules`; carried by the type as `meta.amSources`
-      amModsOf = srcs: builtins.filter (
-        m:
-        prelude.isFunction m
-        || !(builtins.isAttrs m)
-        || m ? config
-        || m ? imports
-        || (!(m ? options) && removeAttrs m amStructured != { })
-      ) srcs;
+      amModsOf =
+        srcs:
+        builtins.filter (
+          m:
+          prelude.isFunction m
+          || !(builtins.isAttrs m)
+          || m ? config
+          || m ? imports
+          || (!(m ? options) && removeAttrs m amStructured != { })
+        ) srcs;
       amMods = amModsOf cnf.aspectModules;
       # MUTANT MB: each definition carries its source (the module's `_file` or `key`, else its index in
       # `cnf.aspectModules`), so a refusal names the module and the instance it was applied at.
@@ -153,13 +155,23 @@ let
             src: m0:
             let
               # a module given as a path is imported, as the module system does
-              m = if builtins.isPath m0 || (builtins.isString m0 && builtins.substring 0 1 m0 == "/") then import m0 else m0;
+              m =
+                if builtins.isPath m0 || (builtins.isString m0 && builtins.substring 0 1 m0 == "/") then
+                  import m0
+                else
+                  m0;
               isF = prelude.isFunction m;
               fa = if isF then prelude.functionArgs m else { };
               v = if isF then m (if fa == { } then args else builtins.intersectAttrs fa args) else m;
               structured = builtins.isAttrs v && (v ? config || v ? options);
               cfg = if structured then v.config or { } else removeAttrs v amStructured;
-              here = if builtins.isPath m0 then toString m0 else if builtins.isAttrs v then toString (v._file or v.key or src) else src;
+              here =
+                if builtins.isPath m0 then
+                  toString m0
+                else if builtins.isAttrs v then
+                  toString (v._file or v.key or src)
+                else
+                  src;
             in
             builtins.concatMap (go here) (v.imports or [ ])
             ++ map (d: {
@@ -168,9 +180,7 @@ let
             }) (amPush cfg);
         in
         builtins.filter (d: d.value != { }) (
-          builtins.concatLists (
-            prelude.imap0 (i: m: go "aspect-module source ${toString i}" m) mods
-          )
+          builtins.concatLists (prelude.imap0 (i: m: go "aspect-module source ${toString i}" m) mods)
         );
       amDefsOf = loc: view: map (d: d.value) (amSrcDefsOf loc view);
       # CONTENT HALF (Artemis 01MAMZ3N01, 01MAMZDQ79): a module's definitions at a position keep
@@ -202,9 +212,11 @@ let
       # The module's `config`: the instance's value over the declared defaults, with what the firing
       # CANNOT know refused by name where read (theory F1/F2/S1): a nested position holding a guard (it
       # fires on its own, maybe per user), an `includes` element of a fired body (it has no address), and
-      # the same inside a nested or referenced aspect, walked lazily.
+      # the same inside a nested or referenced aspect, walked lazily. A nested aspect the instance holds
+      # reads as the aspect type reads it: its declared defaults at its own name and loc (`defaultsAt`),
+      # under what its definitions set, as at the instance itself.
       amViewOf =
-        declared: loc: v:
+        declared: defaultsAt: loc: v:
         prelude.mapAttrs (
           k: x:
           let
@@ -221,12 +233,12 @@ let
               else if builtins.isAttrs e && !(e ? key) && !(e ? _type) && !(e ? outPath) then
                 throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, an element of a fired guard's body: it has no declared address in this evaluation, so its `key`, `name` and identity would differ from the delivered element's (den-hoag-32jgz, theory F2)."
               else if builtins.isAttrs e && !(e ? _type) && !(e ? outPath) then
-                amViewOf declared (at ++ [ (toString i) ]) e
+                amViewOf declared defaultsAt (at ++ [ (toString i) ]) e
               else
                 e
             ) x
           else if !(builtins.elem k declared) && builtins.isAttrs x && !(x ? _type) && !(x ? outPath) then
-            amViewOf declared at x
+            amViewOf declared defaultsAt at (defaultsAt at // x)
           else
             x
         ) v;
@@ -286,7 +298,9 @@ let
               # 32jgz content half: an aspect module's content is evaluated at the reached instance (its own
               # definitions among the survivors), so no value is handed out short of it and nothing is refused for
               # it; joint's refusal and its per-cnf evaluation are gone (the act's precondition)
-              complete = _at: _k: _ds: v: v;
+              complete =
+                _at: _k: _ds: v:
+                v;
               # the priority the definitions stand at, null where none does
               strongest =
                 ds:
@@ -480,26 +494,41 @@ let
             # 32jgz content half: the aspect modules at the reached instance, and at each nested authored position
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            defaultsAt = g.meta.optionDefaultsAt or (_: g.meta.optionDefaults or { });
+            defaultsAt = g.meta.optionDefaultsAt or (_: { });
             modsAt =
               l: fin: authored:
-              map (d: {
-                file = amFile l args.context d;
-                inherit (d) value;
-                fromAspectModule = true;
-              }) (amShape declaredG authored l args.context (amSrcDefsIn gMods l (amViewOf declaredG l (defaultsAt l // fin))));
+              map
+                (d: {
+                  file = amFile l args.context d;
+                  inherit (d) value;
+                  fromAspectModule = true;
+                })
+                (
+                  amShape declaredG authored l args.context (
+                    amSrcDefsIn gMods l (amViewOf declaredG defaultsAt l (defaultsAt l // fin))
+                  )
+                );
             hook =
               if gMods == [ ] then
                 null
               else
-                l: fin: ds: modsAt l fin (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) ds));
-            amMeta = prelude.filterAttrs (k: _: builtins.elem k [ "amSources" "optionDefaultsAt" ]) g.meta;
+                l: fin: ds:
+                modsAt l fin (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) ds));
+            amMeta = prelude.filterAttrs (
+              k: _:
+              builtins.elem k [
+                "amSources"
+                "optionDefaultsAt"
+              ]
+            ) g.meta;
             keptDefs = map (x: {
               file = if x.file != null then x.file else g.meta.file or "<unknown>";
               value = x.r.value;
             }) kept;
             authoredTop = prelude.unique (
-              builtins.concatMap (x: if builtins.isAttrs x.r.value then builtins.attrNames x.r.value else [ ]) kept
+              builtins.concatMap (
+                x: if builtins.isAttrs x.r.value then builtins.attrNames x.r.value else [ ]
+              ) kept
             );
             final =
               contentLawHooked hook amMeta (g.meta.classKeys or [ ]) declaredG (g.meta.functions or false)
@@ -510,7 +539,8 @@ let
                   let
                     ms = if gMods == [ ] then [ ] else modsAt loc final authoredTop;
                     cK = g.meta.classKeys or [ ];
-                    part = keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) ms;
+                    part =
+                      keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) ms;
                   in
                   # ORDER (T4's): a module's channel and facet definitions come before the aspect's own, its class
                   # content after them
@@ -548,30 +578,50 @@ let
             # content law; every other key of the body stays as fired
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            defaultsAt = g.meta.optionDefaultsAt or (_: g.meta.optionDefaults or { });
+            defaultsAt = g.meta.optionDefaultsAt or (_: { });
             modsAt =
               l: fin: authored:
-              map (d: {
-                file = amFile l args.context d;
-                inherit (d) value;
-                fromAspectModule = true;
-              }) (amShape declaredG authored l args.context (amSrcDefsIn gMods l (amViewOf declaredG l (defaultsAt l // fin))));
-            hook = l: fin: ds: modsAt l fin (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) ds));
-            amMeta = prelude.filterAttrs (k: _: builtins.elem k [ "amSources" "optionDefaultsAt" ]) g.meta;
+              map
+                (d: {
+                  file = amFile l args.context d;
+                  inherit (d) value;
+                  fromAspectModule = true;
+                })
+                (
+                  amShape declaredG authored l args.context (
+                    amSrcDefsIn gMods l (amViewOf declaredG defaultsAt l (defaultsAt l // fin))
+                  )
+                );
+            hook =
+              l: fin: ds:
+              modsAt l fin (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) ds));
+            amMeta = prelude.filterAttrs (
+              k: _:
+              builtins.elem k [
+                "amSources"
+                "optionDefaultsAt"
+              ]
+            ) g.meta;
             body = if builtins.isAttrs r.value then r.value else { };
             msr = modsAt loc fin (builtins.attrNames body);
             mkeys = builtins.listToAttrs (
-              map (k: {
-                name = k;
-                value = null;
-              }) (builtins.concatMap (d: builtins.attrNames d.value) msr ++ builtins.filter (k: !(builtins.elem k declaredG)) (builtins.attrNames body))
+              map
+                (k: {
+                  name = k;
+                  value = null;
+                })
+                (
+                  builtins.concatMap (d: builtins.attrNames d.value) msr
+                  ++ builtins.filter (k: !(builtins.elem k declaredG)) (builtins.attrNames body)
+                )
             );
             fin =
               body
               // contentLawHooked hook amMeta (g.meta.classKeys or [ ]) declaredG false { } loc loc (
                 let
                   cK = g.meta.classKeys or [ ];
-                  part = keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) msr;
+                  part =
+                    keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) msr;
                 in
                 part (c: !c)
                 ++ [
@@ -583,7 +633,13 @@ let
                 ++ part (c: c)
               );
           in
-          if gMods == [ ] || !((g.meta or { }) ? declared) || r.value == null || !(builtins.isAttrs r.value) || mkeys == { } then
+          if
+            gMods == [ ]
+            || !((g.meta or { }) ? declared)
+            || r.value == null
+            || !(builtins.isAttrs r.value)
+            || mkeys == { }
+          then
             r
           else
             r // { value = fin; }

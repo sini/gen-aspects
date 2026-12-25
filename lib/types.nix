@@ -1087,7 +1087,7 @@ let
   # `declaredOptions`, declarations without values), read lazily per key: the declaration evaluation
   # runs only where a module reads a key no definition sets.
   amViewDefaultsWith =
-sub: declaredKeys: loc:
+    sub: declaredKeys: loc:
     let
       D = merge.declaredOptions {
         specialArgs.name = prelude.last loc;
@@ -1113,21 +1113,52 @@ sub: declaredKeys: loc:
         || !(builtins.isAttrs m)
         || m ? config
         || m ? imports
-        || (!(m ? options) && removeAttrs m [ "_class" "_file" "key" "disabledModules" "imports" "options" "config" "meta" "freeformType" ] != { });
+        || (
+          !(m ? options)
+          &&
+            removeAttrs m [
+              "_class"
+              "_file"
+              "key"
+              "disabledModules"
+              "imports"
+              "options"
+              "config"
+              "meta"
+              "freeformType"
+            ] != { }
+        );
       # each source labelled by its origin, so a refusal names it (`_file` is read by the collector)
-      label = file: m: if capable m then [ { _file = file; imports = [ m ]; } ] else [ ];
+      label =
+        file: m:
+        if capable m then
+          [
+            {
+              _file = file;
+              imports = [ m ];
+            }
+          ]
+        else
+          [ ];
       facets = prelude.filterAttrs (
         _: e: builtins.isAttrs e && (e.category or null) == "facet" && e ? module
       ) cnf.keySemantics;
     in
-    builtins.concatLists (prelude.mapAttrsToList (k: e: label "cnf.keySemantics.${k}.module" e.module) facets)
+    builtins.concatLists (
+      prelude.mapAttrsToList (k: e: label "cnf.keySemantics.${k}.module" e.module) facets
+    )
     # the schema module's own imports (empty where no kind extension declares any), not its wrapper
     ++ builtins.concatLists (
       prelude.imap0 (i: label "cnf.schemaDefs (schema kind extension ${toString i})") (
-        if cnf.schemaDefs or null != null then cnf.schemaDefs.module.imports or [ cnf.schemaDefs.module ] else [ ]
+        if cnf.schemaDefs or null != null then
+          cnf.schemaDefs.module.imports or [ cnf.schemaDefs.module ]
+        else
+          [ ]
       )
     )
-    ++ builtins.concatLists (prelude.imap0 (i: label "cnf.aspectModules[${toString i}]") cnf.aspectModules);
+    ++ builtins.concatLists (
+      prelude.imap0 (i: label "cnf.aspectModules[${toString i}]") cnf.aspectModules
+    );
   aspectType = cnf: aspectTypeAt cnf null;
   publishingCnf =
     cnf:
@@ -1541,9 +1572,10 @@ sub: declaredKeys: loc:
             # whether a module function stands among the definitions
             functions = builtins.any (d: !(isGuardRecordDef d) && holdsFunctionIn 0 d.value) defs;
             inherit contributed;
-            # 32jgz content half: the view's declared defaults at the aspect's own name (and at a nested position's),
-            # and every module source T4's submodule applies
-            optionDefaults = amViewDefaultsWith sub declaredKeys loc;
+            # 32jgz content half: the view's declared defaults at a position (the aspect's own loc, or a nested
+            # one), and every module source T4's submodule applies. Only as a function of the position: an
+            # attrset here would hold a refusal per key without a default, and the carrier, used as a value,
+            # would throw where it is forced whole
             optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
             amSources = amSourcesWith cnf;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
@@ -1939,9 +1971,10 @@ sub: declaredKeys: loc:
                 meta = (v.meta or { }) // {
                   inherit loc;
                   file = (builtins.head defs).file or "<unknown>";
-                  # 32jgz content half: the lone guard's declared law, as the carrier carries it
+                  # 32jgz content half: the lone guard's declared law, as the carrier carries it. The view's
+                  # defaults only as a function of the position: a guard is a value, and forcing it whole
+                  # (`deepSeq`, a comparison, a door's output) must not meet a per-key refusal
                   inherit (guardVocab) classKeys declared;
-                  optionDefaults = amViewDefaultsWith sub declaredKeys loc;
                   optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
                   amSources = amSourcesWith cnf;
                 };
