@@ -259,6 +259,20 @@ functor's published `__functionArgs`, and a pattern it cannot read propagates it
 `__keyRef` (out-of-fixpoint reference), `__defsModule` (gen-schema instance-option seam). Any other
 record at the include position is aspect content.
 
+A marker is its literal tag, never its spelling (den-hoag-04woi; 661s2's open vocabulary, ADR-0025
+item 1). Every reader tests `(v.__guard or false) == true`, so a nested aspect named `__guard` is a
+set and never the tag; the include dispatch (`lib/types.nix`) and `resolve`/`isContentElem'`
+(`lib/facts.nix`) give a typed aspect (`id_hash` and `key`, no true guard tag) precedence over the
+keyRef arm, whose tag must be `true`; and `resolve`/`isContentElem'` read a typed aspect holding a
+typed or placed-guard child `__bodyTerm` as content before gen-algebra's presence test `T.isTerm`. A
+`__bodyTerm` that is no string former and no such child refuses at its include index before any
+rendering interpolates it. The guarantee is scoped to aspect bodies: in a guard BODY a nested aspect
+`__bodyTerm` is read by gen-algebra's owner predicate and refused by name as a hand-spelled term
+(`term-vocabulary`; den-hoag-3nr2o, s1ua7), the stated divergence. Cells:
+`ci/tests/reserved-nested-name.nix` (every served shape against its `normal` twin), the error plane's
+`reserved-nested-name` group, and `tests-process`'s `reserved-nested-normal` rows (each of six reads at or
+below main's four counters, frozen per evaluator family).
+
 **`__` keys crossing the boundary** (R12 stated contracts; the census that reads these lines takes the
 first line of each):
 

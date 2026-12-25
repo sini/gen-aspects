@@ -211,7 +211,7 @@ let
     # (den-hoag-3sk7j): the guard plane refuses it too, rather than serve it as data.
     else if refusalShapeOf v != null then
       throw "gen-aspects.guard: ${at}: ${refusalReachedText (refusalShapeOf v)}"
-    else if builtins.isAttrs v && (v.__guard or false) then
+    else if builtins.isAttrs v && (v.__guard or false) == true then
       let
         k = nestedKeys vocab anchor pos;
         inner =
@@ -357,7 +357,9 @@ let
   #   * an `mkIf` contributes nothing when its condition is `true`, `not always` when it is `false`, and
   #     is refused by name (`mkif-condition`) when it is not a Boolean. Its content is the next body.
   chainLink =
-    b: builtins.isAttrs b && (((b.__guard or false) && !(b ? fragments)) || (b._type or null) == "if");
+    b:
+    builtins.isAttrs b
+    && (((b.__guard or false) == true && !(b ? fragments)) || (b._type or null) == "if");
   collapseChain =
     at: depth: g:
     let
@@ -760,7 +762,7 @@ let
               "a scope key that is not a nested registration identifier: ${shortId id}"
             else if reach == null then
               "a scope position ${builtins.toJSON p} that `output` does not hold"
-            else if !(builtins.isAttrs reach && (reach.__guard or false)) then
+            else if !(builtins.isAttrs reach && (reach.__guard or false) == true) then
               "a scope position ${builtins.toJSON p} that holds a ${builtins.typeOf reach}, not a guard"
             else
               null;

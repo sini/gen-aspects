@@ -456,12 +456,38 @@ rec {
       # node of another tree carries no `.key` to locate it by, and its content awaits a firing.
       resolve =
         id: i: elem:
-        if T.isTerm elem then
+        # A marker NAME is not a marker (den-hoag-04woi): a typed aspect holding a nested aspect
+        # named `__bodyTerm` (a typed child, or a placed guard) is content, decided structurally
+        # before gen-algebra's presence test `T.isTerm`; a typed aspect is never a keyRef, whose
+        # tag is the literal `true`. Both tests are written inline, as a call costs per element.
+        if
+          !(
+            elem ? __bodyTerm
+            && elem ? key
+            && elem ? id_hash
+            && (elem.__guard or false) != true
+            && builtins.isAttrs elem.__bodyTerm
+            && (
+              (elem.__bodyTerm ? key && elem.__bodyTerm ? id_hash && (elem.__bodyTerm.__guard or false) != true)
+              || ((elem.__bodyTerm.__guard or false) == true && elem.__bodyTerm ? meta.loc)
+            )
+          )
+          && T.isTerm elem
+        then
           # A term reaching `resolve` is at a STATIC position: `declInfo` classifies a context-dependent
           # declaration member itself, before `resolve` is asked. The aspect type stamps a key on a term
-          # written at a static `includes`, so the keyed branch below would take it for content.
-          throw (staticTermRefusal id i elem.__bodyTerm)
-        else if builtins.isAttrs elem && (elem.__keyRef or false) then
+          # written at a static `includes`, so the keyed branch below would take it for content. A
+          # former that is no string has no term reading at all, so it is refused before any
+          # rendering interpolates it.
+          if builtins.isString elem.__bodyTerm then
+            throw (staticTermRefusal id i elem.__bodyTerm)
+          else
+            throw "gen-aspects: aspect `${id}`, include position ${toString i}: invalid __bodyTerm at includes[${toString i}].__bodyTerm"
+        else if
+          builtins.isAttrs elem
+          && !(elem ? id_hash && elem ? key && (elem.__guard or false) != true)
+          && (elem.__keyRef or false) == true
+        then
           # A keyRef is a REFERENCE by construction, so a bad one is an error and not an ambiguity.
           # It is checkable exactly when its origin is ours; a genuinely foreign origin names a node
           # in a fixpoint this library does not hold and cannot be checked here at all.
@@ -848,8 +874,25 @@ rec {
       isContentElem' =
         elem:
         builtins.isAttrs elem
-        && !(T.isTerm elem)
-        && !(elem.__keyRef or false)
+        # The two structural exceptions of `resolve`, in the same order (den-hoag-04woi).
+        && !(
+          !(
+            elem ? __bodyTerm
+            && elem ? key
+            && elem ? id_hash
+            && (elem.__guard or false) != true
+            && builtins.isAttrs elem.__bodyTerm
+            && (
+              (elem.__bodyTerm ? key && elem.__bodyTerm ? id_hash && (elem.__bodyTerm.__guard or false) != true)
+              || ((elem.__bodyTerm.__guard or false) == true && elem.__bodyTerm ? meta.loc)
+            )
+          )
+          && T.isTerm elem
+        )
+        && !(
+          !(elem ? id_hash && elem ? key && (elem.__guard or false) != true)
+          && (elem.__keyRef or false) == true
+        )
         && (
           if elem ? key then
             # A key the type refuses (a caller's forged write) is no node; its site refuses when read.

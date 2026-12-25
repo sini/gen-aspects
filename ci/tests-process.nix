@@ -528,9 +528,51 @@
           done
           echo "walk: H3 answers its three nodes; S1, S3 and S4 die on the stack-overflow channel"
 
+          # den-hoag-04woi: a nested aspect named like a record marker is decided structurally, and the six
+          # reads those tests sit on cost what main's cost. Each row's four counters are frozen per evaluator
+          # family at main's figures in this runner (cdc8ba4a; identical on repeat, inside and outside the
+          # devshell, and under a longer TMPDIR, while allocated bytes move with the spy label's length,
+          # which the runner fixes). A reading above any one of them reds; each reading is printed beside
+          # its pin, so a fall can take the pin down with it. A family with no figures cannot be measured.
+          rnFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
+          [ -n "$rnFamily" ] || die reserved-nested-normal "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
+          # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
+          case "$rnFamily" in
+            Nix) rnPins="direct:6758:407312:3634:2306 include:8597:523312:5049:3422 guard:6376:392752:3245:2472 ref:5767:351072:2867:1759 carry:13856:811776:8927:6008 inline:14622:866416:9392:6528" ;;
+            Determinate) rnPins="direct:6758:681152:3635:2306 include:8597:828432:5050:3422 guard:6376:653344:3246:2472 ref:5767:618480:2868:1759 carry:13856:1214544:8928:6008 inline:14622:1245264:9393:6528" ;;
+            Lix) rnPins="direct:6758:463520:3660:2319 include:8597:601680:5075:3435 guard:6376:434288:3271:2485 ref:5767:403552:2893:1772 carry:13856:947072:8953:6021 inline:14622:1010768:9418:6541" ;;
+          esac
+          for pin in $rnPins; do
+            row=''${pin%%:*} rest=''${pin#*:}
+            case "$row" in
+              direct) want='{ success = true; value = "p/normal"; }' ;;
+              include) want='{ success = true; value = "p/includes/[\"a:3\",\"aspects\",\"p\",\"includes\",0]"; }' ;;
+              guard) want=true ;;
+              ref) want='"p"' ;;
+              carry) want='[ "p/normal" 1 ]' ;;
+              inline) want='[ "q/includes/[\"a:3\",\"aspects\",\"q\",\"includes\",0]/normal" 1 ]' ;;
+            esac
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            evalArm reserved-nested-normal "$row"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die reserved-nested-normal "$row: expected exit 0, got $rc"
+            [ "$val" = "$want" ] || die reserved-nested-normal "$row: expected $want, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die reserved-nested-normal "$row: could not measure, no statistics written"
+            line="reserved-nested-normal: $rnFamily $row"
+            for ctr in nrThunks totalBytes nrFunctionCalls nrPrimOpCalls; do
+              ceil=''${rest%%:*} rest=''${rest#*:}
+              v=$(sed -n "s/.*\"$ctr\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die reserved-nested-normal "$row: could not measure, no $ctr in the statistics"
+              line="$line $ctr $v (main $ceil)"
+              [ "$v" -le "$ceil" ] || die reserved-nested-normal "$rnFamily $row: $ctr $v exceeds main's $ceil"
+            done
+            echo "$line"
+          done
+
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "112" ] || die runner "expected 112 evaluations, ran $ran"
-          echo "tests-process: 29 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "118" ] || die runner "expected 118 evaluations, ran $ran"
+          echo "tests-process: 30 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

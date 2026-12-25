@@ -69,7 +69,7 @@
 # §1 and AGENTS.md, "Measured traps".
 let
   # A guard leaf: a guard record (__guard, guard.nix), included as a leaf entry, never recursed into.
-  isGuardLeaf = v: builtins.isAttrs v && (v.__guard or false);
+  isGuardLeaf = v: builtins.isAttrs v && (v.__guard or false) == true;
   isNestedAspect = v: builtins.isAttrs v && v ? name && !(isGuardLeaf v);
 
   walkWith =

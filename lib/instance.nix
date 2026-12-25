@@ -111,7 +111,7 @@ let
     in
     scope: aspect: context: sources: value:
     let
-      guarded = builtins.isAttrs value && (value.__guard or false);
+      guarded = builtins.isAttrs value && (value.__guard or false) == true;
       carrier = guarded && value ? fragments;
       fragments = if carrier then value.fragments else [ ];
       at = "aspect `${prelude.concatStringsSep "." (value.meta.loc or [ "<guard-carrier>" ])}`";
@@ -477,8 +477,8 @@ let
 
       # ── what a node is ──
       # A guard record or carrier: the shapes `instanceOf` mints.
-      mintable = v: v.__guard or false;
-      termGuard = v: (v.__guard or false) && v ? condition;
+      mintable = v: (v.__guard or false) == true;
+      termGuard = v: (v.__guard or false) == true && v ? condition;
       # Whether a tuple can mint the aspect at all: a first-order guard where its condition holds
       # (lib/guard-term.nix `holds`); a carrier's fragments fire at the tuple and decide themselves.
       admits = t: a: !(termGuard nodeData.${a}) || GT.holds cnf t.context nodeData.${a};

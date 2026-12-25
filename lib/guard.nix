@@ -182,7 +182,7 @@ let
                 );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
           }
-        else if g.__guard or false then
+        else if (g.__guard or false) == true then
           fireAt args (g.meta.loc or [ "<guard>" ]) g
         # A context closure has no arm here (den-hoag-lwbb1 stage 2b): it crosses the gen-rules door.
         else if prelude.isFunction g then
