@@ -1140,6 +1140,128 @@ in
           nixpkgs = "x/B";
         };
       };
+    # An option an aspect module declares, whose `apply` reads the module's `name`, is read beside a guard with the
+    # aspect's own name, as without a guard and in nixpkgs' submodule. RED before: the view took the option's type and
+    # `apply` from the aspect type's records, declared at the placeholder name, so `apply` gave the silent `t-‹name›`.
+    test-a-declared-options-apply-reads-the-aspects-own-name =
+      let
+        decl =
+          M:
+          { name, ... }:
+          {
+            options.tag = M.mkOption {
+              type = M.types.listOf M.types.str;
+              default = [ "d-${name}" ];
+              apply = x: x ++ [ "t-${name}" ];
+            };
+          };
+        wOpt =
+          M:
+          M.mkOption {
+            type = M.types.raw;
+            default = "none";
+          };
+        ks = keySemantics // {
+          w = {
+            category = "channel";
+            option = wOpt genMerge;
+          };
+        };
+        rdTag = { config, ... }: { config.w = config.tag; };
+        read =
+          m: defs:
+          let
+            mods = [
+              (decl genMerge)
+              m
+            ];
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = mods;
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          m: def:
+          (lib.evalModules {
+            modules = [
+              {
+                options.aspects = lib.mkOption {
+                  type = lib.types.attrsOf (
+                    lib.types.submodule [
+                      (decl lib)
+                      { options.w = wOpt lib; }
+                      m
+                    ]
+                  );
+                };
+                config.aspects.main = def;
+              }
+            ];
+          }).config.aspects.main.w;
+        program = h: {
+          set = read rdTag [
+            { tag = [ "l" ]; }
+            (h (L "g"))
+          ];
+          unset = read rdTag [
+            (L "p")
+            (h (L "g"))
+          ];
+          lone = read rdTag [ (h (L "g" // { tag = [ "l" ]; })) ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+          nixpkgs = {
+            set = nixpkgs rdTag { tag = [ "l" ]; };
+            unset = nixpkgs rdTag { };
+          };
+        };
+        expected =
+          let
+            v = {
+              set = [
+                "l"
+                "t-main"
+              ];
+              unset = [
+                "d-main"
+                "t-main"
+              ];
+              lone = [
+                "l"
+                "t-main"
+              ];
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+            nixpkgs = removeAttrs v [ "lone" ];
+          };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {

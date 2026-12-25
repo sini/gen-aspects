@@ -1105,11 +1105,13 @@ let
           name = prelude.last loc;
         };
       # a declared key's value as its option gives it: the instance's value, as one definition, through the
-      # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result)
+      # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result), both read from
+      # the position's own declaration evaluation `D`, so a type or `apply` that reads `name` reads this
+      # aspect's name, never the aspect type's placeholder
       typed =
         k: v:
         let
-          o = declaredKeys.${k} or null;
+          o = D.${k} or declaredKeys.${k} or null;
           f = if builtins.isAttrs o && (o.apply or null) != null then o.apply else (x: x);
         in
         if builtins.isAttrs o && o ? type && builtins.isAttrs o.type && o.type ? merge then
