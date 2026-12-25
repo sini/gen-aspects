@@ -2,9 +2,9 @@
 #
 # `instanceOf`'s `entry` is the fired body with each class value (its own class keys, and those of its
 # key-less unnamed plain inline elements) passed through `labelEntry`: a class-ROOT `mkIf` is discharged
-# where the static class option discharges it, and the value takes the static fold's source label in
-# place, with no import level added. Nothing else moves: `mkOverride`, `mkOrder` and `mkMerge` stay at
-# the root for the terminal to rank, as at base.
+# where the static class option discharges it, and the value takes the static fold's shape, its source
+# label and its import depth. Nothing else moves: `mkOverride`, `mkOrder` and `mkMerge` stay at the root
+# for the terminal to rank, as at base.
 #
 # Every cell reads the class values the mint publishes on BOTH terminals the library is consumed by,
 # gen-merge `evalModuleTree` and nixpkgs `evalModules`, laid out member by member the way a delivery
@@ -105,6 +105,11 @@ let
   defs = lib.mapAttrs (_: g) bodies // {
     shared.classOne = own "shared";
     sTux.classOne = own "tux";
+    # `dWith` as a plain definition
+    sWith = {
+      includes = [ { classOne = own "inc"; } ];
+      classOne = own "own";
+    };
     sIf.classOne = M.mkIf true (own "pingu");
     sIfF.classOne = M.mkIf false (own "pingu");
     sIfIf.classOne = M.mkIf true (M.mkIf false (own "pingu"));
@@ -148,7 +153,7 @@ let
     body:
     [ (body.classOne or null) ]
     ++ map (x: x.classOne or null) (builtins.filter builtins.isAttrs (body.includes or [ ]));
-  appliedOf = n: if bodies ? ${n} then valuesOf (instance n).entry else [ as.${n}.classOne ];
+  appliedOf = n: if bodies ? ${n} then valuesOf (instance n).entry else valuesOf as.${n};
   # base's publication, `entry = fired.value`: the body as authored
   baseOf = n: if bodies ? ${n} then valuesOf bodies.${n} else [ as.${n}.classOne ];
   gm =
@@ -419,11 +424,10 @@ in
         };
     };
 
-  # C5: order equals base, as LISTS, on both terminals: a member with an inline element, either side of a
-  # static member, and a door lift's node beside its aspect. RED a label that adds an import level
-  # (`{ _file; imports = [ v ]; }`, the `setDefaultModuleLocation` form; gate arm IMP): the lift family
-  # moves (gate P-7: the D family alone does not see it).
-  flake.tests.applied-class-values.test-order-equals-base =
+  # C5: order equals the static twin's, as LISTS, on both terminals: a member with an inline element, on
+  # either side of a static member. RED a label with no import level: the terminal reads the applied
+  # values first, whatever their place, so `D2` reads as `D` does (den-hoag-hc8q7).
+  flake.tests.applied-class-values.test-order-equals-the-static-twins =
     let
       hs = {
         D = [
@@ -434,27 +438,22 @@ in
           "shared"
           "dWith"
         ];
-        DL = [
-          "dLiftP"
-          "dLiftN"
+        S = [
+          "sWith"
           "shared"
         ];
-        DL2 = [
+        S2 = [
           "shared"
-          "dLiftP"
-          "dLiftN"
+          "sWith"
         ];
       };
-      at = term: of: lib.mapAttrs (_: read term of "l") hs;
+      at = term: lib.mapAttrs (_: read term appliedOf "l") hs;
     in
     {
       expr = {
-        gm = at gm appliedOf;
-        np = at np appliedOf;
-        gmIsBase = at gm appliedOf == at gm baseOf;
-        npIsBase = at np appliedOf == at np baseOf;
+        gm = at gm;
+        np = at np;
       };
-      # base's reading of this layout, the lists the spec measured through delivery for `D` and `DL`
       expected =
         let
           v = {
@@ -464,27 +463,17 @@ in
               "own"
             ];
             D2 = [
-              "shared"
               "inc"
               "own"
-            ];
-            DL = [
               "shared"
-              "own"
-              "inc"
             ];
-            DL2 = [
-              "shared"
-              "own"
-              "inc"
-            ];
+            S = v.D;
+            S2 = v.D2;
           };
         in
         {
           gm = v;
           np = v;
-          gmIsBase = true;
-          npIsBase = true;
         };
     };
 
@@ -530,8 +519,7 @@ in
 
   # The reach beyond lifts (gate P-1, P-2): every applied class-root `mkIf` base refuses at module level
   # (a body with `imports` or `options`, a module function under the condition, the same in an unnamed
-  # inline element) reads its static twin's set on both terminals; named content is as authored, so its
-  # `mkIf` over `imports` is still refused there. RED (base): DIMP, DOPT, DIFN and DUIMP REFUSED.
+  # inline element, the same in a named one) reads its static twin's set on both terminals. RED (base): DIMP, DOPT, DIFN and DUIMP REFUSED.
   flake.tests.applied-class-values.test-the-discharge-reaches-every-applied-class-root-mkIf =
     let
       hs = {
@@ -586,7 +574,10 @@ in
           "shared"
           "unested"
         ];
-        DNIMP = "REFUSED";
+        DNIMP = [
+          "nnested"
+          "shared"
+        ];
         SIMP = [
           "nested"
           "shared"
@@ -612,45 +603,40 @@ in
       };
     };
 
-  # The published class-value shape (gate P-4): a plain attrset gains `_file`; a lambda becomes a functor
-  # (no longer `isFunction`) keeping its formals; a root `mkOverride` becomes `{ _file; config }`; a root
-  # `mkOrder` or `mkMerge` and an authored `_file` are as authored; a class-root `mkIf false` is null.
-  # RED (base): the authored values; a planted extra attribute on every attrset value: `plain` keys.
+  # The published class-value shape (gate P-4): the static fold's for one definition, the value itself as
+  # authored inside it; a class-root `mkIf false` is null. RED (base): the authored values bare.
   flake.tests.applied-class-values.test-the-published-class-value-shape =
     let
-      e = n: (instance n).entry.classOne;
+      open = v: builtins.head (builtins.head v.imports).imports;
+      e = n: open (instance n).entry.classOne;
     in
     {
       expr = tryValue {
+        outer = builtins.attrNames (instance "dWith").entry.classOne;
+        level = builtins.attrNames (builtins.head (instance "dWith").entry.classOne.imports);
         plain = builtins.attrNames (e "dWith");
-        inline = builtins.attrNames (builtins.head (instance "dWith").entry.includes).classOne;
+        inline = builtins.attrNames (open (builtins.head (instance "dWith").entry.includes).classOne);
         fnIsFunction = builtins.isFunction (e "dFn");
         fnArgs = lib.functionArgs (e "dFn");
-        override = builtins.attrNames (e "dForce");
-        overrideConfig = (e "dForce").config._type;
+        override = (e "dForce")._type;
         order = (e "dOrd") == bodies.dOrd.classOne;
         merge = (e "dMerge") == bodies.dMerge.classOne;
         authored = (e "dOwnFile") == bodies.dOwnFile.classOne;
-        ifFalse = e "dIfF";
+        ifFalse = (instance "dIfF").entry.classOne;
       };
       expected = {
-        plain = [
+        outer = [ "imports" ];
+        level = [
           "_file"
-          "l"
+          "imports"
         ];
-        inline = [
-          "_file"
-          "l"
-        ];
-        fnIsFunction = false;
+        plain = [ "l" ];
+        inline = [ "l" ];
+        fnIsFunction = true;
         fnArgs = {
           pkgs = false;
         };
-        override = [
-          "_file"
-          "config"
-        ];
-        overrideConfig = "override";
+        override = "override";
         order = true;
         merge = true;
         authored = true;
@@ -697,10 +683,9 @@ in
       expected = "REFUSED";
     };
 
-  # C13 (gate K-3): named content in an applied body is left as authored, so its sighting joins its
-  # static twin's class, with the class key declared to the mint. RED labelling named content (spec arm
-  # Na, `ga-N.diff`): the element gains `_file`, and its sighting is a class of its own.
-  flake.tests.applied-class-values.test-named-content-is-left-as-authored =
+  # Named content in an applied body lies as deep as any other, and is still told by what its author wrote (`meta.written`), so its
+  # sighting joins its static twin's class, with the class key declared to the mint. RED without `written`: a class of its own.
+  flake.tests.applied-class-values.test-named-content-is-told-by-what-its-author-wrote =
     let
       tmux = {
         name = "tmux";
@@ -740,11 +725,14 @@ in
     in
     {
       expr = tryValue {
-        asAuthored = builtins.head rel.vertices.${iid}.entry.includes == tmux;
+        written = (builtins.head rel.vertices.${iid}.entry.includes).meta.written == tmux;
+        # the depth an aspect's own class value has
+        lies = builtins.length (builtins.head (builtins.head rel.vertices.${iid}.entry.includes).classOne.imports).imports;
         joinsStatic = target == builtins.head (aspects.graphFacts cnf as').includesOf.s;
       };
       expected = {
-        asAuthored = true;
+        written = true;
+        lies = 1;
         joinsStatic = true;
       };
     };

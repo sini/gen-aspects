@@ -57,7 +57,7 @@ in
       expr = ok (read [ (lm body) ]);
       expected = true;
     };
-    # multi def (the coercion to includes) and a guard-bearing multi def (`toFragment`)
+    # multi def (each a definition of the aspect) and a guard-bearing multi def (`toFragment`)
     test-multi-functor-refused = {
       expr = ok (read [
         (fm body)
@@ -65,14 +65,14 @@ in
       ]);
       expected = false;
     };
-    test-multi-lambda-is-an-include = {
+    test-multi-lambda-is-a-definition = {
       expr =
         builtins.length
           (place [
             (lm body)
             other
           ]).includes;
-      expected = 1;
+      expected = 0;
     };
     # an include element
     test-element-functor-refused = {

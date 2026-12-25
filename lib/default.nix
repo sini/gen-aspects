@@ -54,6 +54,7 @@ let
   walker = (import ./walk.nix).walkWith { inherit (types) isTypedAspect; };
   flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   factsModule = import ./facts.nix {
+    inherit (guardModule) unconditionalIncludes;
     inherit
       prelude
       T
@@ -77,7 +78,15 @@ let
       T
       cnfDoor
       ;
-    inherit (types) GT classContentType orEmpty;
+    inherit (types)
+      GT
+      classContentType
+      orEmpty
+      placeholderName
+      placeheldNames
+      keyVocab
+      survives
+      ;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor;
@@ -159,6 +168,32 @@ in
   # asks this library rather than re-deriving it. It is that classification and nothing more: no generic
   # wrapper or property test is offered.
   inherit (factsModule) isWrappedElem;
+  # `carrierPositions v` — a reader between gen's own libraries, not a user feature; gen-rules' `viewOf` is its
+  # one caller. For a guard carrier (an aspect defined several times, a guard among the definitions), the
+  # positions of its plain definitions and module functions, as typed in the holding evaluation:
+  # `{ includes = [ element … ]; nested = { <key> = <the same>; … }; returned = [ attrset … ]; }`; `null` for
+  # any other value. An element
+  # is absent exactly where the plain definitions alone exclude it: under a false condition, or outranked by
+  # another plain definition. One that only a fired guard's content would outrank is present, since that is
+  # known only at firing. Elements come in no promised order. `returned`
+  # holds the attrsets the module functions standing at that position returned, read through every property: it
+  # is for a reader that registers something in a module function's result, as gen-rules' table does. A
+  # function under a false condition, or outranked by another plain definition, returns nothing. The record
+  # reads nothing; reading `includes` or `nested` applies the module functions of the carrier, as the plain form
+  # reads its definitions, and reading `returned` those of that position alone.
+  inherit (types) carrierPositions;
+  # `tableMount` and `returnedMark` are between gen's own libraries too; gen-rules is their one user. `tableMount` is the
+  # key of the module that mounts a loader's table inside the aspect. The table's `handed` field holds the nodes the loader
+  # lifted from an aspect's class keys, `[ { nodes = [ node … ]; includes = <the definition's, as written>; } … ]`,
+  # one entry per definition, and `includes` places them. See lib/place-lifted.nix.
+  # `mayHoldSlot` tells a class value that may have been taken from another aspect, by its shape; `arriving` settles the
+  # elements such a copy brings into a context function's result.
+  inherit (types)
+    tableMount
+    returnedMark
+    mayHoldSlot
+    arriving
+    ;
   inherit (aspectIdentity)
     aspectPath
     pathKey
@@ -179,11 +214,7 @@ in
   # parenthood (ADR-0012: the flat registry is a projection, never a source). The id and the parent
   # are BOTH the node's walk position, so a disagreement between them is inexpressible — see
   # lib/facts.nix for the measurement that makes one source a correctness requirement.
-  inherit (factsModule) graphFacts;
-  # Projection needs the checked graph without demanding every nested class for the lint.
-  projectionFacts = cnfDoor prelude "gen-aspects.projectionFacts" (
-    cnf: aspects: (factsModule.graphCore cnf aspects).facts
-  );
+  inherit (factsModule) graphFacts projectionFacts;
   # `childrenOf cnf aspects path` → a node's children as structured references under the tree's checked
   # origin, and `childBundle cnf aspects path` → the named include value over them, one node wherever it is
   # included from one gen-aspects source. See lib/children.nix.

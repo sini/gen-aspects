@@ -1100,16 +1100,20 @@ let
           "a"
         ];
         nestFS = [
-          "z"
-          "y"
           "x"
+          "y"
+          "z"
         ];
         nestFSctl = [
-          "z"
-          "y"
           "x"
+          "y"
+          "z"
         ];
-        nestCarrierOne.a = [ "y" ];
+        # the group's other option at its default, as the aspect without a guard has it
+        nestCarrierOne = {
+          a = [ "y" ];
+          b = [ ];
+        };
       };
     };
     # Row 10: hjjm2's `bodyIf` delivers as T4. `bodyMerge` is hjjm2's open half: a fragment whose whole
@@ -1794,14 +1798,13 @@ let
             tux = [ "{}" ];
             iceberg = "REFUSED";
           };
-          # SP1, pinned here so den-hoag-m4ows re-pins it on purpose: gen-aspects classifies a condition
-          # listed in a fired function's includes `sealed` (at the users and at the host); gen-delivery
-          # refuses a sealed listed condition, which is the "refused" theory reads in real delivery
+          # a condition listed in a fired function's includes is a part of its own (den-hoag-m4ows): the relation
+          # mints it for whoever its own reads name, at the users and at the host
           listed = {
-            alice = [ [ "sealed" ] ];
-            tux = [ [ "sealed" ] ];
+            alice = [ [ "nested" ] ];
+            tux = [ [ "nested" ] ];
           };
-          listedAtHost = [ [ "sealed" ] ];
+          listedAtHost = [ [ "nested" ] ];
         };
       };
     # F2: the nested positions of a door's output spend the same one depth budget as its root chain. A
