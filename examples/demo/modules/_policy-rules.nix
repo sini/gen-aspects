@@ -1,4 +1,4 @@
-# Policy action vocabulary + rules + the blessed convergence composition (NON-module:
+# Policy action vocabulary + rules + the closed dispatch over them (NON-module:
 # imported by relative path, NOT a flake-parts module — the leading underscore excludes
 # it from import-tree ./modules).
 {
@@ -156,10 +156,12 @@ let
     );
 
   # The dispatch options and the operands sans context — once a context is applied, `dispatch` is a
-  # pure function of it (a given context always yields the same actions).
+  # pure function of it (a given context always yields the same actions). A call that passes facts on
+  # says how a group runs: here each group is closed, so a rule sees what its own group enriches.
   dispatchOpts = {
     inherit extract;
     combine = ctx: ext: ctx // ext;
+    iterate = toFixpoint;
   };
   cfg = {
     inherit rules groupOrder;
@@ -184,37 +186,29 @@ let
     quotient = false;
   };
 
-  # The loop⊥step composition. gen-dispatch is a pure STEP; gen-scope.circular is the LOOP.
-  # We thread the PLAIN domain state (context): each pass is one one-shot `dispatch` whose
-  # output context is the next iterate, and `enrich` widens context via extract/combine. The
-  # `circular` declaration is reached THROUGH gen-scope's evaluator (one node, one attribute),
-  # which runs the ascent where the carrier is readable. The policy actions are then a function
-  # of the CONVERGED context — one post-convergence dispatch — never the iteration path.
-  # Recompute-at-fixpoint cannot double-emit, so no cross-pass accumulator rides the value.
-  resolve =
-    context:
-    let
-      converged =
-        (genScope.eval { }
-          {
-            children = _self: _id: { };
-            imports = _self: _id: [ ];
-            converged-context = genScope.circular { carrier = mkCarrier context; } (
-              _self: _id: ctx:
-              (genDispatch.dispatch dispatchOpts (cfg // { context = ctx; })).context
-            );
-          }
-          (
-            genScope.mkRoots {
-              parentGraph = genScope.graph.node "context";
-              decls.context = { };
-            }
-          )
-        ).get
-          "context"
-          "converged-context";
-    in
-    genDispatch.dispatch dispatchOpts (cfg // { context = converged; });
+  # The iterator gen-dispatch closes a group with: gen-scope.circular is the LOOP, gen-dispatch owns
+  # none. The declaration is reached THROUGH gen-scope's evaluator (one node, one attribute), which
+  # runs the ascent where the carrier is readable. The plain domain state (the context) is the
+  # iterate, so no cross-pass accumulator rides the value.
+  toFixpoint =
+    step: context:
+    (genScope.eval { }
+      {
+        children = _self: _id: { };
+        imports = _self: _id: [ ];
+        converged-context = genScope.circular { carrier = mkCarrier context; } (_self: _id: step);
+      }
+      (
+        genScope.mkRoots {
+          parentGraph = genScope.graph.node "context";
+          decls.context = { };
+        }
+      )
+    ).get
+      "context"
+      "converged-context";
+
+  resolve = context: genDispatch.dispatch dispatchOpts (cfg // { inherit context; });
 in
 {
   inherit
