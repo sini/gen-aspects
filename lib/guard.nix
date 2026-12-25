@@ -181,6 +181,18 @@ let
             ) sets
             ++ amArgDefsIn argsOf (if builtins.isList (v.imports or null) then v.imports else [ ])
         ) ms;
+      # A definition's properties are resolved as the module system resolves `_module.args` (nixpkgs
+      # `mergeDefinitions` over `lazyAttrsOf raw` with `mergeOneOption`): `mkMerge` and `mkIf` discharged, then
+      # only the definitions at the strongest priority kept, then exactly one of them taken.
+      argDischarge =
+        v:
+        if builtins.isAttrs v && (v._type or null) == "merge" then
+          builtins.concatMap argDischarge v.contents
+        else if builtins.isAttrs v && (v._type or null) == "if" then
+          (if v.condition then argDischarge v.content else [ ])
+        else
+          [ v ];
+      argPrio = v: if builtins.isAttrs v && (v._type or null) == "override" then v.priority else 100;
       amSrcDefsIn =
         mods: loc: view:
         let
@@ -209,40 +221,30 @@ let
               opaque = builtins.any (d: d ? opaque) ds;
               byName = builtins.groupBy (d: d.name) (builtins.concatMap (d: d.defs or [ ]) ds);
             };
-          # A definition's properties are resolved as the module system resolves `_module.args` (nixpkgs
-          # `mergeDefinitions` over `lazyAttrsOf raw` with `mergeOneOption`): `mkMerge` and `mkIf` discharged, then
-          # only the definitions at the strongest priority kept, then exactly one of them taken.
-          argDischarge =
-            v:
-            if builtins.isAttrs v && (v._type or null) == "merge" then
-              builtins.concatMap argDischarge v.contents
-            else if builtins.isAttrs v && (v._type or null) == "if" then
-              (if v.condition then argDischarge v.content else [ ])
-            else
-              [ v ];
-          argPrio = v: if builtins.isAttrs v && (v._type or null) == "override" then v.priority else 100;
+          # the instance's own arguments are answered before anything is read of `_module.args`
           arg =
             a:
-            let
-              ds = builtins.concatMap (d: argDischarge d.value) (table.byName.${a} or [ ]);
-              best = builtins.foldl' (p: v: if argPrio v < p then argPrio v else p) 100000 ds;
-              kept = builtins.filter (v: argPrio v == best) ds;
-              x0 = builtins.head kept;
-              x1 = if builtins.isAttrs x0 && (x0._type or null) == "override" then x0.content else x0;
-              x = if builtins.isAttrs x1 && (x1._type or null) == "order" then x1.content else x1;
-            in
             if own ? ${a} then
               own.${a}
-            else if table.opaque then
-              noArg a "and an aspect module's `_module.args` is not an attribute set this evaluation can read"
-            else if ds == [ ] then
-              noArg a "which no aspect module sets in `_module.args` (a module function's default for it is not used: the module system passes every argument it names from `_module.args`)"
-            else if builtins.length kept > 1 then
-              noArg a "which ${toString (builtins.length kept)} definitions set in `_module.args` at one priority, where the module system takes one"
-            else if builtins.isAttrs x && x ? _type then
-              noArg a "which an aspect module sets in `_module.args` to an unresolved property `${x._type}` (such as `mkForce (mkIf false ..)`), which holds no value"
             else
-              x;
+              let
+                ds = builtins.concatMap (d: argDischarge d.value) (table.byName.${a} or [ ]);
+                best = builtins.foldl' (p: v: if argPrio v < p then argPrio v else p) 100000 ds;
+                kept = builtins.filter (v: argPrio v == best) ds;
+                x0 = builtins.head kept;
+                x1 = if builtins.isAttrs x0 && (x0._type or null) == "override" then x0.content else x0;
+                x = if builtins.isAttrs x1 && (x1._type or null) == "order" then x1.content else x1;
+              in
+              if table.opaque then
+                noArg a "and an aspect module's `_module.args` is not an attribute set this evaluation can read"
+              else if ds == [ ] then
+                noArg a "which no aspect module sets in `_module.args` (a module function's default for it is not used: the module system passes every argument it names from `_module.args`)"
+              else if builtins.length kept > 1 then
+                noArg a "which ${toString (builtins.length kept)} definitions set in `_module.args` at one priority, where the module system takes one"
+              else if builtins.isAttrs x && x ? _type then
+                noArg a "which an aspect module sets in `_module.args` to an unresolved property `${x._type}` (such as `mkForce (mkIf false ..)`), which holds no value"
+              else
+                x;
           # a module function written with formals is given exactly the arguments it names, read lazily, so its
           # arguments never depend on what the modules set; one written without formals gets the instance's own
           # arguments alone (`options` and `lib` refused by name where read), as the module system gives it no
