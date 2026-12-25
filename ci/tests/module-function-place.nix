@@ -958,6 +958,188 @@ in
             plain = v;
           };
       };
+    # A module beside a guard that reads a GUARD HELD BY VALUE inside a key's value (in a list, an attrset, a
+    # function's result) is refused by name: that guard fires on its own, so its value is not known here. Without any
+    # guard the same reading is served. RED before (den-hoag-32jgz F6): the raw guard record was read, a silent "no".
+    test-a-module-reading-a-guard-held-by-value-is-refused-by-name =
+      let
+        raw = {
+          category = "channel";
+          option = mkOption {
+            type = types.raw;
+            default = "none";
+          };
+        };
+        ks = keySemantics // {
+          hold = raw;
+          w = raw;
+          lst = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+            };
+          };
+        };
+        no = x: x.lst or "no";
+        read =
+          h: put: f:
+          let
+            m = { config, ... }: { config.w = f config; };
+            cfg =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = [ m ];
+                modules = [
+                  { config.aspects.two.lst = [ "a" ]; }
+                  { config.aspects.two = h { lst = [ "g" ]; }; }
+                  ({ config, ... }: { config.aspects.main = put config.aspects.two; })
+                  { config.aspects.main = h (L "g"); }
+                ];
+              }).config.aspects;
+            a = cfg.main;
+            fired =
+              if a.__guard or false then
+                (mkGuardVocab {
+                  keySemantics = ks;
+                  aspectModules = [ m ];
+                }).applyGuard
+                  { host.name = "x"; }
+                  a
+              else
+                a;
+            t = builtins.tryEval (builtins.deepSeq fired.w fired.w);
+          in
+          if t.success then t.value else "refused";
+        program = h: {
+          list = read h (two: { hold = [ two ]; }) (c: map no c.hold);
+          attrs = read h (two: { hold.x = two; }) (c: no c.hold.x);
+          function = read h (two: { hold = _: two; }) (c: no (c.hold 1));
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+        };
+        expected = {
+          guarded = {
+            list = "refused";
+            attrs = "refused";
+            function = "refused";
+          };
+          plain = {
+            list = [
+              [
+                "a"
+                "g"
+              ]
+            ];
+            attrs = [
+              "a"
+              "g"
+            ];
+            function = [
+              "a"
+              "g"
+            ];
+          };
+        };
+      };
+    # A module beside a guard reads a declared key as its option gives it: a submodule option's defaulted field is
+    # there, as in nixpkgs' module system (`nixpkgs` row, the oracle) and in the aspect without a guard. RED before
+    # (den-hoag-32jgz F7): the raw definition `{ a = "x"; }` was handed over, "attribute 'b' missing", an abort.
+    test-a-module-reads-a-submodule-options-default-field-beside-a-guard =
+      let
+        sfOpt =
+          M:
+          M.mkOption {
+            type = M.types.submodule {
+              options.a = M.mkOption {
+                type = M.types.str;
+                default = "A";
+              };
+              options.b = M.mkOption {
+                type = M.types.str;
+                default = "B";
+              };
+            };
+            default = { };
+          };
+        ks = keySemantics // {
+          sf = {
+            category = "channel";
+            option = sfOpt genMerge;
+          };
+          w = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+        };
+        m = { config, ... }: { config.w = "${config.sf.a}/${config.sf.b}"; };
+        read =
+          defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = [ m ];
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = [ m ];
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          (lib.evalModules {
+            modules = [
+              {
+                options.sf = sfOpt lib;
+                options.w = lib.mkOption { type = lib.types.raw; };
+              }
+              m
+              { sf.a = "x"; }
+            ];
+          }).config.w;
+      in
+      {
+        expr = {
+          guarded = read [
+            { sf.a = "x"; }
+            (g (L "g"))
+          ];
+          lone = read [ (g (L "g" // { sf.a = "x"; })) ];
+          plain = read [
+            { sf.a = "x"; }
+            (L "g")
+          ];
+          inherit nixpkgs;
+        };
+        expected = {
+          guarded = "x/B";
+          lone = "x/B";
+          plain = "x/B";
+          nixpkgs = "x/B";
+        };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {

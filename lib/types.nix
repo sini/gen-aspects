@@ -1086,7 +1086,7 @@ let
   # MUTANT MB (32jgz v1.1): the view's declared defaults, evaluated at the aspect's OWN name (gen-merge
   # `declaredOptions`, declarations without values), read lazily per key: the declaration evaluation
   # runs only where a module reads a key no definition sets.
-  amViewDefaultsWith =
+  amViewWith =
     sub: declaredKeys: loc:
     let
       D = merge.declaredOptions {
@@ -1094,13 +1094,35 @@ let
         prefix = loc;
       } sub.getSubModules;
     in
-    prelude.mapAttrs (
-      k: o:
-      (D.${k} or o).default
-        or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
-    ) declaredKeys
-    // {
-      name = prelude.last loc;
+    {
+      defaults =
+        prelude.mapAttrs (
+          k: o:
+          (D.${k} or o).default
+            or (throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module read `config.${k}`, which no definition sets and which declares no default")
+        ) declaredKeys
+        // {
+          name = prelude.last loc;
+        };
+      # a declared key's value as its option gives it: the instance's value, as one definition, through the
+      # option's type and `apply` (a submodule option's defaulted fields, an `apply`'s result)
+      typed =
+        k: v:
+        let
+          o = declaredKeys.${k} or null;
+          f = if builtins.isAttrs o && (o.apply or null) != null then o.apply else (x: x);
+        in
+        if builtins.isAttrs o && o ? type && builtins.isAttrs o.type && o.type ? merge then
+          f (
+            o.type.merge (loc ++ [ k ]) [
+              {
+                file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
+                value = v;
+              }
+            ]
+          )
+        else
+          v;
     };
   # OQ6 (MB): every module source T4's aspect submodule applies, in its import order
   amSourcesWith =
@@ -1576,7 +1598,7 @@ let
             # one), and every module source T4's submodule applies. Only as a function of the position: an
             # attrset here would hold a refusal per key without a default, and the carrier, used as a value,
             # would throw where it is forced whole
-            optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
+            optionViewAt = amViewWith sub declaredKeys;
             amSources = amSourcesWith cnf;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built.fragments;
@@ -1975,7 +1997,7 @@ let
                   # defaults only as a function of the position: a guard is a value, and forcing it whole
                   # (`deepSeq`, a comparison, a door's output) must not meet a per-key refusal
                   inherit (guardVocab) classKeys declared;
-                  optionDefaultsAt = amViewDefaultsWith sub declaredKeys;
+                  optionViewAt = amViewWith sub declaredKeys;
                   amSources = amSourcesWith cnf;
                 };
               };

@@ -253,10 +253,31 @@ let
       # CANNOT know refused by name where read (theory F1/F2/S1): a nested position holding a guard (it
       # fires on its own, maybe per user), an `includes` element of a fired body (it has no address), and
       # the same inside a nested or referenced aspect, walked lazily. A nested aspect the instance holds
-      # reads as the aspect type reads it: its declared defaults at its own name and loc (`defaultsAt`),
-      # under what its definitions set, as at the instance itself.
+      # reads as the aspect type reads it: its declared defaults at its own name and loc (`viewAt`),
+      # under what its definitions set, as at the instance itself. A declared key reads its option's value: what
+      # the instance holds there, merged once more by the option's own type and `apply` (`V.typed`), so a submodule
+      # option's defaulted field is there (den-hoag-32jgz F7). A guard or carrier HELD BY VALUE anywhere inside a
+      # key's value (an attrset, a list, a typed aspect, a function's result) is refused by name where read: it
+      # fires on its own, so its value is not known here (F6, theory F1's rule one level further).
+      # `viewAt l` is the position's record `{ defaults; typed; }`; `V` is the one for `loc`.
+      amNoView = {
+        defaults = { };
+        typed = _: x: x;
+      };
+      amWalk =
+        at: x:
+        if builtins.isAttrs x && (x.__guard or false) then
+          throw "gen-aspects: an aspect module read `config` at `${prelude.concatStringsSep "." at}`, which holds a guard by value; it fires on its own, so its value is not known to this evaluation (den-hoag-32jgz, theory F1). Read it from the instance that fires it, or hold an aspect without a guard."
+        else if builtins.isAttrs x && !(x ? _type) && !(x ? outPath) && !(x ? __functor) then
+          prelude.mapAttrs (k: amWalk (at ++ [ k ])) x
+        else if builtins.isList x then
+          prelude.imap0 (i: amWalk (at ++ [ (toString i) ])) x
+        else if prelude.isFunction x && prelude.functionArgs x == { } then
+          a: amWalk at (x a)
+        else
+          x;
       amViewOf =
-        declared: defaultsAt: loc: v:
+        declared: viewAt: loc: V: v:
         prelude.mapAttrs (
           k: x:
           let
@@ -286,14 +307,19 @@ let
               else if builtins.isAttrs e && !(e ? key) && !(e ? _type) && !(e ? outPath) then
                 throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, an element of a fired guard's body: it has no declared address in this evaluation, so its `key`, `name` and identity would differ from the delivered element's (den-hoag-32jgz, theory F2)."
               else if builtins.isAttrs e && !(e ? _type) && !(e ? outPath) then
-                amViewOf declared defaultsAt (at ++ [ (toString i) ]) e
+                amViewOf declared viewAt (at ++ [ (toString i) ]) amNoView e
               else
                 e
             ) x
           else if !(builtins.elem k declared) && builtins.isAttrs x && !(x ? _type) && !(x ? outPath) then
-            amViewOf declared defaultsAt at (defaultsAt at // x)
+            let
+              W = viewAt at;
+            in
+            amViewOf declared viewAt at W (W.defaults // x)
+          else if builtins.elem k declared then
+            V.typed k (amWalk at x)
           else
-            x
+            amWalk at x
         ) v;
       amContext =
         ctx:
@@ -559,7 +585,7 @@ let
             # 32jgz content half: the aspect modules at the reached instance, and at each nested authored position
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            defaultsAt = g.meta.optionDefaultsAt or (_: { });
+            viewAt = g.meta.optionViewAt or (_: amNoView);
             modsAt =
               l: fin: authored:
               map
@@ -570,7 +596,12 @@ let
                 })
                 (
                   amShape declaredG authored l args.context (
-                    amSrcDefsIn gMods l (amViewOf declaredG defaultsAt l (defaultsAt l // fin))
+                    amSrcDefsIn gMods l (
+                      let
+                        V = viewAt l;
+                      in
+                      amViewOf declaredG viewAt l V (V.defaults // fin)
+                    )
                   )
                 );
             hook =
@@ -583,7 +614,7 @@ let
               k: _:
               builtins.elem k [
                 "amSources"
-                "optionDefaultsAt"
+                "optionViewAt"
               ]
             ) g.meta;
             keptDefs = map (x: {
@@ -647,7 +678,7 @@ let
             # content law; every other key of the body stays as fired
             gMods = amModsOf (g.meta.amSources or cnf.aspectModules);
             declaredG = g.meta.declared or [ ];
-            defaultsAt = g.meta.optionDefaultsAt or (_: { });
+            viewAt = g.meta.optionViewAt or (_: amNoView);
             modsAt =
               l: fin: authored:
               map
@@ -658,7 +689,12 @@ let
                 })
                 (
                   amShape declaredG authored l args.context (
-                    amSrcDefsIn gMods l (amViewOf declaredG defaultsAt l (defaultsAt l // fin))
+                    amSrcDefsIn gMods l (
+                      let
+                        V = viewAt l;
+                      in
+                      amViewOf declaredG viewAt l V (V.defaults // fin)
+                    )
                   )
                 );
             hook =
@@ -668,7 +704,7 @@ let
               k: _:
               builtins.elem k [
                 "amSources"
-                "optionDefaultsAt"
+                "optionViewAt"
               ]
             ) g.meta;
             body = if builtins.isAttrs r.value then r.value else { };
