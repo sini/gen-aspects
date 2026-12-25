@@ -216,7 +216,7 @@ let
       loc = declaredPath a;
       chain = a.meta.aspect-chain or null;
     in
-    if a.__guard or false then
+    if (a.__guard or false) == true then
       loc
     else if chain != null && chain != prelude.init loc then
       throw (
@@ -230,7 +230,7 @@ let
     a:
     if isDeclared a then
       pathKey (checkedPath a)
-    else if a.__guard or false then
+    else if (a.__guard or false) == true then
       guardKey a
     else
       pathKey (aspectPath a);

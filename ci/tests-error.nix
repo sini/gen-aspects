@@ -2820,4 +2820,73 @@ in
         exactly "gen-aspects.includes (aspect 'w', include position 0): wrapped-include-element: the element is a module-system `if` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`."
       );
     };
+
+  # den-hoag-04woi: a nested aspect named like a record marker. The value plane
+  # (`ci/tests/reserved-nested-name.nix`) pins that these refuse catchably and that every served shape
+  # equals its `normal` twin; these pin what the refusals SAY. A `__bodyTerm` that is no string and no
+  # structured child is refused at its include index before any rendering interpolates it; a stamped
+  # Lit beside an aspect holding a guard child `__bodyTerm` keeps its own refusal at its own index; and
+  # a nested aspect `__bodyTerm` in a guard BODY is the stated divergence, refused by gen-algebra's
+  # owner predicate as a hand-spelled term (den-hoag-3nr2o), naming the aspect and no path.
+  flake.testsError.reserved-nested-name =
+    let
+      rcnf.keySemantics.classOne.category = "class";
+      rraw = {
+        classOne.data = [ "R" ];
+      };
+      rt = (genAlgebra.term genIdentity.hashIdentity).term;
+      rreg = mods: (mkSchemaEval { modules = mods; }).config.aspects;
+      rfacts = aspects.graphFacts rcnf;
+    in
+    {
+      test-invalid-bodyTerm-index-0 =
+        thrown
+          (rfacts (rreg [ { config.aspects.q.includes = [ { __bodyTerm = 42; } ]; } ])).includeSitesOf.q
+          (
+            exactly "gen-aspects: aspect `q`, include position 0: invalid __bodyTerm at includes[0].__bodyTerm"
+          );
+      test-invalid-bodyTerm-index-1 =
+        thrown
+          (rfacts (rreg [
+            {
+              config.aspects.q.includes = [
+                rraw
+                { __bodyTerm = 42; }
+              ];
+            }
+          ])).includeSitesOf.q
+          (
+            exactly "gen-aspects: aspect `q`, include position 1: invalid __bodyTerm at includes[1].__bodyTerm"
+          );
+      test-lit-second-beside-bodyTerm-child =
+        thrown
+          (rfacts (rreg [
+            { config.aspects.p.__bodyTerm = aspects.guard (aspects.pred.has "user") rraw; }
+            (
+              { config, ... }:
+              {
+                config.aspects.q.includes = [
+                  config.aspects.p
+                  (rt.lit "x")
+                ];
+              }
+            )
+          ])).includesOf
+          (
+            exactly "gen-aspects.guard: aspect `q`, include position 1, a static declaration: static-term: the include position holds a Lit term; only static content is admitted at a static include position; declare the aspect parametrically, `guard (pred.has <coordinate>) { includes = [ … ]; }`, or name the aspect to include"
+          );
+      test-guard-body-bodyTerm-is-a-hand-spelled-term =
+        thrown
+          (rreg [
+            {
+              config.aspects.p = aspects.guard (aspects.pred.has "user") {
+                __bodyTerm = rraw;
+                classOne.data = [ "P" ];
+              };
+            }
+          ]).p
+          (
+            exactly "gen-aspects.guard: aspect `p`: term-vocabulary: {\"former\":{\"classOne\":{\"data\":[\"R\"]}},\"vocabulary\":[\"Lit\",\"ReadCtx\",\"If\",\"Attrs\",\"List\",\"Concat\",\"PathJoin\",\"Apply\",\"Default\",\"Ref\",\"Has\",\"Eq\",\"All\",\"Any\",\"Always\",\"Not\"]}"
+          );
+    };
 }

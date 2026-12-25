@@ -805,6 +805,61 @@ let
           containment
           ;
       } (builtins.length (builtins.attrNames rel.containment));
+
+    # den-hoag-04woi: the six reads the structural marker tests sit on, each over a child named `normal`,
+    # so the runner can hold their cost at main's. `n` names the row: a declared child's key (`direct`),
+    # an include element's key (`include`), a guard's tag (`guard`), a foreign keyRef's key (`ref`), and
+    # deep-forced graphFacts over a child carried by value (`carry`) or written inline (`inline`).
+    reserved-nested-normal =
+      let
+        cnf = {
+          keySemantics.nixos.category = "class";
+          moduleArgs = {
+            config = true;
+            lib = true;
+            options = true;
+          };
+        };
+        S = ga.mkAspectSchema cnf;
+        raw = {
+          nixos.data = [ "R" ];
+        };
+        reg =
+          mods:
+          (spiedDoored.evalModuleTree { } (
+            [
+              { options.schema = S.schemaOption; }
+              (S.mkAspectModule { })
+              { aspects.ok.nixos.data = [ "ok" ]; }
+            ]
+            ++ mods
+          )).config.aspects;
+        graphRead =
+          mods:
+          let
+            a = reg mods;
+            f = ga.graphFacts cnf a;
+          in
+          builtins.deepSeq f [
+            (builtins.head a.q.includes).normal.key
+            (builtins.length f.includeSitesOf.q)
+          ];
+        rows = {
+          direct = builtins.tryEval (reg [ { aspects.p.normal = raw; } ]).p.normal.key;
+          include =
+            builtins.tryEval
+              (builtins.head (reg [ { aspects.p.includes = [ { normal = raw; } ]; } ]).p.includes).key;
+          guard = (reg [ { aspects.p = ga.guard (ga.pred.has "user") raw; } ]).p.__guard;
+          ref =
+            (builtins.head (reg [ { aspects.q.includes = [ (ga.keyRef "foreign/p") ]; } ]).q.includes).key;
+          carry = graphRead [
+            { aspects.p.normal = raw; }
+            ({ config, ... }: { aspects.q.includes = [ config.aspects.p ]; })
+          ];
+          inline = graphRead [ { aspects.q.includes = [ { normal = raw; } ]; } ];
+        };
+      in
+      rows.${n};
   };
   childrenSites =
     arm:

@@ -45,8 +45,10 @@ let
   # caller's unequal write conflicts with it at merge, and one that wins by priority refuses at
   # `locChecked` (`aspectSubmodule`). A write EQUAL to the type's own value is accepted: it mints
   # nothing. An already-typed value placed at a second position is a reference and is passed through
-  # unmerged (`isTypedAspect`), so carriage never meets the refusal.
-  isTypedAspect = v: builtins.isAttrs v && v ? id_hash && v ? key && !(v.__guard or false);
+  # unmerged (`isTypedAspect`), so carriage never meets the refusal. A guard's tag is the literal
+  # `true` here and at every reader: a nested aspect NAMED `__guard` is a set, never the tag
+  # (den-hoag-04woi).
+  isTypedAspect = v: builtins.isAttrs v && v ? id_hash && v ? key && (v.__guard or false) != true;
 
   # An inline element's declaring SITE (identity design §2, a raw named value: the position of its
   # `name` attribute and the name). A named attrset element is declared at
@@ -734,10 +736,10 @@ let
       # Arm B (witness 2, den-hoag-sezf §2): a def at a multi-def key is guard-shaped as a guard
       # RECORD (guard.nix, `__guard`). A CONTEXT CLOSURE (a function that is not a module fn) is
       # refused by name at any arity (`bareClosureRefusal`, below).
-      isGuardRecordDef = d: builtins.isAttrs d.value && (d.value.__guard or false);
+      isGuardRecordDef = d: builtins.isAttrs d.value && (d.value.__guard or false) == true;
       # A carrier carried by value: an aspect's merged carrier, placed at another aspect position
       # (den-hoag-dmdou). It is already checked; it passes through, re-stamped, or splices its fragments.
-      isCarrierValue = v: builtins.isAttrs v && (v.__guard or false) && v ? fragments;
+      isCarrierValue = v: builtins.isAttrs v && (v.__guard or false) == true && v ? fragments;
       isClosureDef = d: builtins.isFunction d.value && !(isModuleFn d.value);
       # A FUNCTOR-FORM MODULE FUNCTION (an attrset with `__functor`, as `lib.setFunctionArgs` builds it,
       # whose formals are satisfiable by `cnf.moduleArgs`). The submodule reads an attrset def as CONFIG,
@@ -844,7 +846,12 @@ let
       # a value the projection enters: a plain attrset, not a property, a guard record, a functor or a
       # derivation
       isPlainNode =
-        v: builtins.isAttrs v && !(v ? _type) && !(v.__guard or false) && !(v ? __functor) && !(isDrv v);
+        v:
+        builtins.isAttrs v
+        && !(v ? _type)
+        && (v.__guard or false) != true
+        && !(v ? __functor)
+        && !(isDrv v);
       # a functor the typed element refuses by name, as T4's does: a functor-form module function
       # (`functorModuleRefusal`) or a functor context closure (`functorClosureRefusal`); it is coerced as a
       # lambda is, so the refusal names it at its position. A functor with a malformed `__functionArgs` is
@@ -1157,7 +1164,7 @@ let
                 };
               };
             }
-          else if builtins.isAttrs v && (v.__guard or false) then
+          else if builtins.isAttrs v && (v.__guard or false) == true then
             # Guard record (guard.nix) — guard PAYLOAD (pred/body) untouched; only tracing
             # name/meta attached (meta.loc gives an opaque-body guard a site-distinguished key;
             # not hashed by guardKey).
@@ -1439,7 +1446,7 @@ let
   isNamedGuardValue =
     v:
     builtins.isAttrs v
-    && (v.__guard or false)
+    && (v.__guard or false) == true
     && !(v ? fragments)
     && v ? __mint
     && builtins.isList ((v.meta or { }).loc or null)
@@ -1464,12 +1471,20 @@ let
           isBareModuleInclude =
             builtins.isAttrs v && (v ? imports) && builtins.isList v.imports && v.imports != [ ];
         in
-        if builtins.length defs == 1 && builtins.isAttrs v && (v.__keyRef or false) then
+        # A keyRef has `key` and no `id_hash` (lib/identity.nix `keyRef`) and its tag is the literal
+        # `true`: a typed aspect, which may hold a nested aspect NAMED `__keyRef`, is never one
+        # (den-hoag-04woi). `isTypedAspect` is written inline, as a call costs per element.
+        if
+          builtins.length defs == 1
+          && builtins.isAttrs v
+          && !(v ? id_hash && v ? key && (v.__guard or false) != true)
+          && (v.__keyRef or false) == true
+        then
           { value = v; }
         else if builtins.length defs == 1 && isNamedGuardValue v then
           { value = v; }
         else if
-          builtins.length defs == 1 && builtins.isAttrs v && (v.__guard or false) && !(v ? fragments)
+          builtins.length defs == 1 && builtins.isAttrs v && (v.__guard or false) == true && !(v ? fragments)
         then
           { member = placed; }
         else if builtins.length defs == 1 && isTypedAspect v && isContentCopy v then
@@ -1489,7 +1504,7 @@ let
           builtins.length defs == 1
           && builtins.isAttrs v
           && v ? name
-          && !(v.__guard or false)
+          && (v.__guard or false) != true
           && !(v ? _type)
           && !(isTypedAspect v)
         then
@@ -1581,7 +1596,12 @@ let
       orphanAnchor = if shallow then anchor else vocab.nesting.anchor;
       opaque =
         c:
-        c.__guard or false || c ? _type || c ? __functor || T.isTerm c || T.isRefusal c || isTypedAspect c;
+        (c.__guard or false) == true
+        || c ? _type
+        || c ? __functor
+        || T.isTerm c
+        || T.isRefusal c
+        || isTypedAspect c;
       first = builtins.foldl' (acc: r: if acc == null then r else acc) null;
       go =
         gated: depth: run: w:
@@ -1714,9 +1734,9 @@ let
         && !(e ? key)
         && !(e ? name)
         && !(e ? _type)
-        && !(e.__guard or false)
+        && (e.__guard or false) != true
         && !(e ? __bodyTerm)
-        && !(e.__keyRef or false);
+        && (e.__keyRef or false) != true;
       # a class-key `mkIf` is a condition on the class DEFINITION, discharged where the class option
       # would discharge it; it ranks against no sibling, so no order or precedence moves
       discharge =
