@@ -1281,11 +1281,10 @@ in
           };
       };
     # A module beside a guard reads each argument it names from `_module.args`, as the module system passes it: a
-    # formal's default is never used, and a module function's own `_module.args` count. An argument held by one plain
-    # definition is served; one this evaluation cannot read (set with a property) is refused by name where the aspect
-    # without a guard serves it (pinned literally); none is served silently. RED before: an optional formal took its
-    # default ("D" where the aspect without a guard reads "H", or refuses), and a value a module function set was
-    # not read.
+    # formal's default is never used, a module function's own `_module.args` count, and a property there (`mkDefault`)
+    # is resolved as the module system resolves it. None is served silently. RED before: an optional formal took its
+    # default ("D" where the aspect without a guard reads "H", or refuses), a value a module function set was not read,
+    # and a property was either dropped or handed on as its record.
     test-a-module-beside-a-guard-reads-each-argument-from-module-args =
       let
         ks = keySemantics // {
@@ -1377,7 +1376,7 @@ in
             { config._module.args.held = mkDefault "H"; }
             opt
           ];
-          # the property handed on as written would read as an attribute set, silently
+          # the property handed on as its record would read as an attribute set, silently
           propertyInspect = [
             { config._module.args.held = mkDefault "H"; }
             ({ held, ... }: { config.w = builtins.isAttrs held; })
@@ -1414,10 +1413,7 @@ in
             };
           in
           {
-            guarded = v // {
-              optDefaultSet = "refused";
-              propertyInspect = "refused";
-            };
+            guarded = v;
             plain = v;
             nixpkgs = removeAttrs v [
               "optUnset"
@@ -1427,8 +1423,8 @@ in
       };
     # An argument two definitions set in `_module.args` is refused by name where read, as the module system refuses
     # it, whichever modules set it (two modules, an import and its importer, a module function, equal values); one
-    # outranked by a property is refused too where the aspect without a guard serves it (pinned literally). Another
-    # argument stays served. RED before: the last definition won, a silent "B".
+    # outranked by `mkForce` is not a second definition, as the module system keeps only the strongest priority.
+    # Another argument stays served. RED before: the last definition won, a silent "B" (and "A" over `mkForce "B"`).
     test-a-module-beside-a-guard-refuses-an-argument-set-twice =
       let
         ks = keySemantics // {
@@ -1545,9 +1541,7 @@ in
             };
           in
           {
-            guarded = v // {
-              forced = "refused";
-            };
+            guarded = v;
             plain = v;
             nixpkgs = v;
           };
