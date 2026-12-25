@@ -32,9 +32,8 @@ let
     name = "prod-web-1";
   };
 
-  # gen-dispatch is the pure STEP; gen-scope.circular is the LOOP (Kleene ascent).
-  # `_policy-rules.resolve` threads the plain domain state to a fixpoint and reads the
-  # policy actions off the converged context (one post-convergence dispatch).
+  # gen-dispatch is the pure STEP; gen-scope.circular is the LOOP (Kleene ascent) it closes each
+  # rule group with.
   policyResult = resolve {
     env = sampleEnv;
     thimble = sampleThimble;
