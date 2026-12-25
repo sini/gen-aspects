@@ -72,6 +72,8 @@
   graphCore,
   aspectId,
   labelEntry,
+  aspectType,
+  hasClassContent,
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
@@ -602,7 +604,11 @@ let
       mintsAt =
         s: a:
         if nodeData.${a} ? fragments then
-          rivals a (partsAt s a)
+          let
+            p = partsAt s a;
+            ms = rivals a p.parts;
+          in
+          ms ++ prelude.optional (p.heldByNone && dropsModuleContent a ms) (unheldPart s a)
         else if admits s a then
           [ (mintOne a s) ]
         else
@@ -686,10 +692,120 @@ let
               [ ]
           ) s.descendants;
         in
-        if away == [ ] then
-          [ whole ]
-        else
-          prelude.optional (builtins.length away != builtins.length all) whole ++ further;
+        {
+          parts =
+            if away == [ ] then
+              [ whole ]
+            else
+              prelude.optional (builtins.length away != builtins.length all) whole ++ further;
+          heldByNone = builtins.length away == builtins.length all;
+        };
+      # WHAT AN ASPECT MODULE WRITES INTO AN ASPECT NO DEFINITION HOLDS AT THE SCOPE. A carrier is no
+      # aspect submodule (lib/types.nix `carrierSub`), so what `cnf.aspectModules` write into the
+      # aspect itself reaches none of its instances. Where some definition holds at the scope, or the
+      # aspect is defined once, that is the reading main has always given. Where every definition is
+      # a function of a coordinate the scope does not bind, main refused the reach; each definition is
+      # now served for whom it says, so the module's content would go missing with no message. There,
+      # and only there, the aspect modules are asked what they make of the aspect with no definition
+      # of its own (`written`), and the reach refuses by name where some of it would survive: a class
+      # or `includes` the modules write that no instance there defines under a stronger priority (its
+      # `ranks`), as the module system ranks a module's definition against the aspect's own; with no
+      # instance there, all of it survives. A module's definition a stronger one outranks is dropped
+      # by the module system too, and does not refuse.
+      # The refusal is an instance that reaches nothing and whose every class value throws, so the
+      # walk and the readers that list every vertex's sites, shared by every node, never force it; it
+      # stands beside the definitions' instances, and a node that reads a class of the reach refuses.
+      # A module that writes only because of what a definition says (`mkIf (config.tag != "")`) is
+      # not seen by this question.
+      mergedWith =
+        a: vs:
+        (aspectType cnf).merge (nodeData.${a}.meta.loc or [ "<guard-carrier>" ]) (
+          map (value: {
+            file = nodeData.${a}.meta.file or "<unknown-file>";
+            inherit value;
+          }) vs
+        );
+      overriding = priority: content: {
+        _type = "override";
+        inherit priority content;
+      };
+      written = builtins.mapAttrs (
+        a: _:
+        let
+          e = mergedWith a [ { } ];
+          classes = builtins.filter (k: hasClassContent (e.${k} or null)) classKeysHere;
+        in
+        {
+          inherit classes;
+          # how many of the modules' definitions of each class survive among themselves
+          count = prelude.genAttrs classes (k: builtins.length (e.${k}.imports or [ e.${k} ]));
+          includes = (e.includes or [ ]) != [ ];
+        }
+      ) defsOf;
+      # whether the modules' definition of `k` survives beside one at `priority` (null: none): beside
+      # n + 1 empty definitions at that priority, n module definitions that survive among themselves
+      # leave n + 1 standing only when all of them are outranked
+      survives =
+        a: k: priority:
+        priority == null
+        || (
+          if k == "includes" then
+            (mergedWith a [ { includes = overriding priority [ ]; } ]).includes != [ ]
+          else
+            let
+              n = written.${a}.count.${k};
+              e = mergedWith a (builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1));
+            in
+            builtins.length (e.${k}.imports or [ ]) != n + 1
+        );
+      # Every instance at the scope is a definition of the one aspect, so the modules' definition
+      # stands against the strongest of them, as `rivals` ranks them against each other.
+      dropsModuleContent =
+        a: ms:
+        let
+          w = written.${a};
+          strongest =
+            k:
+            builtins.foldl' (
+              acc: m:
+              let
+                p = if m ? ranks then m.ranks k else null;
+              in
+              if p != null && (acc == null || p < acc) then p else acc
+            ) null ms;
+        in
+        builtins.any (k: survives a k (strongest k)) (w.classes ++ prelude.optional w.includes "includes");
+      unheldPart =
+        s: a:
+        let
+          # an id of its own, so no instance of the aspect's definitions at the scope stands for it
+          m = mintAt { } "${aspectIdOf.${a}}/unheld" s.context s.sources nodeData.${a};
+        in
+        {
+          inherit (m) id formals;
+          # an entry with no list whose every class refuses: the relation's readers that list every
+          # vertex's sites (gen-delivery's content index) read its `includes`, and only a class read
+          # reaches the refusal
+          entry = {
+            includes = [ ];
+          }
+          // prelude.genAttrs classKeysHere (_: throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ])));
+          scope = { };
+          tuple = {
+            context = builtins.intersectAttrs m.formals s.context;
+            sources = builtins.intersectAttrs m.formals s.sources;
+          };
+          params = [ ];
+          aspect = a;
+          walked = [ ];
+          statics = [ ];
+        };
+      unheldRefusal =
+        loc:
+        "${rdoor}: aspect `${prelude.concatStringsSep "." loc}`: every definition of it is a function of a "
+        + "coordinate this scope does not bind, so each is applied for the entities below it, and an aspect "
+        + "module (`cnf.aspectModules`) writes content into the aspect itself. That content reaches no "
+        + "definition's instance and would be dropped; write it as a definition of the aspect instead.";
       # The instances of one aspect in one scope are the definitions of ONE aspect, so a priority on
       # a whole key ranks between them as between definitions that stand together. On `includes` it
       # is settled here, where the lists are read: one that is outranked is not listed, and the id

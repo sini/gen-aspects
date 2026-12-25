@@ -85,7 +85,12 @@ let
     inherit (guardModule) guardVocabOf;
     inherit (types) GT;
     inherit (factsModule) graphCore;
-    inherit (types) aspectId labelEntry;
+    inherit (types)
+      aspectId
+      labelEntry
+      aspectType
+      hasClassContent
+      ;
   };
   schemaModule = import ./schema.nix {
     inherit prelude merge cnfDoor;

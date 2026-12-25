@@ -49,17 +49,22 @@ let
   };
   mark = n: { nixos.marks = [ n ]; };
   has = ks: guard (pred.all (map pred.has ks));
-  relationOf =
-    defs:
+  relationOf = relationWith [ ];
+  # `modules`: the aspect modules (`cnf.aspectModules`)
+  relationWith =
+    modules: defs:
     let
+      cnf' = cnf // {
+        aspectModules = modules;
+      };
       values =
         (mkSchemaEval {
-          inherit (cnf) nodeKinds keySemantics;
+          inherit (cnf') nodeKinds keySemantics aspectModules;
           modules = map (d: { config.aspects = d; }) defs;
         }).config.aspects;
-      member = (aspects.graphFacts cnf values).nodeIdOf.main;
+      member = (aspects.graphFacts cnf' values).nodeIdOf.main;
     in
-    aspects.instancesFor cnf values
+    aspects.instancesFor cnf' values
       {
         suppliers = builtins.listToAttrs (
           map (n: {
@@ -230,6 +235,93 @@ in
         ];
         alone = { };
       };
+    };
+    # AN ASPECT MODULE BESIDE DEFINITIONS THAT ARE ALL FUNCTIONS OF THE USER. A carrier is no aspect
+    # submodule, so what the module writes into the aspect reaches none of its instances. Where no
+    # definition holds at the host the reach refuses by name, unless every instance there defines
+    # the class under a stronger priority, as the module system drops the module's definition then.
+    # At `h0`, which holds nobody, nothing outranks it. Each row: does reading `nixos` of the
+    # instances at the host refuse. RED before: `two` and `forced.h0` were false (silent).
+    test-a-module-beside-functions-of-the-user = {
+      expr =
+        let
+          module =
+            { name, ... }:
+            {
+              nixos = genMerge.mkIf (name == "main") { marks = [ "M" ]; };
+            };
+          refuses =
+            modules: ds:
+            let
+              r = relationWith modules (main ds);
+            in
+            builtins.mapAttrs (
+              _: e:
+              !(builtins.tryEval (builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos) (e.main or [ ])) null))
+              .success
+            ) r.reaches;
+          u = n: has [ "user" ] (mark n);
+          forced = n: has [ "user" ] { nixos = genMerge.mkForce { marks = [ n ]; }; };
+        in
+        {
+          two =
+            refuses
+              [ module ]
+              [
+                (u "k")
+                (u "q")
+              ];
+          forced =
+            refuses
+              [ module ]
+              [
+                (forced "k")
+                (forced "q")
+              ];
+          oneForced =
+            refuses
+              [ module ]
+              [
+                (forced "k")
+                (u "q")
+              ];
+          beside =
+            refuses
+              [ module ]
+              [
+                (u "k")
+                (mark "p")
+              ];
+          once = refuses [ module ] [ (u "k") ];
+          without =
+            refuses
+              [ ]
+              [
+                (u "k")
+                (u "q")
+              ];
+        };
+      expected =
+        let
+          both = v: {
+            h0 = v;
+            h1 = v;
+          };
+        in
+        {
+          two = both true;
+          forced = {
+            h0 = true;
+            h1 = false;
+          };
+          oneForced = {
+            h0 = true;
+            h1 = false;
+          };
+          beside = both false;
+          once = both false;
+          without = both false;
+        };
     };
   };
 }
