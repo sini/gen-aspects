@@ -1423,8 +1423,9 @@ in
       };
     # An argument two definitions set in `_module.args` is refused by name where read, as the module system refuses
     # it, whichever modules set it (two modules, an import and its importer, a module function, equal values); one
-    # outranked by `mkForce` is not a second definition, as the module system keeps only the strongest priority.
-    # Another argument stays served. RED before: the last definition won, a silent "B" (and "A" over `mkForce "B"`).
+    # outranked by `mkForce`, or outranking a `mkDefault` (the ordinary shape, either order), is not a second definition,
+    # as the module system keeps only the strongest priority; two at one priority refuse even when equal; `mkIf false`
+    # and `mkMerge` are discharged. Another argument stays served. RED before: the last definition won, a silent "B" (and "A" over `mkForce "B"`).
     test-a-module-beside-a-guard-refuses-an-argument-set-twice =
       let
         ks = keySemantics // {
@@ -1520,6 +1521,31 @@ in
             { config._module.args.held = mkForce "B"; }
             req
           ];
+          # the ordinary shape: a `mkDefault` beside one plain definition, in either order, resolved by priority
+          defaultBeside = [
+            { config._module.args.held = mkDefault "A"; }
+            { config._module.args.held = "B"; }
+            req
+          ];
+          besideDefault = [
+            { config._module.args.held = "B"; }
+            { config._module.args.held = mkDefault "A"; }
+            req
+          ];
+          twoDefaults = [
+            { config._module.args.held = mkDefault "A"; }
+            { config._module.args.held = mkDefault "A"; }
+            req
+          ];
+          offBeside = [
+            { config._module.args.held = mkIf false "X"; }
+            { config._module.args.held = "P"; }
+            req
+          ];
+          merged = [
+            { config._module.args = mkMerge [ { held = "M"; } ]; }
+            req
+          ];
         };
         program = h: builtins.mapAttrs (_: mods: read mods (on h)) rows;
       in
@@ -1538,6 +1564,11 @@ in
               equal = "refused";
               other = "H";
               forced = "B";
+              defaultBeside = "B";
+              besideDefault = "B";
+              twoDefaults = "refused";
+              offBeside = "P";
+              merged = "M";
             };
           in
           {
