@@ -135,71 +135,114 @@ let
       # MUTANT MB: each definition carries its source (the module's `_file` or `key`, else its index in
       # `cnf.aspectModules`), so a refusal names the module and the instance it was applied at.
       amSrcDefsOf = loc: view: amSrcDefsIn (amModsOf cnf.aspectModules) loc view;
-      # The plain values the modules `ms` set in `_module.args` (in `config._module.args`, or shorthand
-      # `_module.args`), through their `imports`; a property or a module function there is not read.
-      amArgsIn =
-        ms:
-        builtins.foldl' (
-          acc: m:
-          acc
-          // (
-            if prelude.isFunction m || !(builtins.isAttrs m) then
-              { }
-            else
-              let
-                c = if m ? config || m ? options then m.config or { } else m;
-                mm = if builtins.isAttrs c && !(c ? _type) then c._module or { } else { };
-                a = if builtins.isAttrs mm && !(mm ? _type) then mm.args or { } else { };
-              in
-              (
-                if builtins.isAttrs a && !(a ? _type) then
-                  prelude.filterAttrs (_: x: !(builtins.isAttrs x && x ? _type)) a
+      # A module given as a path is imported, as the module system does.
+      amImport =
+        m0:
+        if builtins.isPath m0 || (builtins.isString m0 && builtins.substring 0 1 m0 == "/") then
+          import m0
+        else
+          m0;
+      # Every definition the modules `ms` make in `_module.args` (in `config._module.args`, or shorthand
+      # `_module.args`), through their `imports`, as `{ name; value; }` with a property kept as written. A module
+      # function is applied (`argsOf` its formals) to read its own. A source whose definitions are not an attribute
+      # set at `config`, `_module` or `args` once its properties are pushed down is `{ opaque = true; }`.
+      amArgDefsIn =
+        argsOf: ms:
+        builtins.concatMap (
+          m0:
+          let
+            m = amImport m0;
+            v = if prelude.isFunction m then m (argsOf (prelude.functionArgs m)) else m;
+            c = if v ? config || v ? options then v.config or { } else v;
+            level =
+              k: xs:
+              builtins.concatMap (
+                d:
+                if !(builtins.isAttrs d) || d ? _type then
+                  [ null ]
+                else if d ? ${k} then
+                  amPush d.${k}
                 else
-                  { }
-              )
-              // amArgsIn (if builtins.isList (m.imports or null) then m.imports else [ ])
-          )
-        ) { } ms;
+                  [ ]
+              ) xs;
+            sets = level "args" (level "_module" (amPush c));
+          in
+          if !(builtins.isAttrs v) then
+            [ { opaque = true; } ]
+          else
+            map (
+              a:
+              if builtins.isAttrs a && !(a ? _type) then
+                {
+                  defs = prelude.mapAttrsToList (name: value: { inherit name value; }) a;
+                }
+              else
+                { opaque = true; }
+            ) sets
+            ++ amArgDefsIn argsOf (if builtins.isList (v.imports or null) then v.imports else [ ])
+        ) ms;
       amSrcDefsIn =
         mods: loc: view:
         let
+          at = prelude.concatStringsSep "." loc;
           # an argument this evaluation does not hold is refused by name where read, never handed as a
           # stand-in a module would read silently or abort on
           noArg =
-            a:
-            throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module applied beside a guard read the module argument `${a}`, which the per-instance application does not supply (den-hoag-32jgz): it holds `name`, `config`, `aspect` and the plain values the aspect modules set in `_module.args`, not one a module function or a property sets there; read it outside the guarded aspect, or set it in an aspect module's `_module.args` as a plain value.";
-          # the module system's own arguments as far as this evaluation holds them: the plain values the aspect
-          # modules set in `_module.args` (each module in order, a later one winning), under the instance's own
-          # `name`, `config` and `aspect`; any other argument a module function requires is refused by name where
-          # read, never a missing-argument abort that `tryEval` cannot catch
-          args = {
-            options = noArg "options";
-            lib = noArg "lib";
-            pkgs = noArg "pkgs";
-          }
-          // amArgsIn mods
-          // {
+            a: why:
+            throw "gen-aspects: aspect `${at}`: an aspect module applied beside a guard read the module argument `${a}`, ${why}; the aspect without a guard refuses it too, or serves it from its own evaluation of `_module.args`. Set `${a}` once, as a plain value, in an aspect module's `_module.args`, or read it outside the guarded aspect.";
+          # the module system's own arguments as far as this evaluation holds them: the instance's own `name`,
+          # `config` and `aspect`, and an argument the aspect modules set in `_module.args` by exactly one plain
+          # definition. The module system passes EVERY argument a module function names from `_module.args`, a
+          # formal with a default included (nixpkgs `applyModuleArgs`), so a default is never read here. An argument
+          # set more than once is refused by name, as the module system's `_module.args` merge refuses it; one set
+          # with a property (`mkDefault`, `mkIf`, ...) or by a source that cannot be read is refused by name too.
+          own = {
             name = prelude.last loc;
             config = view;
             aspect = view;
           };
+          table =
+            let
+              ds = amArgDefsIn argsFor mods;
+            in
+            {
+              opaque = builtins.any (d: d ? opaque) ds;
+              byName = builtins.groupBy (d: d.name) (builtins.concatMap (d: d.defs or [ ]) ds);
+            };
+          arg =
+            a:
+            let
+              ds = table.byName.${a} or [ ];
+              x = (builtins.head ds).value;
+            in
+            if own ? ${a} then
+              own.${a}
+            else if table.opaque then
+              noArg a "and an aspect module's `_module.args` is not an attribute set this evaluation can read"
+            else if ds == [ ] then
+              noArg a "which no aspect module sets in `_module.args` (a module function's default for it is not used: the module system passes every argument it names from `_module.args`)"
+            else if builtins.isAttrs x && x ? _type then
+              noArg a "which an aspect module sets in `_module.args` with the property `${x._type}`, which the per-instance application does not resolve"
+            else
+              x;
+          # a module function written with formals is given exactly the arguments it names, read lazily, so its
+          # arguments never depend on what the modules set; one written without formals gets the instance's own
+          # arguments alone (`options` and `lib` refused by name where read), as the module system gives it no
+          # `_module.args`
           argsFor =
             fa:
             if fa == { } then
-              args
+              {
+                options = noArg "options" "which the per-instance application does not supply";
+                lib = noArg "lib" "which the per-instance application does not supply";
+              }
+              // own
             else
-              builtins.intersectAttrs fa (
-                builtins.mapAttrs (a: _: noArg a) (prelude.filterAttrs (_: optional: !optional) fa) // args
-              );
+              builtins.mapAttrs (a: _: arg a) fa;
           go =
             src: m0:
             let
-              # a module given as a path is imported, as the module system does
-              m =
-                if builtins.isPath m0 || (builtins.isString m0 && builtins.substring 0 1 m0 == "/") then
-                  import m0
-                else
-                  m0;
+              m = amImport m0;
               isF = prelude.isFunction m;
               fa = if isF then prelude.functionArgs m else { };
               v = if isF then m (argsFor fa) else m;

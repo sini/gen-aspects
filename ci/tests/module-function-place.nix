@@ -1262,6 +1262,151 @@ in
             nixpkgs = removeAttrs v [ "lone" ];
           };
       };
+    # A module beside a guard reads each argument it names from `_module.args`, as the module system passes it: a
+    # formal's default is never used, and a module function's own `_module.args` count. An argument held by one plain
+    # definition is served; one this evaluation cannot read (set with a property) is refused by name where the aspect
+    # without a guard serves it (pinned literally); none is served silently. RED before: an optional formal took its
+    # default ("D" where the aspect without a guard reads "H", or refuses), and a value a module function set was
+    # not read.
+    test-a-module-beside-a-guard-reads-each-argument-from-module-args =
+      let
+        ks = keySemantics // {
+          w = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+        };
+        opt =
+          {
+            held ? "D",
+            ...
+          }:
+          {
+            config.w = held;
+          };
+        req = { held, ... }: { config.w = held; };
+        read =
+          mods: defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              let
+                v =
+                  (
+                    if a.__guard or false then
+                      (mkGuardVocab {
+                        keySemantics = ks;
+                        aspectModules = mods;
+                      }).applyGuard
+                        { host.name = "x"; }
+                        a
+                    else
+                      a
+                  ).w;
+              in
+              builtins.deepSeq v v
+            );
+          in
+          if t.success then t.value else "refused";
+        nixpkgs =
+          mods:
+          (lib.evalModules {
+            modules = mods ++ [
+              {
+                options.w = lib.mkOption {
+                  type = lib.types.raw;
+                  default = "none";
+                };
+              }
+            ];
+          }).config.w;
+        on = h: [
+          (L "p")
+          (h (L "g"))
+        ];
+        rows = {
+          optUnset = [ opt ];
+          optPlainSet = [
+            { config._module.args.held = "H"; }
+            opt
+          ];
+          optFnSet = [
+            (_: { config._module.args.held = "H"; })
+            opt
+          ];
+          reqFnSet = [
+            (_: { config._module.args.held = "H"; })
+            req
+          ];
+          fnReadsArg = [
+            { config._module.args.x = "X"; }
+            ({ x, ... }: { config._module.args.held = "H-${x}"; })
+            req
+          ];
+          noFormals = [
+            { config._module.args.held = "H"; }
+            (a: { config.w = a.held or "none"; })
+          ];
+          optDefaultSet = [
+            { config._module.args.held = mkDefault "H"; }
+            opt
+          ];
+          # the property handed on as written would read as an attribute set, silently
+          propertyInspect = [
+            { config._module.args.held = mkDefault "H"; }
+            ({ held, ... }: { config.w = builtins.isAttrs held; })
+          ];
+        };
+        program = h: builtins.mapAttrs (_: mods: read mods (on h)) rows;
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+          nixpkgs = builtins.mapAttrs (_: nixpkgs) {
+            inherit (rows)
+              optPlainSet
+              optFnSet
+              fnReadsArg
+              noFormals
+              optDefaultSet
+              propertyInspect
+              ;
+          };
+        };
+        expected =
+          let
+            v = {
+              optUnset = "refused";
+              optPlainSet = "H";
+              optFnSet = "H";
+              reqFnSet = "H";
+              fnReadsArg = "H-X";
+              noFormals = "none";
+              optDefaultSet = "H";
+              propertyInspect = false;
+            };
+          in
+          {
+            guarded = v // {
+              optDefaultSet = "refused";
+              propertyInspect = "refused";
+            };
+            plain = v;
+            nixpkgs = removeAttrs v [
+              "optUnset"
+              "reqFnSet"
+            ];
+          };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {
