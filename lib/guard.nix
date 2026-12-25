@@ -313,7 +313,7 @@ let
                 if builtins.elem k declared || builtins.elem k authored then
                   v
                 else
-                  throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: ${amFile loc ctx d} writes the nested key `${k}`, which no definition of the aspect authors. A position written only by an aspect module beside a guard is not built yet (den-hoag-32jgz positions half, after sch5t R1); author `${k}` in the aspect's own definition, or move the module's write there."
+                  throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: ${amFile loc ctx d} writes the nested key `${k}`, which no definition of the aspect authors. A position written only by an aspect module beside a guard is not built yet; author `${k}` in the aspect's own definition, or move the module's write there."
               ) (prelude.filterAttrs (k: _: builtins.elem k declared || !(builtins.elem k amSkipKeys)) d.value);
             }
           ) ds
@@ -345,7 +345,7 @@ let
       amWalk =
         at: x:
         if builtins.isAttrs x && (x.__guard or false) then
-          throw "gen-aspects: an aspect module read `config` at `${prelude.concatStringsSep "." at}`, which holds a guard by value; it fires on its own, so its value is not known to this evaluation (den-hoag-32jgz, theory F1). Read it from the instance that fires it, or hold an aspect without a guard."
+          throw "gen-aspects: an aspect module read `config` at `${prelude.concatStringsSep "." at}`, which holds a guard by value; it fires on its own, so its value is not known to this evaluation. Read it from the instance that fires it, or hold an aspect without a guard."
         else if builtins.isAttrs x && !(x ? _type) && !(x ? outPath) && !(x ? __functor) then
           prelude.mapAttrs (k: amWalk (at ++ [ k ])) x
         else if builtins.isList x then
@@ -363,7 +363,7 @@ let
             atS = prelude.concatStringsSep "." at;
           in
           if builtins.isAttrs x && (x.__guard or false) then
-            throw "gen-aspects: an aspect module read `config` at `${atS}`, which holds a guard that fires on its own, below the instance being fired; its value is not known to this evaluation (den-hoag-32jgz, theory F1). Read it from the instance that fires it."
+            throw "gen-aspects: an aspect module read `config` at `${atS}`, which holds a guard that fires on its own, below the instance being fired; its value is not known to this evaluation. Read it from the instance that fires it."
           # a declared key whose standing definitions leave an unresolved property (`mkForce (mkIf false ..)`): the
           # aspect without a guard refuses this key too; a reader is refused by name, never handed the raw record
           else if
@@ -376,14 +376,14 @@ let
               "order"
             ]
           then
-            throw "gen-aspects: an aspect module read `config.${k}` at `${atS}`, whose definitions leave no value beside the guard: the property `${x._type}` stands unresolved (such as `mkForce (mkIf false ..)`), and the aspect without a guard refuses this key too (den-hoag-32jgz). Give `${k}` a definition that holds a value, or keep the module from reading it."
+            throw "gen-aspects: an aspect module read `config.${k}` at `${atS}`, whose definitions leave no value beside the guard: the property `${x._type}` stands unresolved (such as `mkForce (mkIf false ..)`), and the aspect without a guard refuses this key too. Give `${k}` a definition that holds a value, or keep the module from reading it."
           else if k == "includes" && builtins.isList x then
             prelude.imap0 (
               i: e:
               if builtins.isAttrs e && (e.__guard or false) then
-                throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, a guard that fires on its own (den-hoag-32jgz, theory F1)."
+                throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, a guard that fires on its own, so its value is not known to this evaluation."
               else if builtins.isAttrs e && !(e ? key) && !(e ? _type) && !(e ? outPath) then
-                throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, an element of a fired guard's body: it has no declared address in this evaluation, so its `key`, `name` and identity would differ from the delivered element's (den-hoag-32jgz, theory F2)."
+                throw "gen-aspects: an aspect module read `config.includes` element ${toString i} at `${atS}`, an element of a fired guard's body: it has no declared address in this evaluation, so its `key`, `name` and identity would differ from the delivered element's."
               else if builtins.isAttrs e && !(e ? _type) && !(e ? outPath) then
                 amViewOf declared viewAt (at ++ [ (toString i) ]) amNoView e
               else

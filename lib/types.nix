@@ -1194,7 +1194,7 @@ let
               f (
                 o.type.merge (loc ++ [ k ]) [
                   {
-                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
+                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}`";
                     value = v;
                   }
                 ]
@@ -1240,7 +1240,7 @@ let
               f (
                 o.type.merge (loc ++ [ k ]) [
                   {
-                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}` (den-hoag-32jgz)";
+                    file = "the instance's value of `${prelude.concatStringsSep "." (loc ++ [ k ])}`";
                     value = v;
                   }
                 ]
