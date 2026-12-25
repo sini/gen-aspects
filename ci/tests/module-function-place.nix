@@ -706,6 +706,258 @@ in
             plain = v;
           };
       };
+    # The arguments an aspect module beside a guard is applied with: the plain values the aspect modules set in
+    # `_module.args`, as without a guard; one nobody sets is refused by name where it is read, catchably, and a read
+    # of another key does not meet it. RED before: "called without required argument", an abort past `tryEval`.
+    test-a-module-beside-a-guard-takes-the-module-args =
+      let
+        ks = keySemantics // {
+          lst.category = "channel";
+          w = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+          v = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
+        };
+        mods = [
+          { config._module.args.held = "H"; }
+          ({ held, ... }: { config.w = held; })
+          ({ unset, ... }: { config.v = unset; })
+        ];
+        read =
+          k: defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = mods;
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            t = builtins.tryEval (
+              builtins.deepSeq
+                (
+                  if a.__guard or false then
+                    (mkGuardVocab {
+                      keySemantics = ks;
+                      aspectModules = mods;
+                    }).applyGuard
+                      { host.name = "x"; }
+                      a
+                  else
+                    a
+                ).${k}
+                true
+            );
+          in
+          if t.success then
+            (
+              if a.__guard or false then
+                (mkGuardVocab {
+                  keySemantics = ks;
+                  aspectModules = mods;
+                }).applyGuard
+                  { host.name = "x"; }
+                  a
+              else
+                a
+            ).${k}
+          else
+            "refused";
+        program = h: {
+          untouched = read "lst" [
+            { lst = [ "l" ]; }
+            (h (L "g"))
+          ];
+          held = read "w" [
+            { lst = [ "l" ]; }
+            (h (L "g"))
+          ];
+          unset = read "v" [
+            { lst = [ "l" ]; }
+            (h (L "g"))
+          ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+        };
+        expected =
+          let
+            v = {
+              untouched = [ "l" ];
+              held = "H";
+              unset = "refused";
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+          };
+      };
+    # A module beside a guard that READS a declared key whose definitions leave no value (`mkForce (mkIf false ..)`)
+    # is refused by name, catchably, as the aspect without a guard refuses that key; a module that does not read it
+    # is served. RED before: the raw property record was handed to the reader, an abort past `tryEval`.
+    test-a-module-reading-a-key-with-no-value-is-refused-by-name =
+      let
+        ks = keySemantics // {
+          chan = {
+            category = "channel";
+            option = mkOption {
+              type = types.listOf types.str;
+              default = [ "d" ];
+            };
+          };
+        };
+        reader = { config, ... }: { config.nixos.l = [ "r${toString (builtins.length config.chan)}" ]; };
+        other = _: { config.nixos.l = [ "o" ]; };
+        read =
+          m: defs:
+          let
+            a =
+              (mkSchemaEval {
+                keySemantics = ks;
+                aspectModules = [ m ];
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            f =
+              if a.__guard or false then
+                (mkGuardVocab {
+                  keySemantics = ks;
+                  aspectModules = [ m ];
+                }).applyGuard
+                  { host.name = "x"; }
+                  a
+              else
+                a;
+            t = builtins.tryEval (
+              let
+                r = list (f.nixos or null);
+              in
+              builtins.deepSeq r r
+            );
+          in
+          if t.success then t.value else "refused";
+        program = h: {
+          reader = read reader [
+            (L "p" // { chan = mkForce (mkIf false [ "o" ]); })
+            (h (L "g"))
+          ];
+          other = read other [
+            (L "p" // { chan = mkForce (mkIf false [ "o" ]); })
+            (h (L "g"))
+          ];
+        };
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+        };
+        expected =
+          let
+            v = {
+              reader = "refused";
+              other = [
+                "g"
+                "p"
+                "o"
+              ];
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+          };
+      };
+    # A module's `includes` and class content stand where they stand without a guard, at the instance and at a nested
+    # authored position: the `includes` value is the module's then the author's, as in T4 and in nixpkgs' submodule,
+    # and class content the author's then the module's. RED before: beside a guard the `includes` came author-first,
+    # so the delivered order was `a x` where T4 and nixpkgs deliver `x a`; at a nested position class content too.
+    test-a-modules-includes-stand-where-they-stand-without-a-guard =
+      let
+        m =
+          { name, ... }:
+          {
+            config.includes = [ "a-${name}" ];
+            config.nixos.l = [ "m-${name}" ];
+          };
+        read =
+          defs:
+          let
+            a =
+              (mkSchemaEval {
+                inherit keySemantics;
+                aspectModules = [ m ];
+                modules = map (d: { config.aspects.main = d; }) defs;
+              }).config.aspects.main;
+            fire =
+              x:
+              if x.__guard or false then
+                (mkGuardVocab {
+                  inherit keySemantics;
+                  aspectModules = [ m ];
+                }).applyGuard
+                  { host.name = "x"; }
+                  x
+              else
+                x;
+            f = fire a;
+          in
+          {
+            top = f.includes;
+            sub = (fire f.sub).includes;
+            subClass = list ((fire f.sub).nixos or null);
+          };
+        program =
+          h:
+          read [
+            {
+              includes = [ "x" ];
+              sub = L "s" // {
+                includes = [ "y" ];
+              };
+            }
+            (h (L "g"))
+          ];
+      in
+      {
+        expr = {
+          guarded = program g;
+          plain = program id;
+        };
+        expected =
+          let
+            v = {
+              top = [
+                "a-main"
+                "x"
+              ];
+              sub = [
+                "a-sub"
+                "y"
+              ];
+              subClass = [
+                "s"
+                "m-sub"
+              ];
+            };
+          in
+          {
+            guarded = v;
+            plain = v;
+          };
+      };
     # A guard and another definition at ONE nested key, beside a guard above: each is delivered, as with none above.
     # RED before, at main for the plain form: the two were one record, and `p` was gone.
     test-a-nested-guard-beside-a-definition-keeps-both = {

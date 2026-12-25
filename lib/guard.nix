@@ -135,6 +135,31 @@ let
       # MUTANT MB: each definition carries its source (the module's `_file` or `key`, else its index in
       # `cnf.aspectModules`), so a refusal names the module and the instance it was applied at.
       amSrcDefsOf = loc: view: amSrcDefsIn (amModsOf cnf.aspectModules) loc view;
+      # The plain values the modules `ms` set in `_module.args` (in `config._module.args`, or shorthand
+      # `_module.args`), through their `imports`; a property or a module function there is not read.
+      amArgsIn =
+        ms:
+        builtins.foldl' (
+          acc: m:
+          acc
+          // (
+            if prelude.isFunction m || !(builtins.isAttrs m) then
+              { }
+            else
+              let
+                c = if m ? config || m ? options then m.config or { } else m;
+                mm = if builtins.isAttrs c && !(c ? _type) then c._module or { } else { };
+                a = if builtins.isAttrs mm && !(mm ? _type) then mm.args or { } else { };
+              in
+              (
+                if builtins.isAttrs a && !(a ? _type) then
+                  prelude.filterAttrs (_: x: !(builtins.isAttrs x && x ? _type)) a
+                else
+                  { }
+              )
+              // amArgsIn (if builtins.isList (m.imports or null) then m.imports else [ ])
+          )
+        ) { } ms;
       amSrcDefsIn =
         mods: loc: view:
         let
@@ -142,15 +167,30 @@ let
           # stand-in a module would read silently or abort on
           noArg =
             a:
-            throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module applied beside a guard read the module argument `${a}`, which the per-instance application does not supply (den-hoag-32jgz); read it outside the guarded aspect, or bind it through `_module.args` of the framework's evaluation.";
+            throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module applied beside a guard read the module argument `${a}`, which the per-instance application does not supply (den-hoag-32jgz): it holds `name`, `config`, `aspect` and the plain values the aspect modules set in `_module.args`, not one a module function or a property sets there; read it outside the guarded aspect, or set it in an aspect module's `_module.args` as a plain value.";
+          # the module system's own arguments as far as this evaluation holds them: the plain values the aspect
+          # modules set in `_module.args` (each module in order, a later one winning), under the instance's own
+          # `name`, `config` and `aspect`; any other argument a module function requires is refused by name where
+          # read, never a missing-argument abort that `tryEval` cannot catch
           args = {
-            name = prelude.last loc;
-            config = view;
-            aspect = view;
             options = noArg "options";
             lib = noArg "lib";
             pkgs = noArg "pkgs";
+          }
+          // amArgsIn mods
+          // {
+            name = prelude.last loc;
+            config = view;
+            aspect = view;
           };
+          argsFor =
+            fa:
+            if fa == { } then
+              args
+            else
+              builtins.intersectAttrs fa (
+                builtins.mapAttrs (a: _: noArg a) (prelude.filterAttrs (_: optional: !optional) fa) // args
+              );
           go =
             src: m0:
             let
@@ -162,7 +202,7 @@ let
                   m0;
               isF = prelude.isFunction m;
               fa = if isF then prelude.functionArgs m else { };
-              v = if isF then m (if fa == { } then args else builtins.intersectAttrs fa args) else m;
+              v = if isF then m (argsFor fa) else m;
               structured = builtins.isAttrs v && (v ? config || v ? options);
               cfg = if structured then v.config or { } else removeAttrs v amStructured;
               here =
@@ -225,6 +265,19 @@ let
           in
           if builtins.isAttrs x && (x.__guard or false) then
             throw "gen-aspects: an aspect module read `config` at `${atS}`, which holds a guard that fires on its own, below the instance being fired; its value is not known to this evaluation (den-hoag-32jgz, theory F1). Read it from the instance that fires it."
+          # a declared key whose standing definitions leave an unresolved property (`mkForce (mkIf false ..)`): the
+          # aspect without a guard refuses this key too; a reader is refused by name, never handed the raw record
+          else if
+            builtins.elem k declared
+            && builtins.isAttrs x
+            && builtins.elem (x._type or null) [
+              "if"
+              "override"
+              "merge"
+              "order"
+            ]
+          then
+            throw "gen-aspects: an aspect module read `config.${k}` at `${atS}`, whose definitions leave no value beside the guard: the property `${x._type}` stands unresolved (such as `mkForce (mkIf false ..)`), and the aspect without a guard refuses this key too (den-hoag-32jgz). Give `${k}` a definition that holds a value, or keep the module from reading it."
           else if k == "includes" && builtins.isList x then
             prelude.imap0 (
               i: e:
@@ -413,7 +466,19 @@ let
                     lawCore loc defs0
                   else
                     let
-                      fin = lawCore loc (hook loc fin ds ++ defs0);
+                      ms = hook loc fin ds;
+                      # ORDER (T4's), as at the instance: a module's channel and facet definitions before the
+                      # position's own, its class content and its `includes` after them
+                      part =
+                        keep:
+                        map (
+                          d:
+                          d
+                          // {
+                            value = prelude.filterAttrs (k: _: keep (builtins.elem k classKeys || k == "includes")) d.value;
+                          }
+                        ) ms;
+                      fin = lawCore loc (part (c: !c) ++ defs0 ++ part (c: c));
                     in
                     fin;
               lawCore =
@@ -540,10 +605,14 @@ let
                     ms = if gMods == [ ] then [ ] else modsAt loc final authoredTop;
                     cK = g.meta.classKeys or [ ];
                     part =
-                      keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) ms;
+                      keep:
+                      map (
+                        d:
+                        d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK || k == "includes")) d.value; }
+                      ) ms;
                   in
                   # ORDER (T4's): a module's channel and facet definitions come before the aspect's own, its class
-                  # content after them
+                  # content and its `includes` after them
                   part (c: !c) ++ keptDefs ++ part (c: c)
                 );
           in
@@ -621,7 +690,11 @@ let
                 let
                   cK = g.meta.classKeys or [ ];
                   part =
-                    keep: map (d: d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK)) d.value; }) msr;
+                    keep:
+                    map (
+                      d:
+                      d // { value = prelude.filterAttrs (k: _: keep (builtins.elem k cK || k == "includes")) d.value; }
+                    ) msr;
                 in
                 part (c: !c)
                 ++ [
