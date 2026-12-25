@@ -181,15 +181,24 @@ let
             ) sets
             ++ amArgDefsIn argsOf (if builtins.isList (v.imports or null) then v.imports else [ ])
         ) ms;
-      # A definition's properties are resolved as the module system resolves `_module.args` (nixpkgs
-      # `mergeDefinitions` over `lazyAttrsOf raw` with `mergeOneOption`): `mkMerge` and `mkIf` discharged, then
-      # only the definitions at the strongest priority kept, then exactly one of them taken.
+      # A definition's properties are resolved exactly as the module system resolves `_module.args` (nixpkgs
+      # `mergeDefinitions` over `lazyAttrsOf raw`, whose `raw` merges by `mergeOneOption`): `mkMerge` and `mkIf`
+      # discharged at the top (`dischargeProperties`), then only the definitions at the strongest priority kept with
+      # one `mkOverride` layer stripped (`filterOverrides'`), then `mkOrder` stripped, then exactly one taken. What
+      # stands inside the stripped override is handed over as written, as nixpkgs hands it.
       argDischarge =
         v:
         if builtins.isAttrs v && (v._type or null) == "merge" then
           builtins.concatMap argDischarge v.contents
         else if builtins.isAttrs v && (v._type or null) == "if" then
-          (if v.condition then argDischarge v.content else [ ])
+          (
+            if !(builtins.isBool v.condition) then
+              throw "gen-aspects: `mkIf` called with a non-Boolean condition in an aspect module's `_module.args`"
+            else if v.condition then
+              argDischarge v.content
+            else
+              [ ]
+          )
         else
           [ v ];
       argPrio = v: if builtins.isAttrs v && (v._type or null) == "override" then v.priority else 100;
@@ -241,8 +250,6 @@ let
                 noArg a "which no aspect module sets in `_module.args` (a module function's default for it is not used: the module system passes every argument it names from `_module.args`)"
               else if builtins.length kept > 1 then
                 noArg a "which ${toString (builtins.length kept)} definitions set in `_module.args` at one priority, where the module system takes one"
-              else if builtins.isAttrs x && x ? _type then
-                noArg a "which an aspect module sets in `_module.args` to an unresolved property `${x._type}` (such as `mkForce (mkIf false ..)`), which holds no value"
               else
                 x;
           # a module function written with formals is given exactly the arguments it names, read lazily, so its

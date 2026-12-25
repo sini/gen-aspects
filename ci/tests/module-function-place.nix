@@ -1546,6 +1546,17 @@ in
             { config._module.args = mkMerge [ { held = "M"; } ]; }
             req
           ];
+          # a property under `mkForce`: the override is stripped and what stands inside is handed over as written,
+          # as nixpkgs hands it (a `mkMerge` becomes the reader's definition; a `mkIf false` stays a record)
+          forceMerge = [
+            { config._module.args.held = mkForce (mkMerge [ "a" ]); }
+            req
+          ];
+          forceOffBeside = [
+            { config._module.args.held = mkForce (mkIf false "X"); }
+            { config._module.args.held = "P"; }
+            ({ held, ... }: { config.w = if builtins.isAttrs held then held._type or "attrs" else held; })
+          ];
         };
         program = h: builtins.mapAttrs (_: mods: read mods (on h)) rows;
       in
@@ -1569,6 +1580,8 @@ in
               twoDefaults = "refused";
               offBeside = "P";
               merged = "M";
+              forceMerge = "a";
+              forceOffBeside = "if";
             };
           in
           {
