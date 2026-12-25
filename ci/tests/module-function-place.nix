@@ -818,8 +818,20 @@ in
               default = [ "d" ];
             };
           };
+          chanRaw = {
+            category = "channel";
+            option = mkOption {
+              type = types.raw;
+              default = "none";
+            };
+          };
         };
         reader = { config, ... }: { config.nixos.l = [ "r${toString (builtins.length config.chan)}" ]; };
+        # a raw-typed key: no type merge refuses the property record, so only the view's own refusal stands
+        # between the reader and a silent `true`
+        rawReader = { config, ... }: {
+          config.nixos.l = [ (if builtins.isAttrs config.chanRaw then "attrs" else "value") ];
+        };
         other = _: { config.nixos.l = [ "o" ]; };
         read =
           m: defs:
@@ -863,6 +875,11 @@ in
         expr = {
           guarded = program g;
           plain = program id;
+          # guarded only: without a guard gen-merge hands a raw key's unresolved property record to the reader
+          raw = read rawReader [
+            (L "p" // { chanRaw = mkForce (mkIf false "o"); })
+            (g (L "g"))
+          ];
         };
         expected =
           let
@@ -878,6 +895,7 @@ in
           {
             guarded = v;
             plain = v;
+            raw = "refused";
           };
       };
     # A module's `includes` and class content stand where they stand without a guard, at the instance and at a nested
