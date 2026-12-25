@@ -45,12 +45,21 @@ in
         }
       ];
     };
-    test-explicit-lint-demands-the-nested-definition = {
+    # The lint reads every nested definition. One that throws is not said to be dead, and it stops no other
+    # answer: only a reader asking whether that aspect delivers meets the error.
+    test-explicit-lint-leaves-a-throwing-nested-definition-undecided = {
       expr =
-        (builtins.tryEval (
-          builtins.seq (aspects.graphFacts cnf (registry (throw "nested class forced"))) true
-        )).success;
-      expected = false;
+        let
+          facts = aspects.graphFacts cnf (registry (throw "nested class forced"));
+        in
+        {
+          dead = facts.deadNested;
+          decided = (builtins.tryEval facts.deliversOf."other/deep").success;
+        };
+      expected = {
+        dead = [ ];
+        decided = false;
+      };
     };
     # The node set does not demand the dead-nested lint, so an unreached nested definition stays unforced.
     test-projection-facts-leaves-an-unreached-nested-definition-unforced = {

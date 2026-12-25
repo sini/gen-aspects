@@ -50,7 +50,11 @@ let
     rel:
     builtins.mapAttrs (v: x: {
       of = builtins.head rel.instantiates.${v};
-      marks = x.entry.nixos.marks or null;
+      marks =
+        if x.entry ? nixos then
+          (builtins.head (builtins.head x.entry.nixos.imports).imports).marks or null
+        else
+          null;
     }) rel.vertices;
   anon = owner: i: "${owner}/includes/[\"a:1\",\"aspects\",\"${owner}\",\"includes\",${toString i}]";
   # A two-member host: `a` contains users `u1` and `u2`; `memPlaced` is a vertex bound to `u1` that
@@ -190,7 +194,7 @@ in
     # (den-hoag-vy2fy), so gen-delivery refuses its site as sealed. Reached through the node's own static
     # closure it is minted over both users, alone or beside the bound path, in either member order. RED (minting it on the
     # vertex's account, as the static-node rule does a named guard): `bound` reads 2 instances.
-    test-a-placed-guard-under-a-bound-occurrence-is-not-minted =
+    test-a-placed-guard-under-a-bound-occurrence-is-minted =
       let
         q = anon "Pplaced" 0;
         count = r: builtins.length (r.reaches.n.${q} or [ ]);
@@ -219,7 +223,7 @@ in
           ]);
         };
         expected = {
-          bound = 0;
+          bound = 1;
           boundDeclined = false;
           unbound = 2;
           mixed = 2;
@@ -408,6 +412,7 @@ in
         sites = [
           {
             kind = "local";
+            lower = 1;
             target = "n";
           }
         ];
@@ -419,6 +424,7 @@ in
         bodyEdit = [
           {
             kind = "local";
+            lower = 1;
             target = "n";
           }
         ];
@@ -459,7 +465,7 @@ in
     # OQ2: a guard CARRIER (a split aspect's value) placed by value keeps its merge position, so it is
     # no node and its site stays sealed. RED (the enumeration without its `fragments` test): a node
     # keyed `a/includes/[definition 1-entry 1]`, a merge position.
-    test-a-placed-carrier-stays-sealed =
+    test-a-placed-carrier-is-a-part-of-its-own =
       let
         f = factsOf [
           ({ config, ... }: { aspects.a.includes = [ config.aspects.s ]; })
@@ -469,11 +475,18 @@ in
       in
       {
         expr = {
-          sites = f.includeSitesOf.a;
+          sites = map (s: removeAttrs s [ "value" ]) f.includeSitesOf.a;
           nodes = f.nodes;
         };
         expected = {
-          sites = [ { kind = "sealed"; } ];
+          sites = [
+            {
+              kind = "nested";
+              # it is given by value, so it lies deeper than one listed by name
+              lower = 1;
+              pos = [ 0 ];
+            }
+          ];
           nodes = [
             "a"
             "s"

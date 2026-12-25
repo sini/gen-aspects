@@ -179,7 +179,9 @@ let
     let
       x = wRel p;
     in
-    map (i: x.vertices.${i}.entry.nixos.marks) x.reaches.server.p;
+    map (
+      i: (builtins.head (builtins.head x.vertices.${i}.entry.nixos.imports).imports).marks
+    ) x.reaches.server.p;
 in
 {
   flake.tests.instantiation-edge = {
@@ -323,12 +325,19 @@ in
       };
       expected = {
         fields = [
+          "arrives"
           "containment"
           "declined"
           "innermost"
           "instantiates"
           "nestedAt"
+          "outranked"
+          "placedAt"
           "reaches"
+          "recordOf"
+          "recordsAt"
+          "refused"
+          "supplies"
           "vertices"
         ];
         total = true;

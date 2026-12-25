@@ -244,7 +244,7 @@ in
         sub =
           key:
           (mkSchemaEval {
-            aspectModules = [ ({ name, ... }: { config = mkIf (name == "sub") { ${key} = body; }; }) ];
+            aspectModules = [ ({ name, ... }: { config = mkIf (name != "main") { ${key} = body; }; }) ];
             modules = [ { config.aspects.main.sub = mkIf false body; } ];
           }).config.aspects.main.sub.${key};
       in
@@ -258,6 +258,65 @@ in
           itself = "THROWS";
         };
       };
+    # An aspect module is handed the placeholder as `name` at a switched-off key, as nixpkgs evaluates it: what it writes
+    # for every aspect is there, what it writes under the key's own name is not. The aspect keeps its name, path and id.
+    # RED before: `[ "sub" ]` beside the rest, without a guard and beside one.
+    test-a-module-is-handed-the-placeholder-name = {
+      expr =
+        let
+          keySemantics.chan = {
+            category = "channel";
+            option = genMerge.mkOption {
+              type = genMerge.types.listOf genMerge.types.str;
+              default = [ ];
+            };
+          };
+          module =
+            { name, ... }:
+            {
+              chan = mkMerge [
+                [ "every" ]
+                (mkIf (name == "sub") [ "sub" ])
+              ];
+            };
+          settings = {
+            inherit keySemantics;
+            aspectModules = [ module ];
+          };
+          sub =
+            beside: v:
+            let
+              a =
+                (mkSchemaEval (
+                  settings // { modules = map (d: { config.aspects.main = d; }) ([ { sub = v; } ] ++ beside); }
+                )).config.aspects.main;
+              fired =
+                if a.__guard or false then (aspects.mkGuardVocab settings).applyGuard { host.name = "x"; } a else a;
+            in
+            fired.sub;
+          besideAGuard = [ (aspects.guard aspects.pred.always { description = "g"; }) ];
+        in
+        {
+          off = (sub [ ] (mkIf false body)).chan;
+          offBesideAGuard = (sub besideAGuard (mkIf false body)).chan;
+          written = (sub [ ] { }).chan;
+          writtenBesideAGuard = (sub besideAGuard { }).chan;
+          name = (sub [ ] (mkIf false body)).name;
+        };
+      expected = {
+        off = [ "every" ];
+        offBesideAGuard = [ "every" ];
+        written = [
+          "every"
+          "sub"
+        ];
+        writtenBesideAGuard = [
+          "every"
+          "sub"
+        ];
+        name = "sub";
+      };
+    };
     test-undeclared-key-under-closed-keys-stays-refused = {
       expr = try (
         (mkSchemaEval {

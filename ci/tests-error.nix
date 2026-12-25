@@ -2251,9 +2251,8 @@ in
       # A guard read as config has its keys take the `mkIf`, and a switched-off `__guard` is refused by name, never
       # served as an empty aspect: a reader of the tree tests that key as a Boolean. RED (the empty value served for
       # every key): the walk aborts, "expected a Boolean but found a set", for every host.
-      test-switched-off-guard-inside-a-priority-refused-by-name = switchedOffGuard (
-        genMerge.mkForce (genMerge.mkIf false always)
-      );
+      # `mkForce (mkIf false <guard>)` is resolved on the guard whole, and empty: ci/tests `module-function-place`
+      # `test-a-guard-under-a-stacked-condition`.
       test-switched-off-guard-from-a-module-function-refused-by-name = switchedOffGuard (
         { config, ... }: genMerge.mkIf false always
       );
@@ -2274,7 +2273,7 @@ in
         thrown
           (mkSchemaEval {
             aspectModules = [
-              ({ name, ... }: { config = genMerge.mkIf (name == "sub") { sub.description = "s"; }; })
+              ({ name, ... }: { config = genMerge.mkIf (name != "main") { sub.description = "s"; }; })
             ];
             modules = [ { config.aspects.main.sub = genMerge.mkIf false { }; } ];
           }).config.aspects.main.sub.sub

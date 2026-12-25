@@ -556,18 +556,21 @@ in
   };
 
   # A hand-set `meta.aspect-chain` never moves the edge: it refuses by name rather than publish an
-  # edge between ids that do not relate. The refusal reaches the whole tree's facts, since they force
-  # every node's key (spec OQ6), while the declaration's own fields and a clean sibling's key still
-  # read. Before, the chain was honoured nowhere and silently, and `parentOf."top/deep"` read `"top"`.
+  # edge between ids that do not relate. The refusal reaches whoever asks for that aspect or reaches the
+  # one holding it; its position is still read, and a clean sibling answers.
   flake.tests.graph-facts.test-hand-set-chain-refuses-and-does-not-move-the-edge =
     let
       ok = x: (builtins.tryEval (builtins.deepSeq x x)).success;
     in
     {
       expr = {
-        parentRefuses = !(ok handSetFacts.parentOf."top/deep");
-        nodesRefuse = !(ok handSetFacts.nodes);
-        siblingParentRefuses = !(ok handSetFacts.parentOf."top/ctl");
+        parentIsThePosition = handSetFacts.parentOf."top/deep";
+        refused = map (id: !(ok handSetFacts.includesOf.${id})) [
+          "top/deep"
+          "top"
+        ];
+        dataRefuses = !(ok handSetFacts.nodeData."top/deep".key);
+        siblingAnswers = handSetFacts.includesOf."top/ctl";
         # WITNESS, same record: the chain really is set, and to a real node, so honouring it would
         # have gone silently wrong.
         chainIsSetToSomethingElse = handSetEval.config.aspects.top.deep.meta.aspect-chain;
@@ -575,9 +578,13 @@ in
         siblingKey = aspects.aspectKey handSetEval.config.aspects.top.ctl;
       };
       expected = {
-        parentRefuses = true;
-        nodesRefuse = true;
-        siblingParentRefuses = true;
+        parentIsThePosition = "top";
+        refused = [
+          true
+          true
+        ];
+        dataRefuses = true;
+        siblingAnswers = [ ];
         chainIsSetToSomethingElse = [ "real" ];
         siblingKey = "top/ctl";
       };
@@ -1691,9 +1698,8 @@ in
       };
     };
 
-  # ★ A SPLIT ASPECT'S COERCED PART IS CONTENT. `aspectType` turns a function definition that is one
-  # of several definitions of an aspect into `{ includes = [ f ]; }`; that element is static content
-  # and its own includes resolve. A guard element is an anonymous parametric node, an edge; a guard
+  # ★ A MODULE FUNCTION'S INCLUDES ARE ITS ASPECT'S OWN, whether it is the only definition or one of several: the site is
+  # the aspect's, as when the body is written plain, and no element stands between (den-hoag-v3689). A guard element is an anonymous parametric node, an edge; a guard
   # CARRIER placed by value (a split aspect's value) stays SEALED (den-hoag-42j86 OQ2). A split whose second
   # definition is `{ host, ... }:` makes the node itself a guard leaf, with no include sites.
   flake.tests.graph-facts.test-include-sites-split-aspect-shapes =
@@ -1721,8 +1727,7 @@ in
               };
           }
         ];
-        # CONTROL: the same function as the ONLY definition has no inline site; its include is the
-        # node's own.
+        # the same function as the ONLY definition: the same site
         singleConfigFn = sites [
           ssh
           {
@@ -1735,11 +1740,11 @@ in
           }
         ];
         guardAtPosition = sites [ { aspects.p.includes = [ hostFn ]; } ];
-        carrierAtPosition = sites [
+        carrierAtPosition = map (s: removeAttrs s [ "value" ]) (sites [
           ({ config, ... }: { aspects.p.includes = [ config.aspects.s ]; })
           { aspects.s.nixos.marks = [ "attr" ]; }
           { aspects.s = hostFn; }
-        ];
+        ]);
         splitHostIsGuardLeaf = aspects.isGuardLeaf (data [
           attr
           { aspects.p = hostFn; }
@@ -1755,14 +1760,8 @@ in
       expected = {
         splitConfigFn = [
           {
-            kind = "content";
-            target = "p/includes/[\"a:4\",\"aspects\",\"p\",\"includes\",0]";
-            sites = [
-              {
-                kind = "local";
-                target = "ssh";
-              }
-            ];
+            kind = "local";
+            target = "ssh";
           }
         ];
         singleConfigFn = [
@@ -1777,7 +1776,13 @@ in
             target = "p/includes/[\"a:2\",\"aspects\",\"p\",\"includes\",0]";
           }
         ];
-        carrierAtPosition = [ { kind = "sealed"; } ];
+        carrierAtPosition = [
+          {
+            kind = "nested";
+            lower = 1;
+            pos = [ 0 ];
+          }
+        ];
         splitHostIsGuardLeaf = true;
         splitHostSites = [ ];
         singleHostIsGuardLeaf = true;

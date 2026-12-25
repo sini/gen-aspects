@@ -279,9 +279,12 @@ let
       containment = { };
     } scopes;
   vertexCount = rr: builtins.length (builtins.attrNames rr.vertices);
+  # An applied class value stands as the static fold's one definition does (lib/types.nix `labelEntry`):
+  # this opens it, down to the value as authored.
+  authored = v: builtins.head (builtins.head v.imports).imports;
   marksAt =
     rr: n: a:
-    map (id: rr.vertices.${id}.entry.classOne.marks) rr.reaches.${n}.${a};
+    map (id: (authored rr.vertices.${id}.entry.classOne).marks) rr.reaches.${n}.${a};
   # A CARRIER's class value is class module content (lib/guard.nix `contentLaw`), so it is read as a class
   # reads it: nixpkgs' class evaluation, the class declaring `marks` a list (a declared concatenation).
   classMarks =
@@ -747,7 +750,7 @@ in
           reference = builtins.elemAt kinds 2;
         };
         expected = {
-          nestedGuard = "sealed";
+          nestedGuard = "nested";
           literal = "content";
           reference = "local";
         };

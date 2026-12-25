@@ -379,22 +379,23 @@ let
   collapseChain =
     at: depth: g:
     let
+      # `low`: how much deeper the innermost body lies, for the links that are aspects given by value
       go =
-        conds: d: b:
+        low: conds: d: b:
         if isBodyWrapper b then
           throw (bodyWrapperRefusal at "the guard's whole body" b)
         else if !(chainLink b) then
           {
-            inherit conds d b;
+            inherit conds d b low;
           }
         else if d + 1 > maxLiftDepth then
           throw (depthRefusal at [ ])
         else if (b.__checked or false) then
           (
             if (b.__served or null) != null then
-              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.__served.value
+              go (low + givenLower b + (b.__lower or 0)) (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.__served.value
             else if T.isTerm b.body && isDoorBody b.body then
-              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.body
+              go (low + givenLower b + (b.__lower or 0)) (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.body
             else
               throw "gen-aspects.guard: ${at}: nested-checked-body: the whole body is a guard already checked elsewhere (a placed guard) whose body holds terms or nested guards, so it cannot be folded into this guard's condition. Write the inner guard inline (`guard <condition> <body>`), or include the placed guard by name (`includes = [ \"<name>\" ]`)."
           )
@@ -403,9 +404,9 @@ let
             if !(builtins.isBool b.condition) then
               throw "gen-aspects.guard: ${at}: mkif-condition: the body's `mkIf` condition is a ${builtins.typeOf b.condition}, not a Boolean; a guard's whole body may be `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
             else if b.condition then
-              go conds (d + 1) b.content
+              go low conds (d + 1) b.content
             else
-              go (conds ++ [ (tm.not tm.always) ]) (d + 1) b.content
+              go low (conds ++ [ (tm.not tm.always) ]) (d + 1) b.content
           )
         else
           builtins.seq (prelude.checkRequired
@@ -415,12 +416,13 @@ let
               "body"
             ]
             b
-          ) (go (conds ++ [ b.condition ]) (d + 1) b.body);
-      r = go [ ] depth g.body;
+          ) (go (low + givenLower b) (conds ++ [ b.condition ]) (d + 1) b.body);
+      r = go 0 [ ] depth g.body;
     in
     if r.d == depth then
       {
         guard = g;
+        lower = 0;
         inherit depth;
         tests = [ g.condition ];
       }
@@ -431,6 +433,7 @@ let
           body = r.b;
         };
         depth = r.d;
+        lower = r.low;
         tests = [ g.condition ] ++ r.conds;
       };
 
@@ -489,6 +492,7 @@ let
           // {
             __checked = true;
             __tests = collapsed.tests;
+            __lower = collapsed.lower;
             # The D this guard was checked under; the resolver must read the same one (P3).
             __checkedUnder = declaredFor cnf;
             # The key vocabulary it was checked under, which its firing judges a fired body by.
@@ -588,18 +592,20 @@ let
   # grouped by their first segment, so a list is rebuilt once however many of its elements are patched
   # (one write per position rebuilds it once per position, quadratic in the fan-out). A position below
   # another is patched first, and the guard above it fires over the patched value. `fireAt` is handed
-  # the position (`at`, walked from the output's root) and answers
-  # `{ value; scope; }`, and so does `patchAt`: its scope is the union of every firing's, each taken
-  # from the one firing whose value it patched in (never fired a second time to read it).
+  # the position and answers `{ value; scope; }`, and so does `patchAt`: its scope is the union of every
+  # firing's, each taken from the one firing whose value it patched in (never fired a second time to read
+  # it). `at` is the number of steps from the output's root: a position is handed down whole and read at
+  # `at`, since shortening it copies it once per level, quadratic in the depth.
   patchAt =
     fireAt: at: ps: v:
     let
-      deeper = builtins.filter (p: p != [ ]) ps;
-      groups = builtins.groupBy (p: builtins.toJSON (builtins.head p)) deeper;
-      seg = g: builtins.head (builtins.head g);
+      deeper = builtins.filter (p: builtins.length p > at) ps;
+      here = builtins.filter (p: builtins.length p == at) ps;
+      groups = builtins.groupBy (p: builtins.toJSON (builtins.elemAt p at)) deeper;
+      seg = g: builtins.elemAt (builtins.head g) at;
       subs = builtins.mapAttrs (
         _: g:
-        patchAt fireAt (at ++ [ (seg g) ]) (map builtins.tail g) (
+        patchAt fireAt (at + 1) g (
           if builtins.isList v then builtins.elemAt v (seg g) else v.${seg g}
         )
       ) groups;
@@ -608,20 +614,33 @@ let
           v
         else if builtins.isList v then
           builtins.genList (
-            i: if subs ? ${toString i} then subs.${toString i}.value else builtins.elemAt v i
+            i:
+            if !(subs ? ${toString i}) then
+              builtins.elemAt v i
+            # one of several definitions (`mkMerge`): the others stand
+            else if (subs.${toString i}.gone or false) && at != 0 && builtins.elemAt (builtins.head ps) (at - 1) == "contents" then
+              {
+                _type = "merge";
+                contents = [ ];
+              }
+            else
+              subs.${toString i}.value
           ) (builtins.length v)
         else
-          v
+          dropped (v
           // builtins.listToAttrs (
             map (k: {
               name = seg groups.${k};
               value = subs.${k}.value;
-            }) (builtins.attrNames groups)
-          );
+            }) (builtins.filter (k: !(subs.${k}.gone or false)) (builtins.attrNames groups))
+          ));
+      # a part that applies to nobody here is no key of the value; a list keeps its positions
+      dropped =
+        r: removeAttrs r (map (k: seg groups.${k}) (builtins.filter (k: subs.${k}.gone or false) (builtins.attrNames groups)));
       below = builtins.foldl' (acc: s: acc // s.scope) { } (builtins.attrValues subs);
       top =
-        if builtins.elem [ ] ps then
-          fireAt at patched
+        if here != [ ] then
+          fireAt (deeper == [ ]) (builtins.head here) patched
         else
           {
             value = patched;
@@ -631,6 +650,8 @@ let
     {
       inherit (top) value;
       scope = below // top.scope;
+      # what a property stands over is gone with it
+      gone = top.gone or false || v ? _type && deeper != [ ] && builtins.any (x: x.gone or false) (builtins.attrValues subs);
     };
 
   # The read environment of one firing. `sources` is `null` where the caller holds none (`applyGuard`),
@@ -682,10 +703,10 @@ let
   # node's value is the door's output, whose nested door nodes fire HERE, at the same context, under the
   # scope extended by the one the door returned (design G5): the lexically nested path. A nested node
   # whose condition is FALSE stays in the output as a node, and a later firing of it is the fallback.
-  # `fireScoped` answers `{ value; scope; }`: `scope` is the scope the firing was handed, extended by
+  # `fireScopedTaking` answers `{ value; scope; }`: `scope` is the scope the firing was handed, extended by
   # every door firing inside it, the nested ones included (the closures of the nodes left in `value`,
   # keyed by nested identifier). Handed back to a later firing of such a node, it is that firing's
-  # `captured`, and the fallback is not taken (den-hoag-ohvjc). `fire` is its value.
+  # `captured`, and the fallback is not taken (den-hoag-ohvjc).
   #
   # A DOOR'S OUTPUT IS ITS NODE'S BODY, known only at firing, so a guard chain at the output's root is
   # walked HERE (`doorChain`), at the same firing: an `mkIf` link by its Boolean (`false` delivers `{ }`
@@ -702,21 +723,133 @@ let
   # output is refused by name (`whole-body-wrapper`), as it is in a declared guard's body.
   # `takes`: the enclosing instance's formals, `null` where this firing is the instance's own (they are
   # then this guard's, `instanceTakes`); a carrier passes the union over its record fragments.
-  fireScoped = cnf: at: fireScopedTaking cnf at null;
+  # `apart`: the firing is an instance's, one value for everybody its id covers. A part inside that reads more than the
+  # instance takes is then no part of the value: it stays unfired, and the relation mints it as an instance of its own.
+  # A firing for one caller's own context (`applyGuard`) has no such sharing and fires the whole body.
+  # `wide`: the instance takes more than this guard reads (lib/instance.nix), and every part inside may read all of it.
+  # `ask`: what the reader has of a part that reads more still (lib/instance.nix `askAt`): `{ sources; context; }` to fire
+  # it with beside the instance's own, `{ nobody = true; }` where it applies to nobody and is left out, null where there is
+  # no one answer. It is asked when the part is, and a part is opened only by who reads it.
+  # `element`: what a list in the body hands on of a part that is an element of it, at `pos` (lib/guard.nix `elementOf`).
+  # `through pos part takes args answer`: of one fired here, from what it answered, where the firing is an instance's (`ask`).
+  # One fired with what `ask` answered that lists something itself is handed on unfired: it is an instance of its own, so what it
+  # lists is reached by the way of whoever it was fired for, and not by this body's.
+  # `none pos value`: of one whose whole body is switched off.
+  # `holds` in the answer: whether the body holds such parts at all, told without opening one.
+  # `decided`: the caller has decided the condition TRUE.
+  # `opened`: what this very guard opens to at the same arguments (`openedAt`), where the caller holds it.
+  # `resultLower`: lays a value deeper (lib/place-lifted.nix), for one a function gave as its whole result.
   fireScopedTaking =
-    cnf: at: takes:
-    fireScopedAt cnf at 0 takes;
+    { apart, decided ? false, wide ? false, ask ? null, element ? asFired, opened ? null, resultLower ? _: _: x: x }: cnf: at: takes:
+    fireScopedAt { inherit apart wide ask element opened resultLower; } cnf at 0 decided takes;
+  # What a door body opens to before anything is decided about the parts in it: the door's answer, and the guard at each
+  # part's position, checked. It depends on what the guard reads and on nothing else about the reader, so readers that agree
+  # there can share it (lib/instance.nix `openedFor`); what each makes of the parts is `fireScopedAt`'s. No part is opened.
+  openedAt =
+    cnf: at: args: g:
+    let
+      body = T.resolveTerm (envOf cnf (args // { nested = g.__nested or { }; })) g.body;
+      res = body.right;
+      keys = keysOf cnf g;
+      # The position a scope key names, checked to hold a guard in `output`, or the reason it does not.
+      decoded = map (id: {
+        inherit id;
+        r = decodeDoorId id;
+      }) (builtins.attrNames res.scope);
+      reach =
+        p:
+        builtins.foldl' (
+          acc: s:
+          if acc == null then
+            null
+          else if builtins.isInt s then
+            (if builtins.isList acc && s >= 0 && s < builtins.length acc then builtins.elemAt acc s else null)
+          else if builtins.isAttrs acc && acc ? ${s} then
+            acc.${s}
+          else
+            null
+        ) res.output p;
+      located =
+        { id, r }:
+        let
+          p = r.nested.position;
+          v = reach p;
+        in
+        if r == null || !(r ? nested) then
+          "a scope key that is not a nested registration identifier: ${shortId id}"
+        else if v == null then
+          "a scope position ${builtins.toJSON p} that `output` does not hold"
+        else if !(builtins.isAttrs v && (v.__guard or false) == true) then
+          "a scope position ${builtins.toJSON p} that holds a ${builtins.typeOf v}, not a guard"
+        else
+          null;
+    in
+    {
+      inherit body;
+      problems = builtins.filter (x: x != null) (map located decoded);
+      positions = map (d: d.r.nested.position) decoded;
+      # A nested guard in the output is checked at its position, as one in an authored body is.
+      parts = builtins.listToAttrs (
+        map (d: {
+          name = builtins.toJSON d.r.nested.position;
+          value = checkedPart cnf keys at d.r.nested.position (reach d.r.nested.position);
+        }) decoded
+      );
+    };
+  asFired = {
+    through = _: _: _: _: r: r.value;
+    none = _: v: v;
+  };
+  # whether a firing's whole body was switched off: it returned nothing
+  isOff = r: r ? chained && r.chained.off or false;
+  # How much deeper what the guard `g` gives lies where it is the whole result of another: an aspect given by value one import, as in a
+  # list (lib/facts.nix `siteAt`); a function written in the result has no place of its own.
+  givenLower =
+    g:
+    let
+      m = g.meta or { };
+    in
+    if builtins.isList (m.loc or null) && !(builtins.elem "includes" (builtins.tail m.loc)) then
+      m.importsLower or 0 + 1
+    else
+      m.importsLower or 0;
+  # what a part takes and is handed, where somebody (`answer`) was asked for what it reads beside
+  takesOf = takes: answer: if answer == null then takes else takes ++ builtins.attrNames answer.sources;
+  argsOf =
+    args: scope: answer:
+    if answer == null then
+      args // { inherit scope; }
+    else
+      {
+        inherit scope;
+        context = args.context // answer.context;
+        sources = args.sources // answer.sources;
+      };
+  isElementAt =
+    pos:
+    let
+      n = builtins.length pos;
+    in
+    n > 1 && builtins.isInt (builtins.elemAt pos (n - 1)) && builtins.elemAt pos (n - 2) != "contents";
+  keysOf =
+    cnf: g:
+    g.__keys or {
+      vocab = keyVocab cnf null;
+      anchor = [ "<guard>" ];
+    };
+  checkedPart =
+    cnf: keys: at: pos: x:
+    let
+      k = nestedKeys keys.vocab keys.anchor pos;
+    in
+    checkGuardAt cnf k.vocab k.anchor at 0 x;
   fireScopedAt =
-    cnf: at: depth: takes0: args: g:
+    how: cnf: at: depth: decided: takes0: args: g:
     if g.__checkedUnder != declaredFor cnf then
       throw "gen-aspects.guard: ${at}: one-declared-set: this guard was checked under the declared set ${builtins.toJSON g.__checkedUnder} and is fired under ${builtins.toJSON (declaredFor cnf)}; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
     else
       let
-        keys =
-          g.__keys or {
-            vocab = keyVocab cnf null;
-            anchor = [ "<guard>" ];
-          };
+        keys = keysOf cnf g;
         judged =
           v:
           let
@@ -729,18 +862,24 @@ let
         takes = if takes0 != null then takes0 else instanceTakes cnf args.context g;
         env = envOf cnf (args // { nested = g.__nested or { }; });
         c = T.resolveTerm env g.condition;
-        b = T.resolveTerm env g.body;
+        opened = if how.opened != null then how.opened else openedAt cnf at args g;
+        b = opened.body;
+        # `x`, `n` imports deeper; `own`: the body, for the links folded into this guard
+        laid = n: x: how.resultLower n (keys.vocab.classKeys or [ ]) x;
+        own = laid (g.__lower or 0);
+        # for the guards in the body, which open to their own
+        how' = if how.opened == null then how else how // { opened = null; };
       in
-      if isRefusal c then
+      if !decided && isRefusal c then
         throw (render at c.left)
-      else if !c.right then
+      else if !decided && !c.right then
         {
           value = null;
           inherit (args) scope;
         }
       else if g.__served != null then
         {
-          inherit (g.__served) value;
+          value = own g.__served.value;
           inherit (args) scope;
         }
       # A checked record is returned as it is, never checked again, so a `//` copy that writes a plain value
@@ -756,44 +895,13 @@ let
             msg:
             throw "gen-aspects.guard: ${at}: door-result-shape: the door (`cnf.ref`) answered ${shortId g.body.id} with ${msg}; a door answers `{ right = { output; scope; }; }`, its scope keyed by nested registration identifiers (gen-algebra `refId`) each naming the position of a guard in `output`.";
           isRec = builtins.isAttrs res && res ? output && res ? scope && builtins.isAttrs res.scope;
-          ids = builtins.attrNames res.scope;
-          # The position a scope key names, checked to hold a guard in `output`, or the reason it does not.
-          decoded = map (id: {
-            inherit id;
-            r = decodeDoorId id;
-          }) ids;
-          located =
-            { id, r }:
-            let
-              p = r.nested.position;
-              reach = builtins.foldl' (
-                acc: s:
-                if acc == null then
-                  null
-                else if builtins.isInt s then
-                  (if builtins.isList acc && s >= 0 && s < builtins.length acc then builtins.elemAt acc s else null)
-                else if builtins.isAttrs acc && acc ? ${s} then
-                  acc.${s}
-                else
-                  null
-              ) res.output p;
-            in
-            if r == null || !(r ? nested) then
-              "a scope key that is not a nested registration identifier: ${shortId id}"
-            else if reach == null then
-              "a scope position ${builtins.toJSON p} that `output` does not hold"
-            else if !(builtins.isAttrs reach && (reach.__guard or false) == true) then
-              "a scope position ${builtins.toJSON p} that holds a ${builtins.typeOf reach}, not a guard"
-            else
-              null;
-          problems = builtins.filter (x: x != null) (map located decoded);
+          inherit (opened) problems;
           scope = args.scope // res.scope;
-          # A nested guard in the output is checked at its position, as one in an authored body is.
           fireAt =
-            pos: x:
+            untouched: pos: x:
             let
-              k = nestedKeys keys.vocab keys.anchor pos;
-              inner = checkGuardAt cnf k.vocab k.anchor at 0 x;
+              # one that holds another part is met with that part patched in
+              inner = if untouched then opened.parts.${builtins.toJSON pos} else checkedPart cnf keys at pos x;
               # A nested node on the output's ROOT CHAIN (below `mkIf` links only) is part of the node's
               # own body, so it reads only what the function takes.
               prefix =
@@ -804,24 +912,45 @@ let
                 && builtins.all (n: ((prefix n)._type or null) == "if") (
                   builtins.genList (n: n) (builtins.length pos)
                 );
-              lacks = if onRootChain then readsNotTaken cnf args.context takes inner else [ ];
+              lacks = if how.apart || onRootChain then readsNotTaken cnf args.context takes inner else [ ];
+              answer = if lacks == [ ] || onRootChain || how.ask == null then null else how.ask inner;
+              gone = answer != null && answer.nobody or false;
               r =
-                if lacks != [ ] then
+                if lacks != [ ] && onRootChain then
                   throw (readsNotTakenRefusal at "a function" lacks)
                 else if depth + 1 > maxLiftDepth then
                   throw (depthRefusal at pos)
+                else if answer != null then
+                  # the parts inside it read the same reader's
+                  fireScopedAt (how' // { wide = true; }) cnf at (depth + 1) false (takesOf takes answer) (argsOf args scope answer) inner
                 else
-                  fireScopedAt cnf at (depth + 1) (if onRootChain then takes else null) (
+                  fireScopedAt how' cnf at (depth + 1) false (if onRootChain || how.wide then takes else null) (
                     args // { inherit scope; }
                   ) inner;
+              fires = !gone && (lacks == [ ] || onRootChain || answer != null);
             in
-            if r.value == null then
-              {
-                value = x;
-                scope = { };
-              }
-            else
-              r;
+            {
+              inherit gone;
+              value =
+                if gone then
+                  x
+                else if !fires then
+                  inner
+                else if r.value == null then
+                  x
+                else if isOff r && isElementAt pos then
+                  how.element.none pos r.value
+                else if how.ask != null && isElementAt pos then
+                  let
+                    v = how.element.through pos inner (takesOf takes answer) (argsOf args scope answer) r;
+                  in
+                  if answer != null && builtins.isAttrs v && v.includes or [ ] != [ ] then inner else v
+                else if onRootChain then
+                  laid (givenLower x) r.value
+                else
+                  r.value;
+              scope = if !fires || r.value == null then { } else r.scope;
+            };
         in
         if !isRec then
           shape "a `right` that is not { output; scope; } (got ${builtins.typeOf res}${
@@ -831,7 +960,7 @@ let
           shape (builtins.head problems)
         else
           let
-            patched = patchAt fireAt [ ] (map (d: d.r.nested.position) decoded) res.output;
+            patched = patchAt fireAt 0 opened.positions res.output;
             doorChain =
               d: v:
               if isBodyWrapper v then
@@ -850,9 +979,11 @@ let
                   else if v.condition then
                     doorChain (d + 1) v.content
                   else
+                    # nothing was returned: an element of a list is none then, and an aspect is an empty one
                     {
                       value = { };
                       scope = { };
+                      off = true;
                     }
                 )
               else
@@ -863,34 +994,40 @@ let
                     if lacks != [ ] then
                       throw (readsNotTakenRefusal at "a condition" lacks)
                     else
-                      fireScopedAt cnf at (d + 1) takes (args // { inherit scope; }) inner;
+                      fireScopedAt how' cnf at (d + 1) false takes (args // { inherit scope; }) inner;
                 in
                 {
-                  value = if r.value == null then { } else r.value;
+                  value = if r.value == null then { } else laid (givenLower v) r.value;
                   inherit (r) scope;
+                  off = r.value == null || r.off or false;
                 };
             chained = doorChain depth patched.value;
           in
           {
-            value = chained.value;
+            value = own chained.value;
             scope = scope // patched.scope // chained.scope;
+            holds = opened.positions != [ ];
+            # for `isOff`
+            inherit chained;
+            # the body as the function returned it, its parts unfired: what looks for parts looks here, and opens none
+            raw =
+              let
+                under = v: if builtins.isAttrs v && (v._type or null) == "if" && v.condition == true then under v.content else v;
+              in
+              under res.output;
           }
       else
         {
           # Each field resolved where it is READ (ADR-0010 §4(a) clause 3; gen-algebra `resolveFields`):
           # a member that refuses refuses at its own read, by name and field, and its siblings resolve.
           # The door body above stays whole: its output is a sealed product the scope is defined over.
-          value = judged (
+          value = own (judged (
             T.resolveFields env (
               p: l: throw (render "${at}, field `${builtins.concatStringsSep "." (map toString p)}`" l)
             ) g.body
-          );
+          ));
           inherit (args) scope;
         };
-  fire =
-    cnf: at: args: g:
-    (fireScoped cnf at args g).value;
-
   # A checked guard's condition decided at a context: `true` or `false` where it resolves, `null` where
   # the evaluator refuses it for an absent coordinate (R, under the open world; under a declared set
   # that absence is FALSE). Any other refusal throws. `holds` reads `null` as not-TRUE: the instance
@@ -922,12 +1059,13 @@ in
     derivedReads
     readsNotTaken
     instanceTakes
-    fire
     fireScopedTaking
-    fireScoped
+    openedAt
+    isOff
     decide
     holds
     isDoorId
+    isDoorBody
     render
     maxLiftDepth
     maxIdLength

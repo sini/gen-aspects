@@ -112,58 +112,81 @@ let
         else
           builtins.filter (k: !(skip k)) (builtins.attrNames aspect);
 
-      collectEntries =
-        skip: prefix: ancestors: aspect:
-        builtins.concatMap (
-          k:
-          let
-            v = aspect.${k};
-            path = prefix ++ [ k ];
-            node = {
-              inherit path;
-              value = v;
-            };
-          in
-          if isGuardLeaf v then
-            [ node ]
-          else if !(isNestedAspect v) then
-            [ ]
-          else
-            let
-              typed = isTypedAspect v;
-              target = if typed then revisitOf ancestors v else null;
-            in
-            if target != null then
-              [
-                {
+      # The whole reading of one key that classification forces. Forcing it throws what the key throws.
+      decide =
+        ancestors: v:
+        builtins.seq (
+          isGuardLeaf v || isNestedAspect v && isTypedAspect v && revisitOf ancestors v != null
+        ) null;
+
+      # `perKey` false: a key that throws throws from the walk, so it costs nothing per key. `perKey`
+      # true: a key whose own classification throws is an entry `{ path; undecided; }`, never
+      # descended, and forcing `undecided` rethrows. `skip` runs outside the catch: a malformed cnf
+      # entry still refuses the walk.
+      collectWith =
+        perKey: skip:
+        let
+          collectEntries =
+            prefix: ancestors: aspect:
+            builtins.concatMap (
+              k:
+              let
+                v = aspect.${k};
+                path = prefix ++ [ k ];
+                node = {
                   inherit path;
-                  edge = {
-                    kind = "alias";
-                    target = target.path;
-                  };
-                }
-              ]
-            else
-              [ node ]
-              ++ collectEntries skip path (
-                if typed then
-                  ancestors
-                  ++ [
+                  value = v;
+                };
+              in
+              if perKey && !(builtins.tryEval (decide ancestors v)).success then
+                [
+                  {
+                    inherit path;
+                    undecided = decide ancestors v;
+                  }
+                ]
+              else if isGuardLeaf v then
+                [ node ]
+              else if !(isNestedAspect v) then
+                [ ]
+              else
+                let
+                  typed = isTypedAspect v;
+                  target = if typed then revisitOf ancestors v else null;
+                in
+                if target != null then
+                  [
                     {
                       inherit path;
-                      value = v;
+                      edge = {
+                        kind = "alias";
+                        target = target.path;
+                      };
                     }
                   ]
                 else
-                  ancestors
-              ) v
-        ) (keysOf skip prefix aspect);
+                  [ node ]
+                  ++ collectEntries path (
+                    if typed then
+                      ancestors
+                      ++ [
+                        {
+                          inherit path;
+                          value = v;
+                        }
+                      ]
+                    else
+                      ancestors
+                  ) v
+            ) (keysOf skip prefix aspect);
+        in
+        collectEntries [ ] [ ];
     in
     {
       # `walk aspects` → [ { path = [ seg … ]; value = <the aspect value>; }
       #                  | { path = [ seg … ]; edge = { kind = "alias"; target = [ seg … ]; }; } … ],
       # parent before children. An edge entry is a position, never a node.
-      walk = collectEntries (_: false) [ ] [ ];
+      walk = collectWith false (_: false);
       # `walkSkipping skip aspects`: the same walk, never reading a key `skip` names inside an
       # aspect. `graphCore` skips `includes`, a list and so never a nested aspect, and every declared
       # key (class, channel, facet). A declared key's value is content and never a nested aspect, so
@@ -172,9 +195,35 @@ let
       # NixOS evaluation imports it"). Second, a channel or facet value that carries a `name`
       # attribute is never read as a nested aspect. `walk` (and so `flatten`) takes no cnf and skips
       # nothing, so it still reads such a value as a node (den-hoag-f4yqv).
-      walkSkipping = skip: collectEntries skip [ ] [ ];
+      #
+      # The answer is `{ entries; undecided; }`. A key whose reading throws is UNDECIDED: nothing says
+      # whether it is an aspect, a guard or data. It is kept apart from the entries, so other names
+      # answer, and whoever asks for it meets its own error. The walk's head forces every
+      # classification, so ONE `tryEval` decides whether there is such a key, and only a tree that has
+      # one is walked again, key by key. `tryEval` contains `throw` and a failed `assert`; an `abort`, a
+      # missing attribute, a type error and infinite recursion still stop the walk.
+      walkSkipping =
+        skip: aspects:
+        let
+          entries = collectWith false skip aspects;
+          split = builtins.partition (e: e ? undecided) (collectWith true skip aspects);
+        in
+        if (builtins.tryEval (builtins.seq entries null)).success then
+          {
+            inherit entries;
+            undecided = [ ];
+          }
+        else
+          {
+            entries = split.wrong;
+            undecided = split.right;
+          };
     };
 in
 {
-  inherit isGuardLeaf isNestedAspect walkWith;
+  inherit
+    isGuardLeaf
+    isNestedAspect
+    walkWith
+    ;
 }

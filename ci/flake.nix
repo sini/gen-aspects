@@ -133,6 +133,8 @@
           # Unread here: the suite takes only the refusal renderer, and the published surface (pinned in
           # AGENTS.md) does not carry the default. `graphFacts` itself reads `types.includesDefault`.
           includesDefault = [ ];
+          # Unread too: only a guard carrier's declared sites read it.
+          unconditionalIncludes = null;
           # Unread here too: only `graphFacts`' `deliversOf` reads them.
           keyCategory = _: _: null;
           hasClassContent = _: false;

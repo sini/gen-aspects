@@ -318,8 +318,10 @@ let
             a.guard (a.pred.has "thimble") { xs = [ (t.readCtx "thimble" [ ]) ]; }
           );
           nestedChecked =
-            (fire { } (a.guard a.pred.always { sub = a.guard a.pred.always { description = "d"; }; }))
-            .sub.__checked or false;
+            (builtins.head
+              (fire { } (a.guard a.pred.always { sub = a.guard a.pred.always { description = "d"; }; }))
+              .sub.fragments
+            ).guard.__checked or false;
           authoredClosed = fire { } (a.guard a.pred.always { description = t.lit "x"; });
           slot = {
             served = ((place { } { d = slotted; }).d.__served or null) != null;
@@ -409,16 +411,23 @@ let
       };
     # A door node fires through the framework's door (cnf.ref), its nested node at the same context
     # through the returned scope (G5's lexically nested path).
+    # the inner part reads what the outer does not take, so the instance holds it unfired: the relation mints it as an
+    # instance of its own (`nested`), and no other reader of the outer instance is handed its value
     test-door-node-nested-scope = {
-      expr = (inst dcnf doorNode ctx2 srcs2).entry;
+      expr =
+        let
+          entry = (inst dcnf doorNode ctx2 srcs2).entry;
+          inner = builtins.head entry.includes;
+        in
+        {
+          inherit (entry) description;
+          unfired = map (x: x.__guard or false) entry.includes;
+          named = inner ? description || inner ? via;
+        };
       expected = {
         description = "o-pewter";
-        includes = [
-          {
-            description = "i-damask";
-            via = "scope";
-          }
-        ];
+        unfired = [ true ];
+        named = false;
       };
     };
     # The fallback: the nested node fired outside the producing firing re-applies the outer.

@@ -46,6 +46,7 @@
   T,
   GT,
   includesDefault,
+  unconditionalIncludes,
   namedSegment,
   keyCategory,
   hasClassContent,
@@ -57,6 +58,15 @@
 let
   inherit (walker) walkSkipping;
   isGuardLeaf = (import ./walk.nix).isGuardLeaf;
+  # neither reads the module system
+  inherit (import ./place-lifted.nix { inherit prelude; merge = { }; }) holdsSlot isPlacedFunction;
+  # The native keys whose value is a string.
+  stringKeys = {
+    name = null;
+    description = null;
+    key = null;
+    id_hash = null;
+  };
   # A module-system wrapper (`mkIf`, `mkMerge`, `mkOverride`, `mkOrder`) listed as an include element.
   # The aspect type discharges one in a plain aspect's `includes` (its element merge); a guard's or a
   # function's fired body is never typed, so there it is no node and no content: `resolve` refuses it by
@@ -107,6 +117,43 @@ let
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise
   # (gen-schema `lib/entry-type.nix`, the same binding).
   warn = builtins.warn or (msg: v: builtins.trace "evaluation warning: ${msg}" v);
+
+  # A key the walk could not classify, because reading it throws (`walk.nix` `walkSkipping`). The
+  # author's own error is what a reader meets, with this as its context: Nix cannot recover a thrown
+  # message through `tryEval`, so the text is added to the error and never replaces it.
+  undecidedContext =
+    path:
+    if builtins.length path == 1 then
+      "gen-aspects: while reading aspect `${render path}`, whose value throws"
+    else if stringKeys ? ${prelude.last path} then
+      "gen-aspects: while reading key `${prelude.last path}` of aspect `${render (prelude.init path)}`, which throws"
+    else
+      "gen-aspects: while reading key `${prelude.last path}` of aspect `${render (prelude.init path)}`, which throws, so it is undecided whether `${render path}` is a nested aspect";
+  # What could not be read is said by name: `what` throws at `ids`, and what that means for a reader.
+  thrownWarning =
+    what: ids: rest:
+    "gen-aspects: reading ${what} ${
+      prelude.concatStringsSep ", " (map (id: "`${id}`") ids)
+    } throws. ${rest}";
+  # `concatMap f xs`, and where that throws, the same over the elements whose own list can be read:
+  # `{ values; thrown; }`. One `tryEval` where nothing throws. It contains `throw` and a failed `assert`.
+  eachContained =
+    f: xs:
+    let
+      reads = v: (builtins.tryEval (builtins.seq v null)).success;
+      values = builtins.concatMap f xs;
+      split = builtins.partition (x: reads (f x)) xs;
+    in
+    if reads values then
+      {
+        inherit values;
+        thrown = [ ];
+      }
+    else
+      {
+        values = builtins.concatMap f split.right;
+        thrown = split.wrong;
+      };
 
   # The refusal renders from a NAMED binding rather than being spelled at its `throw`. Nix cannot
   # recover a thrown message through `tryEval`, so the CI asserts catchability on the real path and
@@ -265,7 +312,57 @@ rec {
       # content, never a nested aspect, and reading it would merge (force) its definitions. `catOf k`
       # still refuses a malformed entry by name. `includes` is skipped too: it is a list, so it holds no
       # nested aspect, and opening it here would let one aspect's throwing list refuse every name lookup.
-      walked = walkSkipping (k: k == "includes" || cnf.keySemantics ? ${k} && catOf k != null) aspects;
+      walkResult = walkSkipping (
+        # a `description` is declared as a string: whatever it holds, or throws, it is no nested aspect and no misspelt key
+        k: k == "includes" || k == "description" || cnf.keySemantics ? ${k} && catOf k != null
+      ) aspects;
+      walked = walkResult.entries;
+      # THE UNDECIDED KEYS, by local key and by id, each value a refusal. They stand beside the node
+      # relations under their own names, so a name that cannot be answered is never answered "absent".
+      # A string key that throws (a written `key`, a `description` that is no string) names nothing, so it is
+      # not among them; it only refuses the aspects above it (`refusedAbove`).
+      undecided = builtins.filter (
+        e: !(stringKeys ? ${prelude.last e.path}) || builtins.length e.path == 1
+      ) walkResult.undecided;
+      allDecided = undecided == [ ];
+      refuse = e: builtins.addErrorContext (undecidedContext e.path) e.undecided;
+      undecidedBy =
+        nameOf: valueOf:
+        builtins.listToAttrs (
+          map (e: {
+            name = nameOf e.path;
+            value = valueOf e;
+          }) undecided
+        );
+      undecidedKeys = undecidedBy render refuse;
+      undecidedNodes = undecidedBy idOf refuse;
+      # EVERY ASPECT ABOVE A KEY THAT THROWS REFUSES WHOEVER REACHES IT, at its include sites, with that key's
+      # error. The throw may be one of this library's own refusals (an orphan leaf, a closed key, a bare
+      # closure, a written `key`), and no reader can tell it from the author's.
+      refusedAbove = builtins.listToAttrs (
+        builtins.concatMap (
+          e:
+          builtins.genList (n: rec {
+            name = idOf (builtins.genList (builtins.elemAt e.path) (n + 1));
+            value = builtins.addErrorContext "gen-aspects: aspect `${name}` holds a key that throws, so whoever reaches it is refused" (
+              refuse e
+            );
+          }) (builtins.length e.path - 1)
+        ) walkResult.undecided
+      );
+      # The undecided keys a local key names or lies below: `[ ]` in a tree that has none.
+      undecidedOver =
+        k:
+        if allDecided then
+          [ ]
+        else
+          builtins.filter (e: k == render e.path || prelude.hasPrefix (render e.path + "/") k) undecided;
+      # A reference to one is still a reference, so its site says `local` and only its `target` refuses:
+      # a reader that asks what KIND of element stands there is not stopped by where it points.
+      undecidedSite = door: k: e: {
+        kind = "local";
+        target = builtins.addErrorContext "${door}: names `${k}`" (refuse e);
+      };
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       entries = builtins.filter (e: !(e ? edge)) walked;
       edgeEntries = builtins.filter (e: e ? edge) walked;
@@ -289,19 +386,22 @@ rec {
         target = idOf e.edge.target;
       };
       edgesByHolder = builtins.groupBy (e: idOf (prelude.init e.path)) edgeEntries;
-      treeEdgesOf = builtins.mapAttrs (id: _: map treeEdgeOf (edgesByHolder.${id} or [ ])) nodeData;
+      treeEdgesOf =
+        builtins.mapAttrs (id: _: map treeEdgeOf (edgesByHolder.${id} or [ ])) nodeData // undecidedNodes;
 
       walkNodes = map (e: idOf e.path) entries;
       nodes = builtins.attrNames nodeData;
       # The registry the include references resolve against: the tree's own nodes by their
       # container-relative walk key, which is what a by-value element's `.key` and a bare identifier
       # spell. Local-only by construction: the origin qualifies the id afterwards (`qualify`).
-      localNodes = builtins.listToAttrs (
-        map (e: {
-          name = render e.path;
-          inherit (e) value;
-        }) entries
-      );
+      localNodes =
+        builtins.listToAttrs (
+          map (e: {
+            name = render e.path;
+            inherit (e) value;
+          }) entries
+        )
+        // undecidedKeys;
 
       # (d): a declaration IS the canonical entry `k` when it carries that entry's stamp and its
       # identity-key values. The stamp is `id_hash`, which `aspectId` mints over origin and key, so
@@ -345,11 +445,16 @@ rec {
           k = resolveRef door (
             if builtins.isString ref && edgeTargetOf ? ${ref} then render edgeTargetOf.${ref} else ref
           );
+          name = if builtins.isString ref then ref else ref.key;
+          over = undecidedOver name;
         in
-        builtins.seq k {
-          kind = "local";
-          target = qualify k;
-        };
+        if !allDecided && over != [ ] then
+          undecidedSite door name (builtins.head over)
+        else
+          builtins.seq k {
+            kind = "local";
+            target = qualify k;
+          };
       walkNodeData = builtins.listToAttrs (
         map (e: {
           name = idOf e.path;
@@ -358,6 +463,7 @@ rec {
       );
       nodeData =
         walkNodeData
+        // undecidedNodes
         // builtins.mapAttrs (_: s: s.value) anon
         // builtins.mapAttrs (_: g: g.value) anonGuards;
 
@@ -417,7 +523,7 @@ rec {
           map (e: {
             name = idOf e.path;
             value = if builtins.length e.path <= 1 then null else idOf (prelude.init e.path);
-          }) entries
+          }) (entries ++ undecided)
         )
         // builtins.mapAttrs (_: s: s.parent) anon
         // builtins.mapAttrs (_: g: g.parent) anonGuards;
@@ -503,6 +609,10 @@ rec {
               kind = "foreign";
               ref = { inherit (elem) origin path key; };
             }
+          else if undecidedOver (render elem.path) != [ ] then
+            undecidedSite (includesDoor id i) (render elem.path) (
+              builtins.head (undecidedOver (render elem.path))
+            )
           else if localNodes ? ${render elem.path} then
             {
               kind = "local";
@@ -518,6 +628,12 @@ rec {
         else if builtins.isAttrs elem && elem ? key then
           if isIncludeContent (includesDoor id i) elem then
             { kind = "content"; }
+          # AN EDITED COPY (`config.aspects.r // { .. }`) is no reference to `r`: what the edit wrote would be lost. It is content written here.
+          else if editedCopy elem then
+            builtins.seq (local (includesDoor id i) elem).kind {
+              kind = "content";
+              copied = true;
+            }
           else
             local (includesDoor id i) elem
         else if builtins.isString elem then
@@ -542,6 +658,8 @@ rec {
           && elem ? __mint
           && builtins.isList ((elem.meta or { }).loc or null)
           && !(builtins.elem "includes" (builtins.tail elem.meta.loc))
+          # one a module may write into as an element is a part of its own (lib/guard.nix `elementOf`)
+          && !(elem.meta ? listed)
         then
           # G5: a by-value include of a NAMED guard is an edge to its declaration when the value is that
           # declaration's, decided as `isCanonical` decides a typed aspect's: its declared path names a guard
@@ -601,7 +719,7 @@ rec {
       # ★ THE ONE CLASSIFICATION PASS. Every include position of a node, in declared order, classified
       # by `resolve`:
       #
-      #   { kind = "local";   target = <id>; }
+      #   { kind = "local";   target = <id>; }          `lower` beside them where it is given by value
       #   { kind = "foreign"; ref = { origin; path; key; }; }
       #   { kind = "content"; target = <id>; sites = [ site … ]; }
       #                                                    the element's OWN includes, by this same
@@ -616,6 +734,9 @@ rec {
       # them); nothing is minted, and a nested position renders only inside a refusal. A `content`
       # site's `sites` is a thunk: a dangling reference inside inline content refuses only for a
       # reader that descends into it, and the depth budget above bounds that descent.
+      # A site whose element is given by value says how much deeper it lies than one listed by name (`lower`,
+      # `types.nix` `listedValue`). A fired list never passed the element type, so its reading counts once here. A
+      # placed guard is an element of its own: it has `lower` only where its list was taken over by value.
       # `hasParent` is passed beside `parent`, and `applied` (an applied vertex's walk, its sightings
       # indexed by position in `ix`) beside `ix`, both literals at every caller, so a site's STRUCTURE (its
       # kind, whether it names a node, its nested sites) never forces an identifier or the vertex's
@@ -649,15 +770,46 @@ rec {
               } or null;
           targeted =
             hasParent
+            && !(r ? copied)
             && builtins.length p < includeSitesMaxDepth
             && (applied || !(isNamedContent elem) || found != null);
           target = if found != null then found.id else contentId parent p elem;
+          # how much deeper than a listed name an element given by value lies; a fired list is read once more
+          lowerOf = e: if applied then (e.meta or { }).importsLower or 0 + 1 else (e.meta or { }).importsLower or 1;
         in
-        if r.kind == "sealed" && !applied && hasParent && isPlacedGuard elem then
+        if
+          r.kind == "sealed"
+          && !applied
+          && isPlacedGuard elem
+          # a class function in the list of a fired body is no declaration of the tree; what an edited copy kept of its list is one
+          && (hasParent && !(elem.meta ? holds) || anonGuards ? ${placedGuardId elem})
+        then
           {
             kind = "local";
             target = placedGuardId elem;
           }
+          // (if elem.meta ? importsLower then { lower = elem.meta.importsLower; } else { })
+        # a class function a priority on `includes` outranks is no part of the list: its slot speaks for it (gen-delivery
+        # `stuckAt`)
+        else if r.kind == "sealed" && isGuardLeaf elem && !((elem.meta or { }).holds.outranked or false) then
+          {
+            kind = "nested";
+            pos = p;
+            value = elem;
+          }
+          // (
+            let
+              m = elem.meta or { };
+              # an aspect's own guard, given by value; one written in the list has no place, or one in a list
+              given = applied && builtins.isList (m.loc or null) && !(builtins.elem "includes" (builtins.tail m.loc));
+            in
+            if given then
+              { lower = m.importsLower or 0 + 1; }
+            else if m ? importsLower then
+              { lower = m.importsLower; }
+            else
+              { }
+          )
         else if r.kind == "content" then
           # On the applied stratum, a named sighting's record (`info`: its id, its §2 key `k2`, whether it
           # joins a static class), so a reader that needs no id (no second sighting at its key) never forces
@@ -675,18 +827,95 @@ rec {
             else
               { inherit target; }
           )
+          // (if r ? copied then { lower = lowerOf elem; } else { })
           // {
             kind = "content";
             sites =
               if builtins.length p >= includeSitesMaxDepth then
                 throw (includeSitesDepthRefusal id at)
               else
-                sitesOf ix applied id targeted target p (
-                  expectList (includesDoor id at) "includes" (elem.includes or includesDefault)
+                (if r ? copied then copySites elem else xs: xs) (
+                  sitesOf ix applied id targeted target p (
+                    expectList (includesDoor id at) "includes" (elem.includes or includesDefault)
+                  )
                 );
+          }
+        else if r.kind == "local" && builtins.isAttrs elem && (elem.__keyRef or false) != true then
+          r
+          // {
+            lower = lowerOf elem;
           }
         else
           r;
+      # Told by the class values and the list alone, which an unedited value shares with the node.
+      editedCopy =
+        elem:
+        let
+          c = localNodes.${elem.key} or null;
+          same =
+            x: y:
+            builtins.all (n: x.${n} or null == y.${n} or null) classKeysHere
+            && (
+              let
+                xs = x.includes or includesDefault;
+                ys = y.includes or includesDefault;
+              in
+              builtins.length xs == builtins.length ys
+              && builtins.all (i: sameElem (builtins.elemAt xs i) (builtins.elemAt ys i)) (
+                builtins.genList (i: i) (builtins.length xs)
+              )
+            );
+          # an element by its place or the aspect it names, unnamed content by what it holds: a loader marks the rest anew
+          sameElem =
+            x: y:
+            if !(builtins.isAttrs x && builtins.isAttrs y) then
+              x == y
+            else if (x.__guard or false) == true || (y.__guard or false) == true then
+              (x.__guard or false) == true && (y.__guard or false) == true && x.meta.loc or null == y.meta.loc or null
+            else
+              x ? id_hash
+              && y ? id_hash
+              && x.key == y.key
+              && (!(builtins.elem "includes" (builtins.tail (x.meta.loc or [ null ]))) || same x y);
+        in
+        c != null && !(isGuardLeaf c) && !(same elem c);
+      classKeysHere = builtins.filter (n: (cnf.keySemantics.${n}.category or null) == "class") (
+        builtins.attrNames cnf.keySemantics
+      );
+      # A class function stands in its aspect's list and has a slot in its class value, and a copy may have lost either. The class value
+      # decides: without the slot the function says nothing, and with it the function comes along although the list was written anew.
+      copySites =
+        elem: sites:
+        let
+          functions = builtins.filter isPlacedFunction;
+          listed = elem.includes or includesDefault;
+          held = e: holdsSlot e.meta.holds.slot (elem.${e.meta.holds.class} or null);
+          known = map (e: e.meta.holds.slot) (functions listed);
+        in
+        prelude.imap0 (
+          i: s:
+          if functions [ (builtins.elemAt listed i) ] != [ ] && !(held (builtins.elemAt listed i)) then
+            {
+              kind = "content";
+              sites = [ ];
+            }
+          # what the copy kept of its aspect's list is declared there, in a fired body too
+          else if s.kind == "nested" && isPlacedGuard (builtins.elemAt listed i) && anonGuards ? ${placedGuardId (builtins.elemAt listed i)} then
+            {
+              kind = "local";
+              target = placedGuardId (builtins.elemAt listed i);
+            }
+          else
+            s
+        ) sites
+        ++ map (e: {
+          kind = "local";
+          target = placedGuardId e;
+        }) (
+          builtins.filter (e: !(builtins.elem e.meta.holds.slot known) && held e) (
+            functions (localNodes.${elem.key}.includes or includesDefault)
+          )
+        );
       # An anonymous node's identifier (7gp66 OQ4 (b′): an injective rendering of its declaration key,
       # never the mint). Typed content: the key the type wrote from the inclusion site's declaration
       # address (`types.nix` `unnamedSite`), so one writer. Key-less content (an applied body, a raw
@@ -756,21 +985,8 @@ rec {
             records = builtins.filter (f: f.kind == "record") v.fragments;
             # The unconditional fragments' members are static whichever arm is taken, so they are classified
             # here, and a term among them refuses at the declaration, never only when an instance fires.
-            # A typed body's `includes` keeps its priority (gen-merge `partialSubmodule`, den-hoag-5ov3p),
-            # so it is read through an override definition; a priority is resolved at fire time, never here.
             unconditional = sitesOf recAt false id false null [ ] (
-              builtins.concatMap (
-                f:
-                let
-                  i = if builtins.isAttrs f.body then f.body.includes or [ ] else [ ];
-                in
-                if builtins.isList i then
-                  i
-                else if (i._type or null) == "override" then
-                  i.content
-                else
-                  [ ]
-              ) (builtins.filter (f: f.kind != "record") v.fragments)
+              unconditionalIncludes (v.meta.table or null) [ id ] v
             );
             # `seq` each site's kind: a list of thunks is not forced by its length.
             forced = builtins.foldl' (acc: s: builtins.seq s.kind acc) wholeDeferred unconditional;
@@ -820,16 +1036,16 @@ rec {
       instanceSites =
         a: entry:
         let
-          d = declOf.${a};
+          d = declOf.${a} or wholeDeferred;
           key = entry.key or a;
         in
         if d.whole then
-          sitesOf recAt false key true key [ ] (includesOfValue key entry)
+          sitesOf recAt false a true key [ ] (includesOfValue key entry)
         else
           prelude.imap0 (
             i: s:
             if s.kind == "deferred" then
-              siteAt recAt false key true key [ i ] (builtins.elemAt (includesOfValue key entry) i)
+              siteAt recAt false a true key [ i ] (builtins.elemAt (includesOfValue key entry) i)
             else
               s
           ) d.sites;
@@ -997,7 +1213,7 @@ rec {
               )
           ) elems
         );
-      allRecs = builtins.concatMap (
+      recsOf =
         id:
         let
           v = walkNodeData.${id};
@@ -1005,8 +1221,20 @@ rec {
         if isGuardLeaf v then
           [ ]
         else
-          recsFrom id null null [ ] [ ] [ ] (listOr (v.includes or includesDefault))
-      ) walkNodes;
+          recsFrom id null null [ ] [ ] [ ] (listOr (v.includes or includesDefault));
+      # AN ASPECT WHOSE INCLUDE LIST THROWS. The declarations written in every list are nodes, so every list is
+      # read whichever host is asked about. One that throws takes no other aspect's answer with it: its
+      # declarations are left out, the aspect refuses whoever reaches it, and the record says so (`unreadIds`).
+      recsRead = eachContained recsOf walkNodes;
+      allRecs = recsRead.values;
+      unreadNodes = builtins.listToAttrs (
+        map (id: {
+          name = id;
+          value = builtins.addErrorContext "gen-aspects: while reading the `includes` of aspect `${id}`, which throws" (
+            builtins.seq (recsOf id) null
+          );
+        }) recsRead.thrown
+      );
       # Connected components of the rung over one §2 key's sightings: order-free by construction.
       componentsOf = builtins.foldl' (
         cs: r:
@@ -1286,8 +1514,10 @@ rec {
           if pk == null then null else staticNamed elem // { inherit pk; }
         else if builtins.isAttrs elem && !(elem ? key) then
           let
-            pk = posKeyOf elem;
-            seg = builtins.tryEval (namedSegment elem);
+            # as its author wrote it, before `labelEntry` gave its class values their depth
+            val = elem.meta.written or elem;
+            pk = posKeyOf val;
+            seg = builtins.tryEval (namedSegment val);
           in
           if pk == null then
             null
@@ -1296,8 +1526,8 @@ rec {
               inherit pk;
               named = seg.success && seg.value != null;
               s2 = escape seg.value;
-              val = elem;
-              exact = isExactCtor elem;
+              inherit val;
+              exact = isExactCtor val;
             }
         else
           null;
@@ -1405,7 +1635,8 @@ rec {
           (declInfo iid entry).sites
         else
           let
-            id = entry.key or "<entry>";
+            # the declaration, not the entry's `key`: a guard that took a finished aspect over has none that can be read
+            id = builtins.head (instantiates.${iid} or [ "<entry>" ]);
           in
           sitesOf (ixOf.${iid} or { }) true id true iid [ ] (includesOfValue id entry);
       unnamedEntries = map (r: {
@@ -1461,6 +1692,9 @@ rec {
           throw (anonymousDuplicateRefusal anonList);
       includeSitesOf =
         walkSitesOf
+        // unreadNodes
+        // refusedAbove
+        // undecidedNodes
         // builtins.mapAttrs (
           t: a:
           sitesOf recAt false a.host true t a.pos (
@@ -1475,15 +1709,18 @@ rec {
       # digest, null where the mint refuses it, by the place it is WRITTEN (its class is a closure over
       # the tree, so a class names no one digest). Beside `includeSitesOf`, never inside its records:
       # reading a digest opens the value, so only a reader that asks for one opens it.
-      includeDigestsOf = builtins.mapAttrs (
-        _: rs:
-        builtins.listToAttrs (
-          map (r: {
-            name = builtins.toJSON r.pos;
-            value = r.nm.digest;
-          }) rs
-        )
-      ) (builtins.groupBy (r: r.host) (builtins.filter (r: r.named) allRecs));
+      includeDigestsOf =
+        builtins.mapAttrs (
+          _: rs:
+          builtins.listToAttrs (
+            map (r: {
+              name = builtins.toJSON r.pos;
+              value = r.nm.digest;
+            }) rs
+          )
+        ) (builtins.groupBy (r: r.host) (builtins.filter (r: r.named) allRecs))
+        // unreadNodes
+        // undecidedNodes;
 
       # The top-level sites with their positions, which is what each projection selects over.
       topSites =
@@ -1520,6 +1757,7 @@ rec {
             topSites [
               "content"
               "sealed"
+              "nested"
               "deferred"
             ] id
           )
@@ -1533,6 +1771,7 @@ rec {
       # Every route that resolves a member by key reads this, `instancesFor` included.
       nodeIdOf =
         builtins.mapAttrs (k: _: qualify k) localNodes
+        // undecidedKeys
         // builtins.mapAttrs (_: t: qualify (render t)) edgeTargetOf;
 
       # THE DELIVERY RELATION (den-hoag-ouuwg): does a node's SUBTREE deliver? A node delivers when it
@@ -1554,7 +1793,12 @@ rec {
       ) nodeData;
       # The dead-nested view (ADR-0012 clause 2: a view has a name and a defining query): the nested
       # aspects whose subtree delivers nothing.
-      deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
+      # A node above a key that throws is not said to be dead: that key may deliver. Nor is one whose content
+      # throws where this view reads it (`deadUnknown`, which `graphFacts` says).
+      deadRead = eachContained (
+        id: if parentOf.${id} != null && !(refusedAbove ? ${id}) && !deliversOf.${id} then [ id ] else [ ]
+      ) walkNodes;
+      deadNested = deadRead.values;
       # The placed guards' ids, as a set: the instance relation mints one only at node scope (lib/instance.nix).
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
       # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
@@ -1566,6 +1810,9 @@ rec {
       registry = localNodes;
     in
     {
+      thrownIds = map (e: idOf e.path) walkResult.undecided;
+      unreadIds = recsRead.thrown;
+      deadUnknown = deadRead.thrown;
       facts = {
         inherit
           registry
@@ -1627,8 +1874,42 @@ rec {
     in
     if said == [ ] then facts else warn' (deadNestedWarning said) facts;
 
+  # What could not be read is SAID by both readers of the record, once each time it is forced: a host that
+  # does not reach it is served, and the author still learns of it.
+  sayThrown =
+    warn': core:
+    let
+      say =
+        what: ids: rest: facts:
+        if ids == [ ] then facts else warn' (thrownWarning what ids rest) facts;
+    in
+    say "the key(s)" core.thrownIds
+      "A reader that names such a key, or a name below it, is refused with its error; so is one that reaches an aspect holding it."
+      (
+        say "the `includes` of the aspect(s)" core.unreadIds
+          "Whoever reaches such an aspect is refused with its error, and the declarations written in that list are not listed as nodes."
+          core.facts
+      );
+  # Only `graphFacts` reads the dead-nested view, so only it says what that view could not decide.
+  sayDeadUnknown =
+    warn': core: facts:
+    if core.deadUnknown == [ ] then
+      facts
+    else
+      warn' (thrownWarning "the content of the nested aspect(s)" core.deadUnknown
+        "Whether they deliver anything is unknown, so they are not in `deadNested`, and their `deliversOf` refuses."
+      ) facts;
+
   graphFacts = cnfDoor prelude "gen-aspects.graphFacts" (
-    cnf: aspects: sayDeadNested warn cnf (graphCore cnf aspects).facts
+    cnf: aspects:
+    let
+      core = graphCore cnf aspects;
+    in
+    sayDeadUnknown warn core (sayDeadNested warn cnf (sayThrown warn core))
+  );
+  # Projection needs the checked graph without demanding every nested class for the lint.
+  projectionFacts = cnfDoor prelude "gen-aspects.projectionFacts" (
+    cnf: aspects: sayThrown warn (graphCore cnf aspects)
   );
 
   # `sameCopy a b`: are two sightings of one named value the same, by the comparison its classes
@@ -1640,7 +1921,7 @@ rec {
   sameCopy =
     a: b:
     let
-      valueOf = s: s.elem.meta.sighting.value or s.elem;
+      valueOf = s: s.elem.meta.sighting.value or (s.elem.meta.written or s.elem);
       nm = v: {
         nm = {
           val = v;
