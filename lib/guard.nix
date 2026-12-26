@@ -77,8 +77,10 @@ let
       # `{ value; scope; }`: the firing's value, and its instantiation scope (lib/guard-term.nix
       # `fireScoped`), a carrier's the union of its surviving fragments' scopes. Their keys are nested
       # identifiers, which name the registration and the position, so two fragments share a key only
-      # where they share the closure.
-      applyGuardScoped =
+      # where they share the closure. `ranked`: a carrier's record also carries `ranks`, which only the
+      # instance relation reads (`applyGuardScopedCore`); a record that will not be ranked has no such
+      # attribute, so firing it allocates nothing for it.
+      applyGuardIn =
         let
           # A guard carrier's content law over its survivors: the position's DECLARED law (ADR-0039, T4 the
           # reference; Artemis 01MAGVJFBS), read from first-order facts the carrier holds (`meta.classKeys`,
@@ -179,7 +181,7 @@ let
             in
             law;
         in
-        args: g:
+        ranked: args: g:
         if g ? fragments then
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
@@ -227,7 +229,7 @@ let
             # The priority under which this instance defines `k`, null where it does not: the other
             # definitions of the aspect, which stand in instances of their own, are ranked against
             # it (lib/instance.nix `rivals`).
-            ranks =
+            ${if ranked then "ranks" else null} =
               k:
               let
                 least =
@@ -267,17 +269,18 @@ let
           throw "gen-aspects.guard: applyGuard: a context closure was handed where a guard record belongs. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the framework's surface, or write it as a guard term (`guard (pred.has <coordinate>) <body>`)."
         else
           throw "gen-aspects.guard: applyGuard: not a guard record";
+      applyGuardScoped = applyGuardIn false;
       applyGuardWithCore = args: g: (applyGuardScoped args g).value;
     in
     {
-      applyGuardScopedCore = applyGuardScoped;
+      applyGuardScopedCore = applyGuardIn true;
       inherit
         pred
         guard
         fires
         ;
       applyGuardWith = firingRecord (args: applyGuardWithCore args);
-      applyGuardScoped = firingRecord (args: g: removeAttrs (applyGuardScoped args g) [ "ranks" ]);
+      applyGuardScoped = firingRecord (args: applyGuardScoped args);
       vocab = {
         whenClass = name: guard (pred.class name);
         whenTagEq = tag: value: guard (pred.tagEq tag value);
