@@ -2889,4 +2889,61 @@ in
             exactly "gen-aspects.guard: aspect `p`: term-vocabulary: {\"former\":{\"classOne\":{\"data\":[\"R\"]}},\"vocabulary\":[\"Lit\",\"ReadCtx\",\"If\",\"Attrs\",\"List\",\"Concat\",\"PathJoin\",\"Apply\",\"Default\",\"Ref\",\"Has\",\"Eq\",\"All\",\"Any\",\"Always\",\"Not\"]}"
           );
     };
+
+  # A module beside definitions that are all functions of the user (lib/instance.nix `written`,
+  # den-hoag-7z9yc): what the module writes into the aspect reaches no instance, so the reach refuses.
+  flake.testsError.module-beside-functions-of-the-user =
+    let
+      entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      cnf = {
+        keySemantics.nixos.category = "class";
+        aspectModules = [
+          (
+            { name, ... }:
+            {
+              nixos = genMerge.mkIf (name == "x") { marks = [ "M" ]; };
+            }
+          )
+        ];
+      };
+      user = n: aspects.guard (aspects.pred.has "user") { nixos.marks = [ n ]; };
+      values =
+        (mkSchemaEval {
+          inherit (cnf) keySemantics aspectModules;
+          modules = [
+            { config.aspects.x = user "k"; }
+            { config.aspects.x = user "q"; }
+            { config.aspects.w.includes = [ "x" ]; }
+          ];
+        }).config.aspects;
+      rec0 = parent: key: x: {
+        inherit parent key;
+        identity = entity x;
+        marked = false;
+        bindings = { };
+      };
+      r =
+        aspects.instancesFor cnf values
+          {
+            suppliers = {
+              ${entity "h1"}.host = "h1";
+              ${entity "u1"}.user = "u1";
+            };
+            containment = {
+              h1 = rec0 null "host" "h1";
+              u1 = rec0 "h1" "user" "u1";
+            };
+          }
+          {
+            a = {
+              members = [ (aspects.graphFacts cnf values).nodeIdOf.w ];
+              sources.host = entity "h1";
+            };
+          };
+    in
+    {
+      test-the-reach-refuses-by-name = thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.x) (
+        exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and an aspect module (`cnf.aspectModules`) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."
+      );
+    };
 }

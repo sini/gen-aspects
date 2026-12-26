@@ -28,6 +28,8 @@
             ]
           }:$PATH
           export cells=${./tests-process-cells.nix} libSrc=${../lib}
+          # The instance relation's module-question cells, in a file of their own (its header says why).
+          export unheldCells=${./tests-process-unheld.nix}
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -118,6 +120,47 @@
           [ "$n" = "2" ] || die nta-aspect-module "expected 2 evaluations (the ruled bridge price), counted $n"
           [ "$nd" = "1" ] || die nta-aspect-module "expected 1 door, counted $nd"
           [ "$np" = "0" ] || die nta-aspect-module "expected 0 declaration-only evaluations (an nta child, not a standalone evaluation), counted $np"
+
+          # den-hoag-7z9yc (b): an aspect whose definitions are functions of the user and say nothing but
+          # their class is asked about once, at 2 hosts and at 8: the evaluations with an aspect module, less
+          # the same relation's without one, are exactly 1 at both. Asked once per host, they are 2 and 8.
+          # The values are the instances read: 3 per host with the asking one, 2 without.
+          questionAt() {
+            cellsFile=$unheldCells evalArm "$1" "$2"
+            [ "$rc" -eq 0 ] || die "$1" "n=$2: expected exit 0, got $rc"
+            [ "$val" = "$3" ] || die "$1" "n=$2: expected $3 instances read, got '$val'"
+            evals=$(traced)
+            [ "$evals" -gt 0 ] || die "$1" "n=$2: could not measure, the spy counted no evaluation"
+          }
+          # `-said`: the first definition also says a description, the same at every host, so every host's
+          # instances say the same, and those hosts share one evaluation too.
+          for arm in unheld-question unheld-question-said; do
+            for k in 2 8; do
+              questionAt "$arm" "$k" $((3 * k)); q=$evals
+              questionAt "$arm-none" "$k" $((2 * k)); c=$evals
+              echo "$arm: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
+              [ $((q - c)) -eq 1 ] \
+                || die "$arm" "the aspect modules are asked $((q - c)) times at $k hosts, not once for what the instances say ($q with them, $c without)"
+            done
+          done
+          # `-own`: the description reads the user, so each host's instances say something of their own,
+          # and each host is asked once: exactly one evaluation per distinct authored context.
+          for k in 2 8; do
+            questionAt unheld-question-own "$k" $((3 * k)); q=$evals
+            questionAt unheld-question-own-none "$k" $((2 * k)); c=$evals
+            echo "unheld-question-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
+            [ $((q - c)) -eq "$k" ] \
+              || die unheld-question-own "the aspect modules are asked $((q - c)) times at $k hosts, not once per distinct authored context ($q with them, $c without)"
+          done
+          # `-inert-own`: the one aspect module defines nothing, so no host is asked and none carries an
+          # asking instance (2 read per host, as with no module; 3 is an asking instance minted anyway).
+          for k in 2 8; do
+            questionAt unheld-question-inert-own "$k" $((2 * k)); q=$evals
+            questionAt unheld-question-own-none "$k" $((2 * k)); c=$evals
+            echo "unheld-question-inert-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with it, $c without)"
+            [ $((q - c)) -eq 0 ] \
+              || die unheld-question-inert-own "a module that defines nothing is asked $((q - c)) times at $k hosts, not 0 ($q with it, $c without)"
+          done
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -686,8 +729,11 @@
             echo "$line"
           done
 
-          # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "128" ] || die runner "expected 128 evaluations, ran $ran"
+          # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
+          # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
+          # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
+          # `-inert-own` (2 sizes, with and without).
+          [ "$ran" = "144" ] || die runner "expected 144 evaluations, ran $ran"
           echo "tests-process: 33 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

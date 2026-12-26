@@ -72,6 +72,8 @@
   graphCore,
   aspectId,
   labelEntry,
+  aspectType,
+  hasClassContent,
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
@@ -167,6 +169,7 @@ let
         } fired.value;
         inherit (fired) scope;
         inherit formals;
+        ${if carrier then "ranks" else null} = fired.ranks;
       };
   instancesForRecord = prelude.door {
     name = "gen-aspects.instancesFor";
@@ -548,10 +551,22 @@ let
         );
 
       # ── a vertex: one record per mint, whose body is classified once ──
-      mintOne =
-        a: t:
+      mintOne = a: mintPart a { } aspectIdOf.${a} nodeData.${a};
+      # `as`: { unlisted = true; } where a priority drops the list of these definitions
+      mintPart =
+        a: as: id: value: t:
         let
-          i = mintAt { } aspectIdOf.${a} t.context t.sources nodeData.${a};
+          m = mintAt { } id t.context t.sources value;
+          i =
+            if as ? unlisted then
+              m
+              // {
+                entry = m.entry // {
+                  includes = [ ];
+                };
+              }
+            else
+              m;
           tuple = {
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
@@ -567,6 +582,7 @@ let
             scope
             ;
           inherit tuple params;
+          ${if i ? ranks then "ranks" else null} = i.ranks;
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
@@ -587,7 +603,13 @@ let
       # the scope's tuple when it admits, else each tried descendant that does (one mint per tuple)
       mintsAt =
         s: a:
-        if admits s a then
+        if nodeData.${a} ? fragments then
+          let
+            p = partsAt s a;
+            ms = rivals a p.parts;
+          in
+          ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
+        else if admits s a then
           [ (mintOne a s) ]
         else
           builtins.concatMap (
@@ -597,6 +619,383 @@ let
             in
             if admits t a && crosses s t m then [ m ] else [ ]
           ) s.descendants;
+      # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
+      # left out because another one holds here. Those that hold at the scope are one instance
+      # there. Then, for each entity below it, those that hold for nobody but there are one
+      # instance: `{ id; value; t; }`, a definition left out saying nothing in its place.
+      # WHETHER THE ASPECT MODULES CAN SAY ANYTHING AN UNHELD VERTEX ASKS ABOUT, and so whether there is one.
+      # The vertex is the relation's own, never an authored occurrence: no definition holds at the scope,
+      # and it stands only to ask the modules (`unheldPart`). The vertex's question
+      # (`lostAtScope`) reads the modules' evaluation at the class keys and `includes` and nothing else
+      # (`fromModules`; `survives` only where that count is not 0). There, the instances say nothing
+      # (`seen` strips both), so every value is what the modules define on top of the aspect type's
+      # own declarations. A module defines only through its `config`, its `imports`, a shorthand key
+      # or a function's result, and declares through its `options`. So an attrset module with no
+      # `__functor`, whose keys are `key`, `_file` and `options` alone, and which declares neither a
+      # class, nor `includes`, nor `_module`, defines nothing there and changes no declaration that
+      # is read there: derived from the module's own keys, never declared (ADR-0013). Where EVERY
+      # aspect module is such (no aspect module at all included), the evaluation of any scope is the
+      # aspect type's alone and reads 0 at every key, so there is nothing to ask and no vertex is minted
+      # (`mintsAt`). Where one is not, the vertex asks all of them together, so an option one declares
+      # stays live for the module that reads it.
+      inertModule =
+        m:
+        builtins.isAttrs m
+        && !(m ? __functor)
+        && builtins.all (k: k == "key" || k == "_file" || k == "options") (builtins.attrNames m)
+        && builtins.isAttrs (m.options or { })
+        && builtins.all (k: !(k == "includes" || k == "_module" || builtins.elem k classKeysHere)) (
+          builtins.attrNames (m.options or { })
+        );
+      modulesInert = builtins.all inertModule (cnf.aspectModules or [ ]);
+      classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
+        builtins.attrNames cnf.keySemantics
+      );
+      defsOf = builtins.mapAttrs (
+        _: v:
+        map (
+          f:
+          if f.kind == "record" then
+            GT.checkGuardIn null [ "<fragment>" ] cnf "a definition" (f // { __guard = true; })
+          else
+            null
+        ) v.fragments
+      ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) nodeData);
+      holdsIn = t: g: g == null || GT.holds cnf t.context g;
+      crossesFor =
+        s: t: g:
+        !(t ? levels)
+        || (
+          let
+            reads = set (GT.derivedReads cnf t.context g);
+          in
+          builtins.all (k: s.bound ? ${k} || reads ? ${k}) t.levels
+        );
+      partsAt =
+        s: a:
+        let
+          defs = defsOf.${a};
+          v = nodeData.${a};
+          whole = {
+            id = aspectIdOf.${a};
+            value = v;
+            t = s;
+          };
+          all = builtins.genList (i: i) (builtins.length defs);
+          away = builtins.filter (i: !(holdsIn s (builtins.elemAt defs i))) all;
+          further = builtins.concatMap (
+            t:
+            let
+              is = builtins.filter (i: crossesFor s t (builtins.elemAt defs i)) away;
+            in
+            if builtins.any (i: holdsIn t (builtins.elemAt defs i)) is then
+              [
+                (
+                  if builtins.any (i: !(builtins.elem i is) && holdsIn t (builtins.elemAt defs i)) all then
+                    {
+                      # it names the definitions it holds: the whole aspect says more there
+                      id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
+                      value = v // {
+                        fragments = prelude.imap0 (
+                          i: f:
+                          if builtins.elem i is then
+                            f
+                          else
+                            {
+                              kind = "unconditional";
+                              body = null;
+                            }
+                        ) v.fragments;
+                      };
+                      inherit t;
+                    }
+                  else
+                    whole // { inherit t; }
+                )
+              ]
+            else
+              [ ]
+          ) s.descendants;
+        in
+        {
+          parts =
+            if away == [ ] then
+              [ whole ]
+            else
+              prelude.optional (builtins.length away != builtins.length all) whole ++ further;
+          heldByNone = builtins.length away == builtins.length all;
+        };
+      # WHAT AN ASPECT MODULE WRITES INTO AN ASPECT NO DEFINITION HOLDS AT THE SCOPE. A carrier is no
+      # aspect submodule (lib/types.nix `carrierSub`), so what `cnf.aspectModules` write into the
+      # aspect itself reaches none of its instances. Where some definition holds at the scope, or the
+      # aspect is defined once, that is the reading main has always given. Where every definition is
+      # a function of a coordinate the scope does not bind, main refused the reach; each definition is
+      # now served for whom it says, so the module's content would go missing with no message. There,
+      # and only there, the aspect modules are asked what they make of the aspect AS THE DEFINITIONS
+      # THERE MAKE IT (`seen`: every instance's entry at the scope, as definitions of the one aspect, as
+      # the module system has them), so a module that writes because of what a definition says
+      # (`mkIf (config.description == ..)`) is seen with what it says. A class read of the reach
+      # refuses by name where some of the modules' content would survive: that class, or an
+      # `includes` list, that no instance there defines under a stronger priority (its `ranks`), as
+      # the module system ranks a module's definition against the aspect's own; with no instance
+      # there, all of it survives. A module's definition a stronger one outranks is dropped by the
+      # module system too, and does not refuse.
+      # THE QUESTION IS ASKED PER CLASS, WHERE THE CLASS IS READ. Whether to ask is structural: every
+      # such reach, wherever there are aspect modules at all, carries one more instance of an id of
+      # its own, which reaches nothing, lists nothing, and whose class `k` is `null` unless the
+      # modules' `k` (or their list) would be dropped, where it refuses. Reading nixos asks about
+      # nixos and the list, never about home. The walk and the readers that list every vertex's
+      # sites read only its empty `includes`.
+      # ITS BOUND: the modules see the definitions without their classes and their `includes` (those
+      # are the definitions' own content, and an instance's list is already resolved), so a module
+      # whose condition reads `config.<a class>` or `config.includes` is asked without them. Asked
+      # so, one evaluation answers every class (`fromModules`). Where no instance at the scope says
+      # anything but its classes and its list, that evaluation is the aspect's, shared by every such
+      # scope (`bareOf`). Where they say more (any key but a class and `includes`: a `description`,
+      # `meta`, a facet, a nested key), scopes whose instances say the same, as first-order data, share
+      # one (`byResidual`); a scope whose instances say something else, or something no value can key
+      # (a function, a path, a float), is asked alone.
+      mergedWith =
+        a: vs:
+        (aspectType cnf).merge (nodeData.${a}.meta.loc or [ "<guard-carrier>" ]) (
+          map (value: {
+            file = nodeData.${a}.meta.file or "<unknown-file>";
+            inherit value;
+          }) vs
+        );
+      overriding = priority: content: {
+        _type = "override";
+        inherit priority content;
+      };
+      # what the instances at the scope say, but for their classes and their lists
+      seen = ms: map (m: removeAttrs m.entry ([ "includes" ] ++ classKeysHere)) ms;
+      # how many of the modules' definitions of `k` stand among themselves, beside what the instances
+      # say: `e` is the one evaluation of the scope
+      fromModules =
+        e: k:
+        let
+          v = e.${k} or null;
+        in
+        if k == "includes" then
+          builtins.length (if v == null then [ ] else v)
+        else if hasClassContent v then
+          builtins.length (v.imports or [ v ])
+        else
+          0;
+      # whether they survive beside one at `priority` (null: none): beside n + 1 empty definitions at
+      # that priority, n module definitions leave n + 1 standing only when all of them are outranked
+      survives =
+        a: ms: k: n: priority:
+        priority == null
+        || (
+          let
+            e = mergedWith a (
+              (if sayNothing ms then [ ] else seen ms)
+              ++ (
+                if k == "includes" then
+                  [ { includes = overriding priority [ ]; } ]
+                else
+                  builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
+              )
+            );
+          in
+          if k == "includes" then e.includes != [ ] else builtins.length (e.${k}.imports or [ ]) != n + 1
+        );
+      # Every instance at the scope is a definition of the one aspect, so the modules' definition
+      # stands against the strongest of them, as `rivals` ranks them against each other.
+      strongestOf =
+        ms: k:
+        builtins.foldl' (
+          acc: m:
+          let
+            p = if m ? ranks then m.ranks k else null;
+          in
+          if p != null && (acc == null || p < acc) then p else acc
+        ) null ms;
+      # One evaluation, and the list's answer shared by every class. Where every instance at the scope
+      # says nothing but its classes and its list (each `seen` entry is `{ }`), the aspect as they make
+      # it is the aspect alone: a `{ }` definition defines no option, so the modules are asked about
+      # the aspect once (`bareOf`), and every such scope reads that one answer. Testing it forces only
+      # the entries' spines, which the relation has already forced to class them. Otherwise the
+      # modules are asked about the aspect as the scope's instances make it.
+      bareOf = builtins.mapAttrs (a: _: mergedWith a [ { } ]) nodeData;
+      sayNothing = ms: builtins.all (x: x == { }) (seen ms);
+      # What the instances at the scope say beyond their classes and their lists, with the entries that
+      # say nothing dropped (a `{ }` definition defines nothing). The evaluation is a function of the
+      # aspect and of this alone, so scopes whose instances say the same ask the same question.
+      residualOf = ms: builtins.filter (x: x != { }) (seen ms);
+      # WHAT THE AUTHORS WROTE THERE, as a key no value is read for. An instance's entry is its part's
+      # surviving fragments fired at its tuple, merged by the position's law. A fragment whose body the
+      # check served as written (its checked guard's `__served`: plain data, no authored term, nothing
+      # nested but module slots) fires to that same data at every context, and an unconditional one to
+      # its body; so where every surviving fragment is such, the entry beyond its classes and its list
+      # is a function of WHICH fragments survive, in order, and nothing else. The key is that structure: per instance,
+      # the indices of its surviving fragments. It is built from the guards' conditions, which the
+      # relation decides at every scope already, and from facts of the check, so no field of any body
+      # is forced, no string loses its context, and two scopes share an evaluation only where their
+      # instances are the same definitions. Where any fragment has an authored term (a read of the
+      # context, a door's answer), surviving there or not, the scope has no key and is asked alone. A
+      # split part's masked fragments (bodies `null`) survive nowhere, so they enter no key.
+      authoredKey =
+        a: qs:
+        let
+          defs = defsOf.${a};
+          served = builtins.all (
+            q: builtins.all (f: f.kind != "record" || (f.guard.__served or null) != null) q.value.fragments
+          ) qs;
+          held =
+            q:
+            let
+              fs = q.value.fragments;
+            in
+            builtins.filter (
+              i:
+              let
+                f = builtins.elemAt fs i;
+              in
+              if f.kind == "record" then holdsIn q.t (builtins.elemAt defs i) else f.body != null
+            ) (builtins.genList (i: i) (builtins.length fs));
+        in
+        if served then
+          builtins.concatStringsSep ";" (map (q: builtins.concatStringsSep "," (map toString (held q))) qs)
+        else
+          null;
+      # per aspect, one evaluation per distinct residual key, over the refusing instances the relation
+      # holds; equal keys name one entry, so every scope with that residual reads the same thunk
+      byResidual =
+        builtins.mapAttrs
+          (
+            a: vs:
+            builtins.listToAttrs (
+              map (v: {
+                name = v.residual.key;
+                value = mergedWith a (v.residual.value ++ [ { } ]);
+              }) vs
+            )
+          )
+          (
+            builtins.groupBy (v: v.aspect) (
+              builtins.filter (v: v ? residual && v.residual.key != null) (builtins.attrValues final.seen)
+            )
+          );
+      lostAtScope =
+        a: ms: key:
+        let
+          e =
+            if sayNothing ms then
+              bareOf.${a}
+            else if key != null then
+              byResidual.${a}.${key}
+            else
+              mergedWith a (seen ms ++ [ { } ]);
+          dropped =
+            k:
+            let
+              n = fromModules e k;
+            in
+            n > 0 && survives a ms k n (strongestOf ms k);
+          list = dropped "includes";
+        in
+        k: dropped k || list;
+      unheldPart =
+        s: a: ms: qs:
+        let
+          # an id of its own and of this scope's: what it refuses depends on the instances here, so no
+          # instance of the aspect's definitions, nor its refusal at another scope, stands for it
+          # Its formals are what `mint` gives such an instance: the coordinates the definitions' guards
+          # read (as `defsOf` checked them, once per aspect) that the scope binds, each by the identity
+          # that supplied it; its id is the mint's formula over them. Nothing is fired, so the
+          # definitions are not checked a second time.
+          received = builtins.attrNames (
+            set (
+              builtins.filter (k: s.context ? ${k}) (
+                builtins.concatMap (g: GT.derivedReads cnf s.context g) (builtins.filter (g: g != null) defsOf.${a})
+              )
+            )
+          );
+          m = rec {
+            formals = prelude.genAttrs received (k: s.sources.${k});
+            id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+              l:
+              {
+                aspect = "${aspectIdOf.${a}}/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}";
+                inherit formals;
+              }
+              .${l}
+            );
+          };
+          refusal = throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ]));
+          residual = {
+            value = residualOf ms;
+            key = if sayNothing ms then null else authoredKey a qs;
+          };
+          lostAt = lostAtScope a ms residual.key;
+        in
+        {
+          inherit (m) id formals;
+          inherit residual;
+          entry = {
+            includes = [ ];
+          }
+          // prelude.genAttrs classKeysHere (k: if lostAt k then refusal else null);
+          scope = { };
+          tuple = {
+            context = builtins.intersectAttrs m.formals s.context;
+            sources = builtins.intersectAttrs m.formals s.sources;
+          };
+          params = [ ];
+          aspect = a;
+          walked = [ ];
+          statics = [ ];
+        };
+      unheldRefusal =
+        loc:
+        "${rdoor}: aspect `${prelude.concatStringsSep "." loc}`: every definition of it is a function of a "
+        + "coordinate this scope does not bind, so each is applied for the entities below it, and an aspect "
+        + "module (`cnf.aspectModules`) writes content into the aspect itself. That content reaches no "
+        + "definition's instance and would be dropped; write it as a definition of the aspect instead.";
+      # The instances of one aspect in one scope are the definitions of ONE aspect, so a priority on
+      # a whole key ranks between them as between definitions that stand together. On `includes` it
+      # is settled here, where the lists are read: one that is outranked is not listed, and the id
+      # says so. On a class key it is settled where the class is read (`outranked`).
+      rivals =
+        a: qs:
+        let
+          mint = as: q: mintPart a as q.id q.value q.t;
+          minted = map (q: {
+            inherit q;
+            m = mint { } q;
+          }) qs;
+          strongest =
+            k:
+            builtins.foldl' (
+              acc: x:
+              let
+                p = x.m.ranks k;
+              in
+              if acc == null || p != null && p < acc then p else acc
+            ) null minted;
+          lists = strongest "includes";
+          against = prelude.genAttrs classKeysHere strongest;
+        in
+        if qs == [ ] || builtins.tail qs == [ ] then
+          map (x: x.m) minted
+        else
+          map (
+            { q, m }:
+            let
+              p = m.ranks "includes";
+            in
+            (
+              if p != null && p > lists && m.entry.includes != [ ] then
+                mint { unlisted = true; } (q // { id = "${q.id}/unlisted"; })
+              else
+                m
+            )
+            // {
+              inherit against;
+            }
+          ) minted;
       atNode = n: mintsAt sc.${n};
       # THE MEET (den-hoag-8g2rn, OQ1 ruled S3c). A vertex read at node n fans its nested parametric
       # targets out at the meet of its tuple and n's: what n binds is bound before any fan-out is tried,
@@ -746,10 +1145,26 @@ let
       ) nestedAt;
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
       # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
+      # One of several definitions is judged as a guard of its own, and all of them must be false.
       falseAt = t: a: termGuard nodeData.${a} && GT.decide cnf t.context nodeData.${a} == false;
+      falseFor =
+        s: g:
+        g != null
+        && builtins.all (t: GT.decide cnf t.context g == false) (
+          [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+        );
       declinedOf =
         edges: s: walked:
-        builtins.filter (a: !(edges ? ${a}) && builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)) walked;
+        builtins.filter (
+          a:
+          !(edges ? ${a})
+          && (
+            if nodeData.${a} ? fragments then
+              builtins.all (falseFor s) defsOf.${a}
+            else
+              builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
+          )
+        ) walked;
       # every entity's record, identity, coordinate and descendant tuple is checked at every call,
       # reached or not, so a malformed record, an aliased identity, a repeated entity key or an
       # unsupplied coordinate refuses whichever nodes are read
@@ -769,6 +1184,36 @@ let
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
       inherit reaches nestedAt containment;
+      # Per handed scope and class key, the instances whose content a priority drops there: another
+      # definition of the same aspect defines the class under a stronger one, wherever the instance
+      # is reached. Asked only where the class is read.
+      outranked =
+        if builtins.catAttrs "ranks" (builtins.attrValues final.seen) == [ ] then
+          { }
+        else
+          builtins.mapAttrs (
+            n: ks:
+            let
+              ms = final.edges.${n} ++ builtins.concatMap (k: k.children) (builtins.attrValues ks);
+              contested = builtins.filter (m: m ? against) ms;
+            in
+            if contested == [ ] then
+              { }
+            else
+              prelude.genAttrs classKeysHere (
+                c:
+                let
+                  loses =
+                    m:
+                    let
+                      p = m.ranks c;
+                    in
+                    m ? against && p != null && p > m.against.${c};
+                  lost = builtins.filter loses contested;
+                in
+                if lost == [ ] then { } else removeAttrs (set (ids lost)) (ids (builtins.filter (m: !(loses m)) ms))
+              )
+          ) final.kids;
       # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
       # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
       # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
@@ -789,7 +1234,12 @@ in
     let
       mintAt = mint cnf;
     in
-    instanceOptions (o: instanceRecord (r: mintAt (o.scope or { }) r.aspect r.context r.sources))
+    instanceOptions (
+      o:
+      instanceRecord (
+        r: value: removeAttrs (mintAt (o.scope or { }) r.aspect r.context r.sources value) [ "ranks" ]
+      )
+    )
   );
 
   # THE INSTANCE RELATION (den-hoag-0cmbt spec §2.6, owner-ruled C1; den-hoag-8g2rn): `instancesFor cnf
@@ -874,13 +1324,15 @@ in
   # `GT.decide` carries that refusal as `null`, which is neither TRUE nor FALSE, so the guard is in
   # neither set and the consumer refuses the reach. Under a declared coordinate set the same absence
   # is FALSE (Clark completion), and `eq` over an absent coordinate does not fire, FALSE in both
-  # worlds. A carrier admits every tuple, so it is never declined. A guard never walked at a scope is
+  # worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope
+  # is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
   # entry reads only its own scope's or vertex's tuples, so the restriction property below holds.
   #
   # FAN-OUT (design §3; ruling 7, T1). `admits` decides whether a tuple can mint at all: a
-  # first-order guard where its condition holds at the tuple's context (`GT.holds`), a carrier always.
+  # first-order guard where its condition holds at the tuple's context (`GT.holds`), and so each
+  # definition of a carrier for itself (`partsAt`): one aspect can have instances at both.
   # At a tuple (a node's, or a meet): the tuple when it admits; otherwise each descendant of its
   # innermost held entities whose coordinate admits AND whose chain crosses, below the entities the
   # reading node binds, only levels whose key the minted instance takes (`crosses`); otherwise no edge,
