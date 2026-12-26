@@ -119,6 +119,25 @@
           [ "$nd" = "1" ] || die nta-aspect-module "expected 1 door, counted $nd"
           [ "$np" = "0" ] || die nta-aspect-module "expected 0 declaration-only evaluations (an nta child, not a standalone evaluation), counted $np"
 
+          # den-hoag-7z9yc (b): an aspect whose definitions are functions of the user and say nothing but
+          # their class is asked about once, at 2 hosts and at 8: the evaluations with an aspect module, less
+          # the same relation's without one, are exactly 1 at both. Asked once per host, they are 2 and 8.
+          # The values are the instances read: 3 per host with the asking one, 2 without.
+          questionAt() {
+            evalArm "$1" "$2"
+            [ "$rc" -eq 0 ] || die "$1" "n=$2: expected exit 0, got $rc"
+            [ "$val" = "$3" ] || die "$1" "n=$2: expected $3 instances read, got '$val'"
+            evals=$(traced)
+            [ "$evals" -gt 0 ] || die "$1" "n=$2: could not measure, the spy counted no evaluation"
+          }
+          for k in 2 8; do
+            questionAt unheld-question "$k" $((3 * k)); q=$evals
+            questionAt unheld-question-none "$k" $((2 * k)); c=$evals
+            echo "unheld-question: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
+            [ $((q - c)) -eq 1 ] \
+              || die unheld-question "the aspect modules are asked $((q - c)) times at $k hosts, not once per aspect ($q with them, $c without)"
+          done
+
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
           # not written die as COULD NOT MEASURE, never read as a count.

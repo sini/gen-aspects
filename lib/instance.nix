@@ -724,7 +724,9 @@ let
       # ITS BOUND: the modules see the definitions without their classes and their `includes` (those
       # are the definitions' own content, and an instance's list is already resolved), so a module
       # whose condition reads `config.<a class>` or `config.includes` is asked without them. Asked
-      # so, one evaluation per scope answers every class (`fromModules`).
+      # so, one evaluation answers every class (`fromModules`). Where no instance at the scope says
+      # anything but its classes and its list, that evaluation is the aspect's, shared by every such
+      # scope (`bareOf`); where one says more (a `description`, `meta`, a nested key), the scope's own.
       mergedWith =
         a: vs:
         (aspectType cnf).merge (nodeData.${a}.meta.loc or [ "<guard-carrier>" ]) (
@@ -760,7 +762,7 @@ let
         || (
           let
             e = mergedWith a (
-              seen ms
+              (if sayNothing ms then [ ] else seen ms)
               ++ (
                 if k == "includes" then
                   [ { includes = overriding priority [ ]; } ]
@@ -782,11 +784,18 @@ let
           in
           if p != null && (acc == null || p < acc) then p else acc
         ) null ms;
-      # per scope: one evaluation, and the list's answer shared by every class
+      # One evaluation, and the list's answer shared by every class. Where every instance at the scope
+      # says nothing but its classes and its list (each `seen` entry is `{ }`), the aspect as they make
+      # it is the aspect alone: a `{ }` definition defines no option, so the modules are asked about
+      # the aspect once (`bareOf`), and every such scope reads that one answer. Testing it forces only
+      # the entries' spines, which the relation has already forced to class them. Otherwise the
+      # modules are asked about the aspect as the scope's instances make it.
+      bareOf = builtins.mapAttrs (a: _: mergedWith a [ { } ]) nodeData;
+      sayNothing = ms: builtins.all (x: x == { }) (seen ms);
       lostAtScope =
         a: ms:
         let
-          e = mergedWith a (seen ms ++ [ { } ]);
+          e = if sayNothing ms then bareOf.${a} else mergedWith a (seen ms ++ [ { } ]);
           dropped =
             key:
             let
@@ -801,11 +810,28 @@ let
         let
           # an id of its own and of this scope's: what it refuses depends on the instances here, so no
           # instance of the aspect's definitions, nor its refusal at another scope, stands for it
-          m =
-            mintAt { } "${aspectIdOf.${a}}/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}"
-              s.context
-              s.sources
-              nodeData.${a};
+          # Its formals are what `mint` gives such an instance: the coordinates the definitions' guards
+          # read (as `defsOf` checked them, once per aspect) that the scope binds, each by the identity
+          # that supplied it; its id is the mint's formula over them. Nothing is fired, so the
+          # definitions are not checked a second time.
+          received = builtins.attrNames (
+            set (
+              builtins.filter (k: s.context ? ${k}) (
+                builtins.concatMap (g: GT.derivedReads cnf s.context g) (builtins.filter (g: g != null) defsOf.${a})
+              )
+            )
+          );
+          m = rec {
+            formals = prelude.genAttrs received (k: s.sources.${k});
+            id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+              l:
+              {
+                aspect = "${aspectIdOf.${a}}/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}";
+                inherit formals;
+              }
+              .${l}
+            );
+          };
           refusal = throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ]));
           lostAt = lostAtScope a ms;
         in

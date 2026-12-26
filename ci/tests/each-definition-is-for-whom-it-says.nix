@@ -93,6 +93,14 @@ let
           sources.host = src "h1";
         };
       };
+  # the aspects `relationWith modules defs` is built from
+  aspectsWith =
+    modules: defs:
+    (mkSchemaEval {
+      inherit (cnf) nodeKinds keySemantics;
+      aspectModules = modules;
+      modules = map (d: { config.aspects = d; }) defs;
+    }).config.aspects;
   # what an instance was given, as names
   whom =
     r: i:
@@ -420,6 +428,93 @@ in
           once = both false;
           without = both false;
         };
+    };
+    # THE REFUSING INSTANCE IS THE MINT'S. Its formals are read off the definitions' guards as the
+    # relation already checked them, so it receives what the definitions read that the scope binds,
+    # by the identity that supplied it, and its id is the one `instanceOf` mints for the aspect at
+    # that scope. Definitions of the user (U) receive nothing at a host; definitions of the host and
+    # the user (HU) receive the host. Each row: is the mint's instance among the reach's, and what
+    # it was given. RED with the formals read without the scope (U throws on the user it does not
+    # bind) or with none (HU's id and formals part from the mint's).
+    test-the-refusing-instance-is-the-mints = {
+      expr =
+        let
+          module =
+            { name, ... }:
+            {
+              nixos = genMerge.mkIf (name == "main") { marks = [ "M" ]; };
+            };
+          at =
+            ds:
+            let
+              r = relationWith [ module ] (main ds);
+              values = aspectsWith [ module ] (main ds);
+              cnf' = cnf // {
+                aspectModules = [ module ];
+              };
+              mint =
+                h:
+                let
+                  sources.host = src h;
+                in
+                aspects.instanceOf cnf' { } {
+                  aspect = "${
+                    aspects.aspectId [ ] values.main
+                  }/unheld/${builtins.hashString "sha256" (builtins.toJSON sources)}";
+                  context.host = h;
+                  inherit sources;
+                } values.main;
+            in
+            builtins.mapAttrs (
+              h: e:
+              let
+                m = mint h;
+              in
+              {
+                reached = builtins.elem m.id (e.main or [ ]);
+                given = if r.vertices ? ${m.id} then whom r m.id else null;
+                mints = builtins.attrNames m.formals;
+              }
+            ) r.reaches;
+          u = n: has [ "user" ] (mark n);
+          hu = n: has [ "host" "user" ] (mark n);
+        in
+        {
+          u = at [
+            (u "k")
+            (u "q")
+          ];
+          hu = at [
+            (hu "k")
+            (u "q")
+          ];
+        };
+      expected = {
+        u = {
+          h0 = {
+            reached = true;
+            given = "";
+            mints = [ ];
+          };
+          h1 = {
+            reached = true;
+            given = "";
+            mints = [ ];
+          };
+        };
+        hu = {
+          h0 = {
+            reached = true;
+            given = "h0";
+            mints = [ "host" ];
+          };
+          h1 = {
+            reached = true;
+            given = "h1";
+            mints = [ "host" ];
+          };
+        };
+      };
     };
   };
 }
