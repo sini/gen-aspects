@@ -817,6 +817,59 @@ in
           (
             exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under [\"host\",\"env\",\"class\",\"tags\"]; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
           );
+      # The same splice behind a HEAD fragment of the minting cnf: the judgement is per fragment, so a
+      # fragment after the head is judged too. RED (a judgement of the head fragment alone, the gate's
+      # `Vpc`; and on 6357d57d and ftmcn-f1-v0): the formals are served. The uniform control mints
+      # (ci/tests/instances.nix `test-carrier-uniform-under-splicing-cnf-formals`).
+      test-carrier-spliced-behind-head-formals =
+        let
+          one = d: aspects.guard (aspects.pred.has "host") { description = d; };
+          spliceCnf = {
+            nodeKinds = [
+              "host"
+              "env"
+            ];
+            keySemantics.classOne.category = "class";
+          };
+          spliced =
+            (aspects.aspectType oneSetCnf).merge
+              [ "n" ]
+              [
+                {
+                  file = "<a>";
+                  value = one "a";
+                }
+                {
+                  file = "<b>";
+                  value = one "b";
+                }
+              ];
+        in
+        thrown
+          (aspects.instanceOf spliceCnf { }
+            {
+              aspect = "A";
+              context.host = "h1";
+              sources.host = entity "h1";
+            }
+            (
+              (aspects.aspectType spliceCnf).merge
+                [ "n" ]
+                [
+                  {
+                    file = "<z>";
+                    value = one "z";
+                  }
+                  {
+                    file = "<s>";
+                    value = spliced;
+                  }
+                ]
+            )
+          ).formals
+          (
+            exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under [\"host\",\"env\",\"class\",\"tags\"]; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
+          );
       # I-6. RED (without the door): `attribute 'extra' missing`, uncatchable.
       test-no-supplier = thrown (mint bare
         {
