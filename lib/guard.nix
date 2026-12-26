@@ -250,10 +250,10 @@ let
                 builtins.concatMap (
                   r:
                   let
-                    # What a function gave has an `includes` nobody wrote, `[ ]`: that is no
-                    # definition. An empty one somebody wrote can't be told from it, and doesn't
-                    # outrank a default list, as at a user's node.
-                    defines = builtins.isAttrs r.value && r.value ? ${k} && r.value.${k} != [ ];
+                    # A key the definition wrote, an empty `includes` at any priority included, is a
+                    # definition; one it did not write is absent, since gen-rules' door forges no
+                    # `includes` (den-hoag-7z9yc (d)), and an empty `mkMerge` ranks as none.
+                    defines = builtins.isAttrs r.value && r.value ? ${k};
                     p = if defines then priorityOf r.value.${k} else null;
                   in
                   prelude.optional (p != null) p
