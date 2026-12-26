@@ -729,8 +729,11 @@
             echo "$line"
           done
 
-          # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "128" ] || die runner "expected 128 evaluations, ran $ran"
+          # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
+          # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
+          # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
+          # `-inert-own` (2 sizes, with and without).
+          [ "$ran" = "144" ] || die runner "expected 144 evaluations, ran $ran"
           echo "tests-process: 33 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
