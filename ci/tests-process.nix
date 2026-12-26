@@ -150,10 +150,10 @@
             [ $((q - c)) -eq "$k" ] \
               || die unheld-question-own "the aspect modules are asked $((q - c)) times at $k hosts, not once per distinct authored context ($q with them, $c without)"
           done
-          # `-inert-own`: the one aspect module defines nothing, so no host is asked, and every host keeps
-          # the instance that would ask (3 read per host, as with a module that writes; 2 is the vertex gone).
+          # `-inert-own`: the one aspect module defines nothing, so no host is asked and none carries an
+          # asking instance (2 read per host, as with no module; 3 is an asking instance minted anyway).
           for k in 2 8; do
-            questionAt unheld-question-inert-own "$k" $((3 * k)); q=$evals
+            questionAt unheld-question-inert-own "$k" $((2 * k)); q=$evals
             questionAt unheld-question-own-none "$k" $((2 * k)); c=$evals
             echo "unheld-question-inert-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with it, $c without)"
             [ $((q - c)) -eq 0 ] \

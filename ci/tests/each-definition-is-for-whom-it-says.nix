@@ -701,13 +701,13 @@ in
         g1 = false;
       };
     };
-    # AN ASPECT MODULE THAT DEFINES NOTHING KEEPS THE VERTEX AND IS NOT ASKED. Every aspect module
-    # declares an option and defines nothing (`decl`, the shape of gen-rules' `lambdasMount`), beside
-    # definitions that are functions of the user. Each host still carries the instance that would ask,
-    # as with a module that writes: `h0`, which holds nobody, reaches the aspect through it alone. It
-    # is given nothing, and reading its nixos refuses nowhere. RED where the vertex goes with the
-    # question (`inert.h0` empty, as `none`, where no aspect module is mounted at all).
-    test-an-inert-module-keeps-the-vertex = {
+    # AN ASPECT MODULE THAT DEFINES NOTHING MINTS NO ASKING VERTEX. Every aspect module declares an
+    # option and defines nothing (`decl`, the shape of gen-rules' `lambdasMount`), beside definitions
+    # that are functions of the user. There is nothing to ask, so each host reaches what it reaches
+    # with no aspect module at all (`none`): the users' instances, and at `h0`, which holds nobody,
+    # nothing. A module that writes still mints the asking instance (`writes`). RED where an inert
+    # module mints it (`inert` as `writes`), or where a writing one does not.
+    test-an-inert-module-mints-no-asking-vertex = {
       expr =
         let
           ds = main [
@@ -755,7 +755,19 @@ in
           };
         in
         {
-          inert = kept;
+          inert = {
+            reached = {
+              h0 = [ ];
+              h1 = [
+                "ann"
+                "bob"
+              ];
+            };
+            refuses = {
+              h0 = false;
+              h1 = false;
+            };
+          };
           writes = kept;
           none = {
             h0 = [ ];

@@ -495,7 +495,7 @@ let
     unheld-question-own = unheldQuestion [ ({ name, ... }: { }) ] { description = ownDescription; };
     unheld-question-own-none = unheldQuestion [ ] { description = ownDescription; };
     # The same, where the one aspect module declares an option and defines nothing (the shape of
-    # gen-rules' `lambdasMount`): every host keeps the instance that would ask, and nothing is asked.
+    # gen-rules' `lambdasMount`): nothing is asked, and no host carries an asking instance.
     unheld-question-inert-own = unheldQuestion [
       {
         key = "inert";
