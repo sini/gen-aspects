@@ -229,7 +229,7 @@ let
             value = null;
           }) xs
         );
-      unique = xs: builtins.attrNames (set xs);
+      unique = xs: if builtins.length xs < 2 then xs else builtins.attrNames (builtins.groupBy (x: x) xs);
 
       # ── the doors ──
       supplied =
@@ -547,14 +547,14 @@ let
       admits = t: a: !(termGuard nodeData.${a}) || GT.holds cnf t.context nodeData.${a};
       aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
 
-      locals =
-        sites:
+      localsWith =
+        keyed: sites:
         builtins.concatMap (
           s:
           if s.kind == "local" then
-            [ s.target ]
+            [ (if keyed then { key = s.target; } else s.target) ]
           else if s.kind == "content" then
-            locals s.sites
+            localsWith keyed s.sites
           else
             [ ]
         ) sites;
@@ -568,8 +568,8 @@ let
       # The parametric nodes reached from `ids` through static nodes, never entering a parametric one.
       paramsFrom =
         ids:
-        builtins.filter (a: mintable nodeData.${a}) (
-          map (x: x.key) (
+        map (x: x.key) (
+          builtins.filter (x: mintable nodeData.${x.key}) (
             builtins.genericClosure {
               startSet = map (k: { key = k; }) ids;
               operator =
@@ -579,7 +579,7 @@ let
                 else if isGuardLeaf nodeData.${x.key} then
                   [ ]
                 else
-                  map (k: { key = k; }) (locals includeSitesOf.${x.key});
+                  localsWith true includeSitesOf.${x.key};
             }
           )
         );
@@ -605,7 +605,7 @@ let
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
           };
-          targets = locals (core.instanceSites a i.entry);
+          targets = localsWith false (core.instanceSites a i.entry);
           params = builtins.filter (r: mintable (nodeData.${r} or (missingTarget r))) targets;
         in
         {
@@ -620,13 +620,23 @@ let
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
-          # static targets: their parametric reach, resolved at node scope. A placed guard is not minted
+          # Static exits keep the reaching meet. A placed guard is not minted
           # on a vertex's account: under a bound occurrence its binding is undecided (den-hoag-vy2fy), so
           # it is minted only where the node's own static closure reaches it, and refused elsewhere.
-          statics = builtins.filter (r: !(placedGuards ? ${r})) (
-            paramsFrom (builtins.filter (r: !(isGuardLeaf (nodeData.${r} or (missingTarget r)))) targets)
-          );
+          statics =
+            let
+              plain = builtins.filter (r: !(isGuardLeaf (nodeData.${r} or (missingTarget r)))) targets;
+            in
+            if plain == [ ] then
+              [ ]
+            else if builtins.length plain == 1 then
+              exitsOf.${builtins.head plain}
+            else
+              unplaced (paramsFrom plain);
         };
+      # The plain walk is structural. Only its exits depend on the holder's meet.
+      unplaced = builtins.filter (r: !(placedGuards ? ${r}));
+      exitsOf = builtins.mapAttrs (a: _: unplaced (paramsFrom [ a ])) nodeData;
       # A descendant is tried only when the aspect takes the coordinate of every LEVEL its chain crosses
       # below what the reading node binds (den-hoag-8g2rn T1, den v1's fan-out): a {dot} aspect does not
       # fan through the user level from a host node, a co-destructured {user, dot} one fans over pairs.
@@ -1037,7 +1047,17 @@ let
               inherit against;
             }
           ) minted;
-      atNode = n: mintsAt sc.${n};
+      # Source identities determine the context. The receiver indexes the table outside this key.
+      request = meet: aspect: {
+        name = builtins.toJSON [
+          aspect
+          meet.sources
+        ];
+        value = {
+          inherit aspect meet;
+          mints = mintsAt meet aspect;
+        };
+      };
       # THE MEET (den-hoag-8g2rn, OQ1 ruled S3c). A vertex read at node n fans its nested parametric
       # targets out at the meet of its tuple and n's: what n binds is bound before any fan-out is tried,
       # so an instance inconsistent with n's coordinates is never minted on n's account. The vertex's
@@ -1060,22 +1080,18 @@ let
         };
       childrenOf = s: v: builtins.concatMap (mintsAt s) v.params;
 
-      # The canonical record per id: the least reaching identifier (`by`) wins, since `listToAttrs`
-      # keeps a name's first occurrence.
+      # nodeNames is already ascending, so first occurrence selects the least reaching receiver.
       index =
-        cands:
+        at:
         builtins.listToAttrs (
-          map (c: {
-            name = c.m.id;
-            value = c.m;
-          }) (builtins.sort (x: y: x.by < y.by) cands)
+          builtins.concatMap (
+            n:
+            map (m: {
+              name = m.id;
+              value = m;
+            }) (at n)
+          ) nodeNames
         );
-      by =
-        r:
-        map (m: {
-          inherit m;
-          by = r;
-        });
       ids = map (m: m.id);
 
       step =
@@ -1084,46 +1100,52 @@ let
           perNode = builtins.mapAttrs (
             n: fr:
             let
-              vs = map (id: st.seen.${id}) fr;
-              newParams = builtins.filter (a: !(st.handled.${n} ? ${a})) (
-                unique (builtins.concatMap (v: v.statics) vs)
-              );
-              ms = builtins.concatMap (atNode n) newParams;
-              # each (node, vertex) is in exactly one frontier, so its meet is built once, here
-              kids = builtins.listToAttrs (
-                map (v: {
+              holders = map (
+                id:
+                let
+                  v = st.seen.${id};
+                  meet = meetAt n v;
+                in
+                {
                   name = v.id;
-                  value =
-                    let
-                      s = meetAt n v;
-                    in
-                    {
-                      meet = s;
-                      children = childrenOf s v;
-                    };
-                }) vs
+                  inherit meet;
+                  direct = childrenOf meet v;
+                  exits = map (request meet) v.statics;
+                }
+              ) fr;
+              arrivals = builtins.concatMap (h: h.exits) holders;
+              previous = st.handled.${n};
+              pending = builtins.listToAttrs (builtins.filter (r: !(previous ? ${r.name})) arrivals);
+              handled = if arrivals == [ ] then previous else previous // pending;
+              ms = builtins.concatMap (r: r.mints) (builtins.attrValues pending);
+              kids = builtins.listToAttrs (
+                map (h: {
+                  inherit (h) name;
+                  value = {
+                    inherit (h) meet;
+                    children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
+                  };
+                }) holders
               );
-              cs = builtins.concatMap (v: kids.${v.id}.children) vs;
+              cs = builtins.concatMap (h: h.direct) holders;
             in
             {
               inherit
                 ms
                 cs
                 kids
-                newParams
+                handled
                 ;
               frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs));
             }
           ) st.frontier;
-          fresh = removeAttrs (index (
-            builtins.concatMap (n: by n (perNode.${n}.ms ++ perNode.${n}.cs)) nodeNames
-          )) (builtins.attrNames st.seen);
+          fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs)) (builtins.attrNames st.seen);
           next = {
             seen = st.seen // fresh;
             fresh = builtins.attrNames fresh;
             frontier = builtins.mapAttrs (_: p: p.frontier) perNode;
             reached = builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
-            handled = builtins.mapAttrs (n: h: h // set perNode.${n}.newParams) st.handled;
+            handled = builtins.mapAttrs (_: p: p.handled) perNode;
             edges = builtins.mapAttrs (n: e: e ++ perNode.${n}.ms) st.edges;
             kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
           };
@@ -1133,8 +1155,9 @@ let
       start =
         let
           p0 = builtins.mapAttrs (_: s: paramsFrom s.members) sc;
-          m0 = builtins.mapAttrs (n: builtins.concatMap (atNode n)) p0;
-          seen = index (builtins.concatMap (n: by n m0.${n}) nodeNames);
+          roots = builtins.mapAttrs (n: map (request sc.${n})) p0;
+          m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
+          seen = index (n: m0.${n});
           f0 = builtins.mapAttrs (_: ms: unique (ids ms)) m0;
         in
         {
@@ -1142,7 +1165,7 @@ let
           fresh = builtins.attrNames seen;
           frontier = f0;
           reached = builtins.mapAttrs (_: set) f0;
-          handled = builtins.mapAttrs (_: set) p0;
+          handled = builtins.mapAttrs (_: builtins.listToAttrs) roots;
           edges = m0;
           kids = builtins.mapAttrs (_: _: { }) m0;
         };
@@ -1163,26 +1186,45 @@ let
           f
         else
           throw "${rdoor}: aspect `${aspectIdOf.${m.aspect}}` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
-      # Each id at its first occurrence, in minting order: `listToAttrs` keeps a name's first index, as
-      # in `index`. One `mintsAt` call mints a (tuple, aspect) list, its siblings in identifier order.
+      # The closure keeps the first occurrence of each key in minting order.
       firstOf =
-        xs:
-        let
-          at = builtins.listToAttrs (
-            prelude.imap0 (i: x: {
-              name = x;
-              value = i;
-            }) xs
+        ms:
+        map (x: x.key) (
+          builtins.genericClosure {
+            startSet = map (m: { key = m.id; }) ms;
+            operator = _: [ ];
+          }
+        );
+      groupIds =
+        ms:
+        if ms == [ ] then
+          { }
+        else if builtins.length ms == 1 then
+          let
+            m = builtins.head ms;
+          in
+          {
+            ${m.aspect} = [ m.id ];
+          }
+        else
+          builtins.mapAttrs (_: xs: if builtins.length xs == 1 then ids xs else firstOf xs) (
+            builtins.groupBy (m: m.aspect) ms
           );
-        in
-        builtins.concatLists (prelude.imap0 (i: x: if at.${x} == i then [ x ] else [ ]) xs);
-      groupIds = ms: builtins.mapAttrs (_: xs: firstOf (ids xs)) (builtins.groupBy (m: m.aspect) ms);
       reaches = builtins.mapAttrs (_: groupIds) final.edges;
       # per reading node: the nested edges of every vertex it reaches, built at the meet
       nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: k: groupIds k.children)) final.kids;
       # decided over the stored meet, never a rebuilt one
       declinedNestedAt = builtins.mapAttrs (
-        n: builtins.mapAttrs (id: e: declinedOf e final.kids.${n}.${id}.meet final.seen.${id}.walked)
+        n:
+        builtins.mapAttrs (
+          id: e:
+          let
+            v = final.seen.${id};
+          in
+          declinedOf e final.kids.${n}.${id}.meet (
+            if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
+          )
+        )
       ) nestedAt;
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
       # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
@@ -1263,7 +1305,15 @@ let
       ) sc;
       declined = {
         reaches = builtins.mapAttrs (
-          n: h: declinedOf reaches.${n} sc.${n} (builtins.attrNames h)
+          n: h:
+          let
+            attempts = builtins.groupBy (r: r.aspect) (builtins.attrValues h);
+          in
+          builtins.filter (
+            a:
+            !(reaches.${n} ? ${a})
+            && builtins.all (r: declinedOf reaches.${n} r.meet [ a ] != [ ]) attempts.${a}
+          ) (builtins.attrNames attempts)
         ) final.handled;
         nestedAt = declinedNestedAt;
       };
@@ -1359,8 +1409,7 @@ in
   # THE DECISION (den-hoag-n8wb5). The edges are the reaches whose condition was decided TRUE. A
   # walked first-order guard with no edge is DECLINED, listed in `declined.reaches.<node>` (or
   # `declined.nestedAt.<node>.<iid>`), iff its condition was decided FALSE at every tuple tried: the
-  # scope's and each descendant tried at node scope (the static targets of vertices included, htfv3
-  # Open 4), the meet and each descendant tried there when nested. The third outcome is the evaluator's REFUSAL R (quf7g OQ1, design
+  # node's tuples for roots and each reaching meet's tuples for plain and nested exits. The third outcome is the evaluator's REFUSAL R (quf7g OQ1, design
   # Section 2): under the open world `has` over a coordinate the scope lacks is refused by name, and
   # `GT.decide` carries that refusal as `null`, which is neither TRUE nor FALSE, so the guard is in
   # neither set and the consumer refuses the reach. Under a declared coordinate set the same absence

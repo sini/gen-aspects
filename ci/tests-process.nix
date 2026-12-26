@@ -30,6 +30,7 @@
           export cells=${./tests-process-cells.nix} libSrc=${../lib}
           # The instance relation's module-question cells, in a file of their own (its header says why).
           export unheldCells=${./tests-process-unheld.nix}
+          export plainCells=${./fixtures}/process-plain.nix
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -795,13 +796,38 @@
             echo "$line"
           done
 
+          # A holder mints once. Each distinct suffix binding mints once more, even with many routes.
+          plainPoint() {
+            local arm=$1 size=$2 width=$3 targets=$4 prefix count
+            cellsFile=$plainCells evalArm "$arm" "$size"
+            [ "$rc" -eq 0 ] || die "$arm" "n=$size: exit $rc"
+            prefix="[ $width $targets $targets $targets true "
+            case "$val" in
+              "$prefix"*) ;;
+              *) die "$arm" "n=$size: expected $prefix..., got $val" ;;
+            esac
+            count=$(grep -c "^trace: $label\$" "$TMPDIR/err") || die "$arm" "n=$size: cannot count mints"
+            [ "$count" -eq "$((width + targets))" ] \
+              || die "$arm" "n=$size: expected $width holders + $targets targets, counted $count mints"
+          }
+          for width in 1 2 4 8 16; do
+            plainPoint width-equal "$width" "$width" 1
+            plainPoint width-distinct "$width" "$width" "$width"
+          done
+          for depth in 1 5 10 20 40; do
+            plainPoint depth-one "$depth" 1 1
+            plainPoint depth-many "$depth" 30 30
+            plainPoint depth-diamond "$depth" 2 1
+          done
+
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
-          # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths).
-          [ "$ran" = "152" ] || die runner "expected 152 evaluations, ran $ran"
-          echo "tests-process: 39 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
+          # plus 10 plain width and 15 plain depth points.
+          [ "$ran" = "177" ] || die runner "expected 177 evaluations, ran $ran"
+          echo "tests-process: 41 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
