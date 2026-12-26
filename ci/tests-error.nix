@@ -123,6 +123,28 @@ in
     test-all-slashes = cell "///" "the string \"///\", which has no non-empty segment";
   };
 
+  flake.testsError.instance-placement.test-malformed-request-at-source = {
+    expr =
+      let
+        cnf.elementSemantics.choose = { };
+        tree =
+          (genMerge.evalModuleTree { } [
+            { options.aspects = (aspects.mkAspectSchema cnf).mkAspectOption { }; }
+            { config.aspects.source.includes = [ (aspects.includeElement cnf.elementSemantics "choose" { }) ]; }
+          ]).config.aspects;
+        plan = aspects.instancesFor cnf tree {
+          suppliers = { };
+          containment = { };
+          placement = { };
+        } { };
+      in
+      (builtins.head plan.facts.includeSitesOf.source).request;
+    expectedError = {
+      type = "ThrownError";
+      msg = exactly "gen-aspects.instancesFor: source include [0] (choose): invalid membership request or guard";
+    };
+  };
+
   flake.testsError.include-envelope.test-throwing-lookup-names-site = {
     expr =
       (builtins.head (
