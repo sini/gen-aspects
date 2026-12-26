@@ -218,5 +218,6 @@ in
         size = 2;
       };
     };
-  };
+  }
+  // (import ../fixtures/check-plain.nix { inherit aspects mkSchemaEval; });
 }

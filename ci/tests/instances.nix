@@ -587,16 +587,15 @@ in
         gSharesE = true;
       };
     };
-    # R-4. The static-node rule: static `w2` inside e2's body resolves `q` at node scope, a `reaches.d`
-    # edge with entry q-h3, never a nested one. RED (static targets of a body not walked): no `q`.
+    # vy2fy supersedes R-4's node-only rule. e2 reaches the very same q through plain w2.
     test-static-node-rule = {
       expr = {
         node = descs (r.reaches.d.q or [ ]);
-        nested = builtins.any (eid: r.nestedAt.d.${eid} ? q) r.reaches.d.e2;
+        same = map (eid: (r.nestedAt.d.${eid}.q or [ ]) == r.reaches.d.q) r.reaches.d.e2;
       };
       expected = {
         node = [ "q-h3" ];
-        nested = false;
+        same = [ true ];
       };
     };
     # R-5. An unsuppliable reached pair has no edge and no throw: f reaches `u` with no tuple carrying
@@ -1188,9 +1187,10 @@ in
     # `declined.nestedAt.<node>.<iid>` list the walked first-order guards whose condition RESOLVED FALSE at every
     # tuple tried. An edge is never declined; under the open world `has` over an absent coordinate is
     # refused (R), so the guard is in neither. `n`: `d` (eq FALSE) and `u` (reached through static `st` inside `o`'s
-    # body, at node scope); `m` nested in `o`'s vertex. `nu`: `u` fans out to h2's user u1 (h contains
+    # body, declined both at the node and under `o` per vy2fy); `m` nested directly under `o`.
+    # `nu`: `u` fans out to h2's user u1 (h contains
     # no user, so n's tuple and its meets have no descendant).
-    # RED (declined = walked minus edges, reading R as FALSE): `openN` = [ d u ], `openNested` = [ m ].
+    # RED (declined = walked minus edges, reading R as FALSE): `openN` = [ d u ], `openNested` = [ m u ].
     test-declined-decision =
       let
         defs = {
@@ -1269,7 +1269,10 @@ in
             "d"
             "u"
           ];
-          closedNested = [ "m" ];
+          closedNested = [
+            "m"
+            "u"
+          ];
           closedNu = [ ];
           nuReachesU = true;
           omit = [ ];
