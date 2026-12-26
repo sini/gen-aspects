@@ -143,6 +143,14 @@ let
   # the user, so no definition holds at any host and every host carries the instance that asks the
   # aspect modules (`modules`) about the aspect. The first definition says `said` besides its class
   # (`{ }`: nothing else). Every reached instance's `nixos` is read; the value is how many were read.
+  ownDescription =
+    let
+      t = ((import "${genAspectsAlgebraSrc}/lib").term identity.hashIdentity).term;
+    in
+    t.concat [
+      (t.lit "for ")
+      (t.readCtx "user" [ ])
+    ];
   unheldQuestion =
     modules: said:
     let
@@ -482,6 +490,10 @@ let
     # instances say the same share one evaluation.
     unheld-question-said = unheldQuestion [ ({ name, ... }: { }) ] { description = "said"; };
     unheld-question-said-none = unheldQuestion [ ] { description = "said"; };
+    # Where the description reads the user (an authored term), every host's instances say something of
+    # their own: one evaluation per such host, the one each distinct authored context is owed.
+    unheld-question-own = unheldQuestion [ ({ name, ... }: { }) ] { description = ownDescription; };
+    unheld-question-own-none = unheldQuestion [ ] { description = ownDescription; };
     # Every reader holds h and its child ann. Only ann's env can agree.
     node-door-chain =
       let

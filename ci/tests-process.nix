@@ -141,6 +141,15 @@
                 || die "$arm" "the aspect modules are asked $((q - c)) times at $k hosts, not once for what the instances say ($q with them, $c without)"
             done
           done
+          # `-own`: the description reads the user, so each host's instances say something of their own,
+          # and each host is asked once: exactly one evaluation per distinct authored context.
+          for k in 2 8; do
+            questionAt unheld-question-own "$k" $((3 * k)); q=$evals
+            questionAt unheld-question-own-none "$k" $((2 * k)); c=$evals
+            echo "unheld-question-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
+            [ $((q - c)) -eq "$k" ] \
+              || die unheld-question-own "the aspect modules are asked $((q - c)) times at $k hosts, not once per distinct authored context ($q with them, $c without)"
+          done
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were

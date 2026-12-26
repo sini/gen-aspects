@@ -608,7 +608,8 @@ let
             p = partsAt s a;
             ms = rivals a p.parts;
           in
-          ms ++ prelude.optional (p.heldByNone && (cnf.aspectModules or [ ]) != [ ]) (unheldPart s a ms)
+          ms
+          ++ prelude.optional (p.heldByNone && (cnf.aspectModules or [ ]) != [ ]) (unheldPart s a ms p.parts)
         else if admits s a then
           [ (mintOne a s) ]
         else
@@ -797,32 +798,44 @@ let
       sayNothing = ms: builtins.all (x: x == { }) (seen ms);
       # What the instances at the scope say beyond their classes and their lists, with the entries that
       # say nothing dropped (a `{ }` definition defines nothing). The evaluation is a function of the
-      # aspect and of this alone, so two scopes with an equal residual ask the same question. Where it is
-      # first-order data (strings, ints, bools, null, and lists and attrsets of them, no derivation),
-      # `toJSON` is injective on it, and its digest keys the one evaluation those scopes share. Anything
-      # else, or a residual whose forcing throws, has no key and is asked at its own scope.
+      # aspect and of this alone, so scopes whose instances say the same ask the same question.
       residualOf = ms: builtins.filter (x: x != { }) (seen ms);
-      firstOrder =
-        v:
+      # WHAT THE AUTHORS WROTE THERE, as a key no value is read for. An instance's entry is its part's
+      # surviving fragments fired at its tuple, merged by the position's law. A fragment whose body the
+      # check served as written (its checked guard's `__served`: plain data, no authored term, nothing
+      # nested but module slots) fires to that same data at every context, and an unconditional one to
+      # its body; so where every surviving fragment is such, the entry beyond its classes and its list
+      # is a function of WHICH fragments survive, in order, and nothing else. The key is that structure: per instance,
+      # the indices of its surviving fragments. It is built from the guards' conditions, which the
+      # relation decides at every scope already, and from facts of the check, so no field of any body
+      # is forced, no string loses its context, and two scopes share an evaluation only where their
+      # instances are the same definitions. Where any fragment has an authored term (a read of the
+      # context, a door's answer), surviving there or not, the scope has no key and is asked alone. A
+      # split part's masked fragments (bodies `null`) survive nowhere, so they enter no key.
+      authoredKey =
+        a: qs:
         let
-          t = builtins.typeOf v;
+          defs = defsOf.${a};
+          served = builtins.all (
+            q: builtins.all (f: f.kind != "record" || (f.guard.__served or null) != null) q.value.fragments
+          ) qs;
+          held =
+            q:
+            let
+              fs = q.value.fragments;
+            in
+            builtins.filter (
+              i:
+              let
+                f = builtins.elemAt fs i;
+              in
+              if f.kind == "record" then holdsIn q.t (builtins.elemAt defs i) else f.body != null
+            ) (builtins.genList (i: i) (builtins.length fs));
         in
-        if t == "string" || t == "int" || t == "bool" || t == "null" then
-          true
-        else if t == "list" then
-          builtins.all firstOrder v
-        else if t == "set" then
-          !(v ? outPath) && builtins.all firstOrder (builtins.attrValues v)
+        if served then
+          builtins.concatStringsSep ";" (map (q: builtins.concatStringsSep "," (map toString (held q))) qs)
         else
-          false;
-      residualKey =
-        r:
-        let
-          k = builtins.tryEval (
-            if firstOrder r then builtins.hashString "sha256" (builtins.toJSON r) else null
-          );
-        in
-        if k.success then k.value else null;
+          null;
       # per aspect, one evaluation per distinct residual key, over the refusing instances the relation
       # holds; equal keys name one entry, so every scope with that residual reads the same thunk
       byResidual =
@@ -842,28 +855,26 @@ let
             )
           );
       lostAtScope =
-        a: ms:
+        a: ms: key:
         let
-          r = residualOf ms;
-          k = residualKey r;
           e =
             if sayNothing ms then
               bareOf.${a}
-            else if k != null then
-              byResidual.${a}.${k}
+            else if key != null then
+              byResidual.${a}.${key}
             else
               mergedWith a (seen ms ++ [ { } ]);
           dropped =
-            key:
+            k:
             let
-              n = fromModules e key;
+              n = fromModules e k;
             in
-            n > 0 && survives a ms key n (strongestOf ms key);
+            n > 0 && survives a ms k n (strongestOf ms k);
           list = dropped "includes";
         in
         k: dropped k || list;
       unheldPart =
-        s: a: ms:
+        s: a: ms: qs:
         let
           # an id of its own and of this scope's: what it refuses depends on the instances here, so no
           # instance of the aspect's definitions, nor its refusal at another scope, stands for it
@@ -890,14 +901,15 @@ let
             );
           };
           refusal = throw (unheldRefusal (nodeData.${a}.meta.loc or [ a ]));
-          lostAt = lostAtScope a ms;
+          residual = {
+            value = residualOf ms;
+            key = if sayNothing ms then null else authoredKey a qs;
+          };
+          lostAt = lostAtScope a ms residual.key;
         in
         {
           inherit (m) id formals;
-          residual = rec {
-            value = residualOf ms;
-            key = if sayNothing ms then null else residualKey value;
-          };
+          inherit residual;
           entry = {
             includes = [ ];
           }

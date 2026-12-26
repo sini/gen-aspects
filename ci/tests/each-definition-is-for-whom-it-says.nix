@@ -4,12 +4,15 @@
 # and `bob`, `ann` holds the dot `mail`; `h0` holds nobody.
 {
   aspects,
+  genAlgebra,
+  genIdentity,
   genMerge,
   mkSchemaEval,
   ...
 }:
 let
   inherit (aspects) guard pred;
+  t = (genAlgebra.term genIdentity.hashIdentity).term;
   src = n: "entity:${builtins.hashString "sha256" n}";
   entities = {
     h0 = {
@@ -159,6 +162,19 @@ let
           sources.host = src "g1";
         };
       };
+  # for each of `g0` and `g1`: does reading nixos of the instances there refuse, with `module` beside `defs`
+  readsAt =
+    module: defs:
+    let
+      r = relationApart [ module ] (main defs);
+    in
+    builtins.mapAttrs (
+      _: e:
+      !(builtins.tryEval (
+        builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+      )).success
+    ) r.reaches;
+  forUser = u: guard (pred.eq [ "user" ] u);
   # what an instance was given, as names
   whom =
     r: i:
@@ -575,36 +591,32 @@ in
       };
     };
     # A MODULE READS WHAT EACH SCOPE'S INSTANCES SAY. Where the definitions say more than their classes
-    # and their list, scopes whose instances say the same share one evaluation of the aspect modules, and
-    # scopes whose instances say different things do not. `g0` and `g1` each hold one user, and each
-    # definition is for one of them and says a description: of its user (`own`) or the same for both
-    # (`same`). The module writes nixos M where the description is `target`. Each row: does reading nixos at the host refuse.
-    # RED with one evaluation shared by every such scope (`own.u1.g1` false, or `own.u0.g0`).
+    # and their list, scopes share one evaluation of the aspect modules only where their instances are
+    # the same definitions, written as plain data. `g0` and `g1` each hold one user. `own`: the users'
+    # definition says a description that reads its user (an authored term); `same`: it says the same
+    # plain description for both. The module writes nixos M where the description is `target`. Each
+    # row: does reading nixos at the host refuse. RED with one evaluation shared by every such scope
+    # (`own.u1.g1` false, or `own.u0.g0`).
     test-a-module-reads-what-each-scope-says = {
       expr =
         let
           refuses =
             said: target:
-            let
-              module =
+            readsAt
+              (
                 { config, name, ... }:
                 {
                   nixos = genMerge.mkIf (name == "main" && config.description == target) { marks = [ "M" ]; };
-                };
-              r = relationApart [ module ] (main [
-                (forUser "u0" ({ description = said "u0"; } // mark "k"))
-                (forUser "u1" ({ description = said "u1"; } // mark "q"))
-              ]);
-            in
-            builtins.mapAttrs (
-              _: e:
-              !(builtins.tryEval (
-                builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
-              )).success
-            ) r.reaches;
-          forUser = u: guard (pred.eq [ "user" ] u);
-          own = u: "for ${u}";
-          same = _: "for all";
+                }
+              )
+              [
+                (has [ "user" ] ({ description = said; } // mark "k"))
+                (has [ "user" ] (mark "q"))
+              ];
+          own = t.concat [
+            (t.lit "for ")
+            (t.readCtx "user" [ ])
+          ];
         in
         {
           own = {
@@ -612,8 +624,8 @@ in
             u1 = refuses own "for u1";
           };
           same = {
-            all = refuses same "for all";
-            none = refuses same "for u0";
+            all = refuses "for all" "for all";
+            none = refuses "for all" "for u0";
           };
         };
       expected = {
@@ -637,6 +649,40 @@ in
             g1 = false;
           };
         };
+      };
+    };
+    # A STRING KEEPS ITS CONTEXT. Two definitions, one for each user, say descriptions of the same
+    # characters that refer to different store paths (two files of this suite). The module writes
+    # nixos M where the description refers to the first path, so only `g0` refuses. RED where the two
+    # are taken for one by their characters (`toJSON` and a digest drop the context): one host reads
+    # the other's answer.
+    test-a-shared-answer-keeps-string-context = {
+      expr =
+        let
+          # the same characters, with the context of a store path each: two files of this suite
+          ctx = p: builtins.appendContext "same" (builtins.getContext p);
+          first = "${./each-definition-is-for-whom-it-says.nix}";
+          second = "${./instances.nix}";
+        in
+        readsAt
+          (
+            { config, name, ... }:
+            {
+              nixos = genMerge.mkIf (
+                name == "main"
+                &&
+                  builtins.attrNames (builtins.getContext config.description)
+                  == builtins.attrNames (builtins.getContext first)
+              ) { marks = [ "M" ]; };
+            }
+          )
+          [
+            (forUser "u0" ({ description = ctx first; } // mark "k"))
+            (forUser "u1" ({ description = ctx second; } // mark "q"))
+          ];
+      expected = {
+        g0 = true;
+        g1 = false;
       };
     };
   };
