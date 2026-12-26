@@ -734,7 +734,7 @@
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without).
           [ "$ran" = "144" ] || die runner "expected 144 evaluations, ran $ran"
-          echo "tests-process: 33 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          echo "tests-process: 37 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
