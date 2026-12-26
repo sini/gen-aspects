@@ -196,6 +196,37 @@
           [ "$mwg" -gt 0 ] || die mint-width "could not measure: the 32 more fields cost the 6 more hosts nothing ($mwg thunks)"
           [ "$mwg" -le $((6 * 32 * 128)) ] \
             || die mint-width "the mints check a definition again: the 32 more fields cost the 6 more hosts $mwg thunks, over 128 per field per host"
+          # den-hoag-ftmcn: the half `mint-width` cannot see. `mint-defs` is the same fleet at 2 hosts with 1 or 4
+          # such aspects: the relation's definition table (`defsOf`) is built once per aspect, so its share of
+          # what 32 more fields cost 3 more aspects is per aspect, not per host. Measured on Nix 2.36.0 it is
+          # 154 thunks per field per aspect; a table that checks each definition again reads 658. The ceiling,
+          # 256, reds at one such check of one definition per aspect (154 + 252).
+          defsAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=$unheldCells evalArm mint-defs "$1:$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die mint-defs "$1 aspects, $2 fields: expected exit 0, got $rc"
+            [ "$val" = $((4 * $1)) ] || die mint-defs "$1 aspects, $2 fields: expected $((4 * $1)) instances read, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die mint-defs "$1 aspects, $2 fields: could not measure, no statistics written"
+            for ctr in nrThunks nrFunctionCalls nrPrimOpCalls totalBytes; do
+              v=$(sed -n "s/.*\"$ctr\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die mint-defs "$1 aspects, $2 fields: could not measure, no $ctr in the statistics"
+              eval "md_''${ctr}_$1_$2=$v"
+            done
+          }
+          defsAt 1 1
+          defsAt 4 1
+          defsAt 1 33
+          defsAt 4 33
+          for ctr in nrThunks nrFunctionCalls nrPrimOpCalls totalBytes; do
+            eval "a1=\$((md_''${ctr}_4_1 - md_''${ctr}_1_1)) a33=\$((md_''${ctr}_4_33 - md_''${ctr}_1_33))"
+            echo "mint-defs: $ctr $a1 / $a33 over 3 aspects at 1 / 33 fields, $((a33 - a1)) for the 32 more"
+          done
+          mdg=$(((md_nrThunks_4_33 - md_nrThunks_1_33) - (md_nrThunks_4_1 - md_nrThunks_1_1)))
+          [ "$mdg" -gt 0 ] || die mint-defs "could not measure: the 32 more fields cost the 3 more aspects nothing ($mdg thunks)"
+          [ "$mdg" -le $((3 * 32 * 256)) ] \
+            || die mint-defs "the definition table checks a definition again: the 32 more fields cost the 3 more aspects $mdg thunks, over 256 per field per aspect"
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -768,9 +799,9 @@
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
-          # host counts x 2 widths).
-          [ "$ran" = "148" ] || die runner "expected 148 evaluations, ran $ran"
-          echo "tests-process: 38 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths).
+          [ "$ran" = "152" ] || die runner "expected 152 evaluations, ran $ran"
+          echo "tests-process: 39 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
