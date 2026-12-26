@@ -1193,6 +1193,14 @@ let
             nestedAt = builtins.mapAttrs (n: row: row.result.declined.nestedAt.${n}) selected;
           };
         };
+      # every entity's record, identity, coordinate and descendant tuple is checked at every call,
+      # reached or not, so a malformed record, an aliased identity, a repeated entity key or an
+      # unsupplied coordinate refuses whichever nodes are read
+      containmentChecked = builtins.seq byIdentity (
+        builtins.foldl' (_: x: builtins.seq chains.${x}.sources (builtins.seq dTuple.${x} null)) null (
+          builtins.attrNames chains
+        )
+      );
       # Only the selected rows enter the frontier. Their mints are shared across views.
       view =
         rows:
@@ -1327,14 +1335,6 @@ let
                   builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
               )
             ) walked;
-          # every entity's record, identity, coordinate and descendant tuple is checked at every call,
-          # reached or not, so a malformed record, an aliased identity, a repeated entity key or an
-          # unsupplied coordinate refuses whichever nodes are read
-          containmentChecked = builtins.seq byIdentity (
-            builtins.foldl' (_: x: builtins.seq chains.${x}.sources (builtins.seq dTuple.${x} null)) null (
-              builtins.attrNames chains
-            )
-          );
         in
         {
           inherit (final) seen;
@@ -1406,7 +1406,21 @@ let
         views = builtins.mapAttrs (
           k: rows:
           if builtins.isList rows && builtins.all (n: builtins.isString n && sc ? ${n}) rows then
-            combine rows
+            if builtins.length rows == 1 then
+              {
+                inherit containment;
+                inherit (perRow.${builtins.head rows}.result)
+                  vertices
+                  instantiates
+                  reaches
+                  nestedAt
+                  innermost
+                  outranked
+                  declined
+                  ;
+              }
+            else
+              combine rows
           else
             throw "${rdoor}: invalid nodes in placement '${k}'"
         ) placement;
