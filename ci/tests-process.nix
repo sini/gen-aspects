@@ -721,8 +721,8 @@
           done
 
           # 0/0 is a false pass: the runner must have executed every cell above.
-          [ "$ran" = "128" ] || die runner "expected 128 evaluations, ran $ran"
-          echo "tests-process: 33 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "140" ] || die runner "expected 140 evaluations, ran $ran"
+          echo "tests-process: 36 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
