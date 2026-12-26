@@ -510,10 +510,13 @@ let
           # entity keys can be rebound (a shadowing argument binding is the descendant's own), and the
           # level test, linear in depth, runs last, on a key already found rebound.
           rebinds =
+            let
+              keys = builtins.attrNames t.sources;
+            in
             d:
             builtins.filter (
               k: d.sources ? ${k} && t.sources.${k} != d.sources.${k} && builtins.elem k d.levels
-            ) (builtins.attrNames t.sources);
+            ) keys;
           checked =
             d:
             if rebinds d == [ ] then
@@ -527,6 +530,24 @@ let
           }', whose key is `${entities.${byIdentity.${t.sources.${builtins.head miskeyed}}}.key}`."
         else if held == [ ] then
           [ ]
+        else if t ? received then
+          # Q1: intersect ALL held roots above. Only a level received by this vertex
+          # can exclude a shadowing descendant. Every held entity is an ancestor
+          # of every candidate (directly or through an innermost held entity).
+          # An unrelated supplier or a node-only level still takes the named refusal.
+          builtins.filter (
+            d:
+            let
+              changed = rebinds d;
+            in
+            changed == [ ]
+            || (
+              if builtins.all (k: t.received ? ${k} && byIdentity ? ${t.sources.${k}}) changed then
+                false
+              else
+                builtins.seq (checked d) false
+            )
+          ) cands
         else
           map checked cands;
       sc =
@@ -1046,6 +1067,9 @@ let
         n: v:
         let
           t = {
+            # Keep the actual received coordinate distinct from the meet. R10
+            # permits a descendant to re-declare an argument supplied by the node.
+            received = v.tuple.sources;
             sources = sc.${n}.sources // v.tuple.sources;
             context = sc.${n}.context // v.tuple.context;
           };
