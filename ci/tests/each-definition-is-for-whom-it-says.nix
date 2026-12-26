@@ -844,5 +844,75 @@ in
           imports = both;
         };
     };
+    # A FACET'S MODULE IS MOUNTED INTO EVERY ASPECT, SO IT IS ASKED AS AN ASPECT MODULE IS. A keySemantics
+    # facet whose `module` writes nixos (`facetW`) beside an options-only aspect module (`decl`, the
+    # shape of gen-rules' `lambdasMount`): the facet's content would be dropped at both hosts, so both
+    # refuse, and so they do with no aspect module at all (`none`). A facet whose module only declares
+    # (`facetD`) is inert: no asking vertex, as with `decl` alone. RED where the classifier reads the
+    # aspect modules alone (`facetW` silent at both hosts).
+    test-a-facet-module-is-asked = {
+      expr =
+        let
+          ds = main [
+            (has [ "user" ] (mark "k"))
+            (has [ "user" ] (mark "q"))
+          ];
+          decl = {
+            key = "decl";
+            options.tag = genMerge.mkOption { default = "t"; };
+          };
+          facet = module: {
+            keySemantics = cnf.keySemantics // {
+              fx = {
+                category = "facet";
+                inherit module;
+              };
+            };
+          };
+          facetW = facet { config.nixos.marks = [ "FX" ]; };
+          facetD = facet { options.fxv = genMerge.mkOption { default = 1; }; };
+          at =
+            extra: modules:
+            let
+              r = relationIn extra modules ds;
+            in
+            {
+              reached = reached r;
+              refuses = builtins.mapAttrs (
+                _: e:
+                !(builtins.tryEval (builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos) (e.main or [ ])) null))
+                .success
+              ) r.reaches;
+            };
+        in
+        {
+          writes = (at facetW [ decl ]).refuses;
+          none = (at facetW [ ]).refuses;
+          declares = at facetD [ decl ];
+        };
+      expected = {
+        writes = {
+          h0 = true;
+          h1 = true;
+        };
+        none = {
+          h0 = true;
+          h1 = true;
+        };
+        declares = {
+          reached = {
+            h0 = [ ];
+            h1 = [
+              "ann"
+              "bob"
+            ];
+          };
+          refuses = {
+            h0 = false;
+            h1 = false;
+          };
+        };
+      };
+    };
   };
 }

@@ -634,10 +634,14 @@ let
       # `__functor`, whose keys are `key`, `_file` and `options` alone, and which declares neither a
       # class, nor `includes`, nor `_module`, defines nothing there and changes no declaration that
       # is read there: derived from the module's own keys, never declared (ADR-0013). Where EVERY
-      # aspect module is such (no aspect module at all included), the evaluation of any scope is the
-      # aspect type's alone and reads 0 at every key, so there is nothing to ask and no vertex is minted
-      # (`mintsAt`). Where one is not, the vertex asks all of them together, so an option one declares
-      # stays live for the module that reads it.
+      # module the question's evaluation mounts at the aspect's root is such, it reads 0 at every key, so
+      # there is nothing to ask and no vertex is minted (`mintsAt`). That set is the aspect modules AND
+      # the aspect type's own root modules (lib/types.nix, the keyed core's `imports`): every
+      # keySemantics facet entry's `module`, by that site's filter, and the schema's definitions module
+      # (`cnf.schemaDefs`), which is a term over the enclosing `config` and is not forced here: where it is
+      # set, the set is not inert. With none of them (no aspect module, no facet module) nothing is asked.
+      # Where one is not inert, the vertex asks all of them together, so an option one declares stays
+      # live for the module that reads it.
       inertModule =
         m:
         builtins.isAttrs m
@@ -647,7 +651,14 @@ let
         && builtins.all (k: !(k == "includes" || k == "_module" || builtins.elem k classKeysHere)) (
           builtins.attrNames (m.options or { })
         );
-      modulesInert = builtins.all inertModule (cnf.aspectModules or [ ]);
+      facetModulesHere = map (e: e.module) (
+        builtins.filter (e: builtins.isAttrs e && (e.category or null) == "facet" && e ? module) (
+          builtins.attrValues cnf.keySemantics
+        )
+      );
+      modulesInert =
+        (cnf.schemaDefs or null) == null
+        && builtins.all inertModule ((cnf.aspectModules or [ ]) ++ facetModulesHere);
       classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
         builtins.attrNames cnf.keySemantics
       );
@@ -951,8 +962,9 @@ let
       unheldRefusal =
         loc:
         "${rdoor}: aspect `${prelude.concatStringsSep "." loc}`: every definition of it is a function of a "
-        + "coordinate this scope does not bind, so each is applied for the entities below it, and an aspect "
-        + "module (`cnf.aspectModules`) writes content into the aspect itself. That content reaches no "
+        + "coordinate this scope does not bind, so each is applied for the entities below it, and a module "
+        + "mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's "
+        + "definitions module) writes content into the aspect itself. That content reaches no "
         + "definition's instance and would be dropped; write it as a definition of the aspect instead.";
       # The instances of one aspect in one scope are the definitions of ONE aspect, so a priority on
       # a whole key ranks between them as between definitions that stand together. On `includes` it
