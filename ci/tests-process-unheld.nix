@@ -1,4 +1,5 @@
-# THE PER-PROCESS CELLS OF THE INSTANCE RELATION'S MODULE QUESTION (den-hoag-7z9yc (b)), apart from
+# THE PER-PROCESS CELLS OF THE INSTANCE RELATION'S MODULE QUESTION (den-hoag-7z9yc (b)) AND OF ITS MINT
+# (den-hoag-ftmcn), apart from
 # `tests-process-cells.nix` so that file's own figures (its absolute pins, `reserved-nested-normal`) do not move
 # with these cells: every attribute of a cell file is a thunk of that file's evaluation. The header below is that
 # file's, verbatim from here to `ga`.
@@ -187,7 +188,104 @@ let
       ) hosts;
     in
     builtins.deepSeq reads (builtins.length reads);
+  # den-hoag-ftmcn: `n` hosts of two users each, one aspect of two definitions that are functions of the
+  # user and each say `w` more fields (`n` is `"<hosts>:<w>"`). No definition holds at a host, so every
+  # host mints the aspect once per user, and each mint reads the coordinates of both definitions. A
+  # definition's guard is checked once, where its fragment is built, and checking it costs per field;
+  # so the per-host cost of the mints does not grow with `w` unless a mint checks it again. Every
+  # reached instance's `nixos` is read; the value is how many were read, 2 per host.
+  mintWidth =
+    let
+      hw = builtins.match "([0-9]+):([0-9]+)" n;
+      hosts = builtins.genList (i: "h${toString i}") (builtins.fromJSON (builtins.elemAt hw 0));
+      wide =
+        tag:
+        builtins.listToAttrs (
+          builtins.genList (i: {
+            name = "x${toString i}";
+            value = "${tag}${toString i}";
+          }) (builtins.fromJSON (builtins.elemAt hw 1))
+        );
+      entity = x: identity.hashIdentity "entity" [ "name" ] (_: x);
+      entities = builtins.listToAttrs (
+        builtins.concatMap (h: [
+          {
+            name = h;
+            value = {
+              key = "host";
+              parent = null;
+            };
+          }
+          {
+            name = "${h}-ann";
+            value = {
+              key = "user";
+              parent = h;
+            };
+          }
+          {
+            name = "${h}-bob";
+            value = {
+              key = "user";
+              parent = h;
+            };
+          }
+        ]) hosts
+      );
+      cnf = {
+        nodeKinds = [
+          "host"
+          "user"
+        ];
+        keySemantics.nixos.category = "class";
+      };
+      S = ga.mkAspectSchema { inherit (cnf) nodeKinds keySemantics; };
+      user = ga.guard (ga.pred.all [ (ga.pred.has "user") ]);
+      as =
+        (spiedDoored.evalModuleTree { } [
+          { options.schema = S.schemaOption; }
+          (S.mkAspectModule { })
+          { config.aspects.main = user ({ nixos.marks = [ "k" ]; } // wide "k"); }
+          { config.aspects.main = user ({ nixos.marks = [ "q" ]; } // wide "q"); }
+        ]).config.aspects;
+      member = (ga.graphFacts cnf as).nodeIdOf.main;
+      rel =
+        ga.instancesFor cnf as
+          {
+            suppliers = builtins.listToAttrs (
+              map (x: {
+                name = entity x;
+                value.${entities.${x}.key} = x;
+              }) (builtins.attrNames entities)
+            );
+            containment = builtins.mapAttrs (x: e: {
+              inherit (e) parent key;
+              identity = entity x;
+              marked = false;
+              bindings = { };
+            }) entities;
+          }
+          (
+            builtins.listToAttrs (
+              map (h: {
+                name = h;
+                value = {
+                  members = [ member ];
+                  sources.host = entity h;
+                };
+              }) hosts
+            )
+          );
+      reads = builtins.concatMap (
+        h: map (i: rel.vertices.${i}.entry.nixos or null) rel.reaches.${h}.main
+      ) hosts;
+    in
+    if hw == null then
+      throw "mint-width: n must be \"<hosts>:<width>\", got `${n}`"
+    else
+      builtins.deepSeq reads (builtins.length reads);
   cells = {
+    mint-width = mintWidth;
     # den-hoag-7z9yc (b): the aspect modules are asked about such an aspect once, whatever the number of
     # hosts. A module that writes no class is enough to be asked. `-none` is the control without
     # modules: no instance asks, so the difference is the asking alone.
