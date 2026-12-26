@@ -174,6 +174,22 @@ let
         builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
       )).success
     ) r.reaches;
+  # for each of `g0` and `g1`: does reading nixos there refuse, with `modules` beside a definition of `u0`
+  # and one of `u1`'s
+  readsAt' =
+    modules:
+    let
+      r = relationApart modules (main [
+        (forUser "u0" (mark "k"))
+        (forUser "u1" (mark "q"))
+      ]);
+    in
+    builtins.mapAttrs (
+      _: e:
+      !(builtins.tryEval (
+        builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+      )).success
+    ) r.reaches;
   forUser = u: guard (pred.eq [ "user" ] u);
   # what an instance was given, as names
   whom =
@@ -684,6 +700,149 @@ in
         g0 = true;
         g1 = false;
       };
+    };
+    # AN ASPECT MODULE THAT DEFINES NOTHING MINTS NO ASKING VERTEX. Every aspect module declares an
+    # option and defines nothing (`decl`, the shape of gen-rules' `lambdasMount`), beside definitions
+    # that are functions of the user. There is nothing to ask, so each host reaches what it reaches
+    # with no aspect module at all (`none`): the users' instances, and at `h0`, which holds nobody,
+    # nothing. A module that writes still mints the asking instance (`writes`). RED where an inert
+    # module mints it (`inert` as `writes`), or where a writing one does not.
+    test-an-inert-module-mints-no-asking-vertex = {
+      expr =
+        let
+          ds = main [
+            (has [ "user" ] (mark "k"))
+            (has [ "user" ] (mark "q"))
+          ];
+          decl = {
+            key = "decl";
+            options.tag = genMerge.mkOption { default = "t"; };
+          };
+          at =
+            modules:
+            let
+              r = relationWith modules ds;
+            in
+            {
+              reached = reached r;
+              refuses = builtins.mapAttrs (
+                _: e:
+                !(builtins.tryEval (builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos) (e.main or [ ])) null))
+                .success
+              ) r.reaches;
+            };
+        in
+        {
+          inert = at [ decl ];
+          writes = at [ ({ name, ... }: { }) ];
+          none = (at [ ]).reached;
+        };
+      expected =
+        let
+          kept = {
+            reached = {
+              h0 = [ "" ];
+              h1 = [
+                ""
+                "ann"
+                "bob"
+              ];
+            };
+            refuses = {
+              h0 = false;
+              h1 = false;
+            };
+          };
+        in
+        {
+          inert = {
+            reached = {
+              h0 = [ ];
+              h1 = [
+                "ann"
+                "bob"
+              ];
+            };
+            refuses = {
+              h0 = false;
+              h1 = false;
+            };
+          };
+          writes = kept;
+          none = {
+            h0 = [ ];
+            h1 = [
+              "ann"
+              "bob"
+            ];
+          };
+        };
+    };
+    # AN OPTION ONE MODULE DECLARES STAYS LIVE FOR THE MODULE THAT READS IT. `decl` declares `flag`
+    # (default true) and defines nothing; the reading module writes nixos F where `flag` holds. The
+    # modules are asked together, so both hosts refuse. RED where only the modules that define are
+    # evaluated (`flag` undeclared there: no F, so no host refuses).
+    test-an-option-one-module-declares-stays-live = {
+      expr = readsAt' [
+        {
+          key = "decl";
+          options.flag = genMerge.mkOption { default = true; };
+        }
+        (
+          { config, ... }:
+          {
+            nixos = genMerge.mkIf (config.flag or false) { marks = [ "F" ]; };
+          }
+        )
+      ];
+      expected = {
+        g0 = true;
+        g1 = true;
+      };
+    };
+    # A MODULE THAT WRITES IS NOT INERT, whatever else it declares. Beside `decl`, a module writes nixos
+    # as shorthand, under `config`, or through `imports`; each host's reach refuses. RED where a module
+    # is classed inert by its top-level names alone (`config`, `imports`), or for being an attrset.
+    test-a-module-that-writes-is-not-inert = {
+      expr =
+        let
+          decl = {
+            key = "decl";
+            options.tag = genMerge.mkOption { default = "t"; };
+          };
+        in
+        builtins.mapAttrs
+          (
+            _: m:
+            readsAt' [
+              decl
+              m
+            ]
+          )
+          {
+            shorthand.nixos.marks = [ "Z" ];
+            config = {
+              key = "c";
+              options.tag2 = genMerge.mkOption { default = "x"; };
+              config.nixos.marks = [ "C" ];
+            };
+            imports = {
+              key = "i";
+              imports = [ { nixos.marks = [ "I" ]; } ];
+            };
+          };
+      expected =
+        let
+          both = {
+            g0 = true;
+            g1 = true;
+          };
+        in
+        {
+          shorthand = both;
+          config = both;
+          imports = both;
+        };
     };
   };
 }

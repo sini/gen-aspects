@@ -608,8 +608,7 @@ let
             p = partsAt s a;
             ms = rivals a p.parts;
           in
-          ms
-          ++ prelude.optional (p.heldByNone && (cnf.aspectModules or [ ]) != [ ]) (unheldPart s a ms p.parts)
+          ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
         else if admits s a then
           [ (mintOne a s) ]
         else
@@ -624,6 +623,31 @@ let
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
       # instance: `{ id; value; t; }`, a definition left out saying nothing in its place.
+      # WHETHER THE ASPECT MODULES CAN SAY ANYTHING AN UNHELD VERTEX ASKS ABOUT, and so whether there is one.
+      # The vertex is the relation's own, never an authored occurrence: no definition holds at the scope,
+      # and it stands only to ask the modules (`unheldPart`). The vertex's question
+      # (`lostAtScope`) reads the modules' evaluation at the class keys and `includes` and nothing else
+      # (`fromModules`; `survives` only where that count is not 0). There, the instances say nothing
+      # (`seen` strips both), so every value is what the modules define on top of the aspect type's
+      # own declarations. A module defines only through its `config`, its `imports`, a shorthand key
+      # or a function's result, and declares through its `options`. So an attrset module with no
+      # `__functor`, whose keys are `key`, `_file` and `options` alone, and which declares neither a
+      # class, nor `includes`, nor `_module`, defines nothing there and changes no declaration that
+      # is read there: derived from the module's own keys, never declared (ADR-0013). Where EVERY
+      # aspect module is such (no aspect module at all included), the evaluation of any scope is the
+      # aspect type's alone and reads 0 at every key, so there is nothing to ask and no vertex is minted
+      # (`mintsAt`). Where one is not, the vertex asks all of them together, so an option one declares
+      # stays live for the module that reads it.
+      inertModule =
+        m:
+        builtins.isAttrs m
+        && !(m ? __functor)
+        && builtins.all (k: k == "key" || k == "_file" || k == "options") (builtins.attrNames m)
+        && builtins.isAttrs (m.options or { })
+        && builtins.all (k: !(k == "includes" || k == "_module" || builtins.elem k classKeysHere)) (
+          builtins.attrNames (m.options or { })
+        );
+      modulesInert = builtins.all inertModule (cnf.aspectModules or [ ]);
       classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
         builtins.attrNames cnf.keySemantics
       );

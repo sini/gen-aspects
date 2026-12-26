@@ -201,6 +201,14 @@ let
     # their own: one evaluation per such host, the one each distinct authored context is owed.
     unheld-question-own = unheldQuestion [ ({ name, ... }: { }) ] { description = ownDescription; };
     unheld-question-own-none = unheldQuestion [ ] { description = ownDescription; };
+    # The same, where the one aspect module declares an option and defines nothing (the shape of
+    # gen-rules' `lambdasMount`): nothing is asked, and no host carries an asking instance.
+    unheld-question-inert-own = unheldQuestion [
+      {
+        key = "inert";
+        options.tag = spiedDoored.mkOption { default = null; };
+      }
+    ] { description = ownDescription; };
   };
 in
 cells.${arm}
