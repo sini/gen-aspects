@@ -162,6 +162,41 @@
               || die unheld-question-inert-own "a module that defines nothing is asked $((q - c)) times at $k hosts, not 0 ($q with it, $c without)"
           done
 
+          # den-hoag-ftmcn: a definition's guard is checked once, where its fragment is built, and the mint
+          # reads that checked record. `mint-width` mints one aspect of two definitions once per user, two
+          # users a host, at 2 and 8 hosts, with each definition saying 1 or 33 fields. Checking a guard
+          # costs per field, so what the 32 more fields add to the cost of 6 more hosts is the mints' share
+          # of checking (and of reading the fired fields, which no mint avoids). Measured on Nix 2.36.0 it is
+          # 62 thunks per field per host; a mint that checks each definition again reads 598, and one such
+          # check of one definition per host adds 134. The ceiling, 128, reds at that one check. The other
+          # counters are printed beside it.
+          mintAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=$unheldCells evalArm mint-width "$1:$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die mint-width "$1 hosts, $2 fields: expected exit 0, got $rc"
+            [ "$val" = $((2 * $1)) ] || die mint-width "$1 hosts, $2 fields: expected $((2 * $1)) instances read, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die mint-width "$1 hosts, $2 fields: could not measure, no statistics written"
+            for ctr in nrThunks nrFunctionCalls nrPrimOpCalls totalBytes; do
+              v=$(sed -n "s/.*\"$ctr\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die mint-width "$1 hosts, $2 fields: could not measure, no $ctr in the statistics"
+              eval "mw_''${ctr}_$1_$2=$v"
+            done
+          }
+          mintAt 2 1
+          mintAt 8 1
+          mintAt 2 33
+          mintAt 8 33
+          for ctr in nrThunks nrFunctionCalls nrPrimOpCalls totalBytes; do
+            eval "h1=\$((mw_''${ctr}_8_1 - mw_''${ctr}_2_1)) h33=\$((mw_''${ctr}_8_33 - mw_''${ctr}_2_33))"
+            echo "mint-width: $ctr $h1 / $h33 over 6 hosts at 1 / 33 fields, $((h33 - h1)) for the 32 more"
+          done
+          mwg=$(((mw_nrThunks_8_33 - mw_nrThunks_2_33) - (mw_nrThunks_8_1 - mw_nrThunks_2_1)))
+          [ "$mwg" -gt 0 ] || die mint-width "could not measure: the 32 more fields cost the 6 more hosts nothing ($mwg thunks)"
+          [ "$mwg" -le $((6 * 32 * 128)) ] \
+            || die mint-width "the mints check a definition again: the 32 more fields cost the 6 more hosts $mwg thunks, over 128 per field per host"
+
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
           # not written die as COULD NOT MEASURE, never read as a count.
@@ -732,9 +767,10 @@
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
-          # `-inert-own` (2 sizes, with and without).
-          [ "$ran" = "144" ] || die runner "expected 144 evaluations, ran $ran"
-          echo "tests-process: 37 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
+          # host counts x 2 widths).
+          [ "$ran" = "148" ] || die runner "expected 148 evaluations, ran $ran"
+          echo "tests-process: 38 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
