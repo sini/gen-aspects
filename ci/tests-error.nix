@@ -724,7 +724,8 @@ in
       # den-hoag-ftmcn: a carrier's fragments are checked under the declared set of the cnf that built
       # them, so a mint under another cnf refuses with the firing's one-declared-set text, and it does
       # so at the mint: a read of the instance's formals alone refuses, as the firing would. RED (the
-      # fragment read without the judgement): the formals are served, `{ host = <identity>; }`.
+      # fragment read without the judgement, ftmcn-f1-v0): the formals are served, `{ host = <identity>; }`.
+      # The same-cnf twins mint (ci/tests/instances.nix `test-*-same-cnf-formals`).
       test-carrier-foreign-cnf-formals =
         thrown
           (mint ((aspects.aspectType oneSetCnf).merge
@@ -744,8 +745,9 @@ in
             exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under null; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
           );
       # The same judgement for a lone guard already checked under another declared set (a placed guard),
-      # which `checkGuardIn` passes as it is. RED (without the mint's judgement, as on 6357d57d): the
-      # formals are served, `{ host = <identity>; }`.
+      # which `checkGuardIn` passes as it is. This closes a serve PRE-EXISTING on 6357d57d. RED (without the
+      # mint's judgement, on 6357d57d and on ftmcn-f1-v0 alike): the formals are served,
+      # `{ host = <identity>; }`.
       test-lone-foreign-cnf-formals =
         thrown
           (mint ((aspects.aspectType oneSetCnf).merge
@@ -759,6 +761,61 @@ in
           ) { host = "h1"; } { host = entity "h1"; }).formals
           (
             exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under null; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
+          );
+      # A carrier value of one aspect type placed as a definition of another splices its checked fragments
+      # in whole, so one carrier holds fragments of two declared sets. Minted under the splicing cnf, the
+      # spliced fragment refuses on a formals read. This closes a serve PRE-EXISTING on 6357d57d (its
+      # re-check passed under the splicing cnf's vocabulary). RED (on 6357d57d and on ftmcn-f1-v0 alike):
+      # the formals are served. The uniform control mints
+      # (ci/tests/instances.nix `test-carrier-uniform-under-splicing-cnf-formals`).
+      test-carrier-spliced-foreign-fragment-formals =
+        let
+          one = d: aspects.guard (aspects.pred.has "host") { description = d; };
+          spliceCnf = {
+            nodeKinds = [
+              "host"
+              "env"
+            ];
+            keySemantics.classOne.category = "class";
+          };
+          spliced =
+            (aspects.aspectType oneSetCnf).merge
+              [ "n" ]
+              [
+                {
+                  file = "<a>";
+                  value = one "a";
+                }
+                {
+                  file = "<b>";
+                  value = one "b";
+                }
+              ];
+        in
+        thrown
+          (aspects.instanceOf spliceCnf { }
+            {
+              aspect = "A";
+              context.host = "h1";
+              sources.host = entity "h1";
+            }
+            (
+              (aspects.aspectType spliceCnf).merge
+                [ "n" ]
+                [
+                  {
+                    file = "<s>";
+                    value = spliced;
+                  }
+                  {
+                    file = "<z>";
+                    value = one "z";
+                  }
+                ]
+            )
+          ).formals
+          (
+            exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under [\"host\",\"env\",\"class\",\"tags\"]; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
           );
       # I-6. RED (without the door): `attribute 'extra' missing`, uncatchable.
       test-no-supplier = thrown (mint bare

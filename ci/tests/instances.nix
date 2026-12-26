@@ -33,6 +33,35 @@ let
   kinds = {
     nodeKinds = [ "host" ];
   };
+  # den-hoag-ftmcn: two cnfs that declare different sets, the aspect type's merge over plain-data
+  # guards reading `host`, and the mint at host `h1`.
+  oneSetCnf = {
+    nodeKinds = [ "host" ];
+    keySemantics.classOne.category = "class";
+  };
+  oneSetCnfB = {
+    nodeKinds = [
+      "host"
+      "env"
+    ];
+    keySemantics.classOne.category = "class";
+  };
+  oneSetGuard = d: aspects.guard (aspects.pred.has "host") { description = d; };
+  oneSetType =
+    cnf: vs:
+    (aspects.aspectType cnf).merge [ "n" ] (
+      lib.imap0 (i: v: {
+        file = "<${toString i}>";
+        value = v;
+      }) vs
+    );
+  oneSetMint =
+    cnf: v:
+    aspects.instanceOf cnf { } {
+      aspect = "A";
+      context.host = "h1";
+      sources.host = entity "h1";
+    } v;
   # `x` is a declared coordinate that is not a node kind (design Q5 (A)).
   kindsX.nodeKinds = {
     host = true;
@@ -460,6 +489,35 @@ in
     test-identity-source-mints = {
       expr = builtins.match "aspect-instance:[0-9a-f]{64}" (inst { } p (scope "h1" "x")).id != null;
       expected = true;
+    };
+    # den-hoag-ftmcn: the same-cnf twins of tests-error's `instance-doors.test-*-foreign-cnf-formals` and
+    # `test-carrier-spliced-foreign-fragment-formals`. A guard is read under the declared set it was
+    # checked under, so each of them mints its formals where the cnf that mints it is the one that
+    # checked it.
+    test-carrier-same-cnf-formals = {
+      expr =
+        (oneSetMint oneSetCnf (
+          oneSetType oneSetCnf [
+            (oneSetGuard "a")
+            (oneSetGuard "b")
+          ]
+        )).formals;
+      expected.host = entity "h1";
+    };
+    test-lone-same-cnf-formals = {
+      expr = (oneSetMint oneSetCnf (oneSetType oneSetCnf [ (oneSetGuard "a") ])).formals;
+      expected.host = entity "h1";
+    };
+    # the splice's uniform control: two fresh definitions of the splicing aspect type
+    test-carrier-uniform-under-splicing-cnf-formals = {
+      expr =
+        (oneSetMint oneSetCnfB (
+          oneSetType oneSetCnfB [
+            (oneSetGuard "a")
+            (oneSetGuard "z")
+          ]
+        )).formals;
+      expected.host = entity "h1";
     };
   };
 

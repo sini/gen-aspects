@@ -194,9 +194,30 @@ let
   # definition's guard is checked once, where its fragment is built, and checking it costs per field;
   # so the per-host cost of the mints does not grow with `w` unless a mint checks it again. Every
   # reached instance's `nixos` is read; the value is how many were read, 2 per host.
-  mintWidth =
+  # `mint-defs` is the same fleet at 2 hosts with `k` such aspects (`n` is `"<k>:<w>"`): what is paid
+  # once per aspect, as the relation's definition table (`defsOf`) is, grows with `w` per aspect.
+  mintWidth = mintFleet (builtins.match "([0-9]+):([0-9]+)" n) false;
+  mintDefs = mintFleet (
     let
-      hw = builtins.match "([0-9]+):([0-9]+)" n;
+      m = builtins.match "([0-9]+):([0-9]+)" n;
+    in
+    if m == null then
+      null
+    else
+      [
+        "2"
+        (builtins.elemAt m 1)
+        (builtins.elemAt m 0)
+      ]
+  ) true;
+  mintFleet =
+    hw: many:
+    let
+      names =
+        if many then
+          builtins.genList (i: "main${toString i}") (builtins.fromJSON (builtins.elemAt hw 2))
+        else
+          [ "main" ];
       hosts = builtins.genList (i: "h${toString i}") (builtins.fromJSON (builtins.elemAt hw 0));
       wide =
         tag:
@@ -242,13 +263,17 @@ let
       S = ga.mkAspectSchema { inherit (cnf) nodeKinds keySemantics; };
       user = ga.guard (ga.pred.all [ (ga.pred.has "user") ]);
       as =
-        (spiedDoored.evalModuleTree { } [
-          { options.schema = S.schemaOption; }
-          (S.mkAspectModule { })
-          { config.aspects.main = user ({ nixos.marks = [ "k" ]; } // wide "k"); }
-          { config.aspects.main = user ({ nixos.marks = [ "q" ]; } // wide "q"); }
-        ]).config.aspects;
-      member = (ga.graphFacts cnf as).nodeIdOf.main;
+        (spiedDoored.evalModuleTree { } (
+          [
+            { options.schema = S.schemaOption; }
+            (S.mkAspectModule { })
+          ]
+          ++ builtins.concatMap (a: [
+            { config.aspects.${a} = user ({ nixos.marks = [ "k" ]; } // wide "k"); }
+            { config.aspects.${a} = user ({ nixos.marks = [ "q" ]; } // wide "q"); }
+          ]) names
+        )).config.aspects;
+      facts = ga.graphFacts cnf as;
       rel =
         ga.instancesFor cnf as
           {
@@ -270,22 +295,24 @@ let
               map (h: {
                 name = h;
                 value = {
-                  members = [ member ];
+                  members = map (a: facts.nodeIdOf.${a}) names;
                   sources.host = entity h;
                 };
               }) hosts
             )
           );
       reads = builtins.concatMap (
-        h: map (i: rel.vertices.${i}.entry.nixos or null) rel.reaches.${h}.main
+        h:
+        builtins.concatMap (a: map (i: rel.vertices.${i}.entry.nixos or null) rel.reaches.${h}.${a}) names
       ) hosts;
     in
     if hw == null then
-      throw "mint-width: n must be \"<hosts>:<width>\", got `${n}`"
+      throw "mint-width/mint-defs: n must be two numbers, \"<hosts>:<width>\" or \"<aspects>:<width>\", got `${n}`"
     else
       builtins.deepSeq reads (builtins.length reads);
   cells = {
     mint-width = mintWidth;
+    mint-defs = mintDefs;
     # den-hoag-7z9yc (b): the aspect modules are asked about such an aspect once, whatever the number of
     # hosts. A module that writes no class is enough to be asked. `-none` is the control without
     # modules: no instance asks, so the difference is the asking alone.
