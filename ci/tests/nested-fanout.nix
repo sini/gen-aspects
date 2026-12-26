@@ -259,6 +259,52 @@ let
 in
 {
   flake.tests.nested-fanout = {
+    # S3c / Q1: outerN receives only host a. The reading node's unrelated
+    # site still restricts the meet. The same vertex at n reaches both users.
+    test-vertex-keeps-the-readers-independent-root =
+      let
+        cnf = cnfOf true;
+        r =
+          aspects.instancesFor cnf (treeOf cnf)
+            {
+              inherit suppliers;
+              containment = containment // {
+                s0 = rec0 null "site" "s0";
+              };
+            }
+            {
+              n = {
+                members = [ "outerN" ];
+                sources = nodes.n;
+              };
+              held = {
+                members = [ "outerN" ];
+                sources = nodes.n // {
+                  site = src "s0";
+                };
+              };
+            };
+      in
+      {
+        expr = {
+          alone = nestedOf r "n" "outerN@a";
+          held = nestedOf r "held" "outerN@a";
+          roots = r.innermost.held;
+          same = r.reaches.n.outerN == r.reaches.held.outerN;
+        };
+        expected = {
+          alone.innerN = [
+            "innerN@u1"
+            "innerN@u2"
+          ];
+          held = { };
+          roots = [
+            "a"
+            "s0"
+          ];
+          same = true;
+        };
+      };
     test-node-agreement-is-independent-of-key-order =
       let
         door = import ../node-door.nix { inherit aspects genIdentity; };
