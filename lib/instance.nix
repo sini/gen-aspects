@@ -726,7 +726,10 @@ let
       # whose condition reads `config.<a class>` or `config.includes` is asked without them. Asked
       # so, one evaluation answers every class (`fromModules`). Where no instance at the scope says
       # anything but its classes and its list, that evaluation is the aspect's, shared by every such
-      # scope (`bareOf`); where one says more (a `description`, `meta`, a nested key), the scope's own.
+      # scope (`bareOf`). Where they say more (any key but a class and `includes`: a `description`,
+      # `meta`, a facet, a nested key), scopes whose instances say the same, as first-order data, share
+      # one (`byResidual`); a scope whose instances say something else, or something no value can key
+      # (a function, a path, a float), is asked alone.
       mergedWith =
         a: vs:
         (aspectType cnf).merge (nodeData.${a}.meta.loc or [ "<guard-carrier>" ]) (
@@ -792,10 +795,64 @@ let
       # modules are asked about the aspect as the scope's instances make it.
       bareOf = builtins.mapAttrs (a: _: mergedWith a [ { } ]) nodeData;
       sayNothing = ms: builtins.all (x: x == { }) (seen ms);
+      # What the instances at the scope say beyond their classes and their lists, with the entries that
+      # say nothing dropped (a `{ }` definition defines nothing). The evaluation is a function of the
+      # aspect and of this alone, so two scopes with an equal residual ask the same question. Where it is
+      # first-order data (strings, ints, bools, null, and lists and attrsets of them, no derivation),
+      # `toJSON` is injective on it, and its digest keys the one evaluation those scopes share. Anything
+      # else, or a residual whose forcing throws, has no key and is asked at its own scope.
+      residualOf = ms: builtins.filter (x: x != { }) (seen ms);
+      firstOrder =
+        v:
+        let
+          t = builtins.typeOf v;
+        in
+        if t == "string" || t == "int" || t == "bool" || t == "null" then
+          true
+        else if t == "list" then
+          builtins.all firstOrder v
+        else if t == "set" then
+          !(v ? outPath) && builtins.all firstOrder (builtins.attrValues v)
+        else
+          false;
+      residualKey =
+        r:
+        let
+          k = builtins.tryEval (
+            if firstOrder r then builtins.hashString "sha256" (builtins.toJSON r) else null
+          );
+        in
+        if k.success then k.value else null;
+      # per aspect, one evaluation per distinct residual key, over the refusing instances the relation
+      # holds; equal keys name one entry, so every scope with that residual reads the same thunk
+      byResidual =
+        builtins.mapAttrs
+          (
+            a: vs:
+            builtins.listToAttrs (
+              map (v: {
+                name = v.residual.key;
+                value = mergedWith a (v.residual.value ++ [ { } ]);
+              }) vs
+            )
+          )
+          (
+            builtins.groupBy (v: v.aspect) (
+              builtins.filter (v: v ? residual && v.residual.key != null) (builtins.attrValues final.seen)
+            )
+          );
       lostAtScope =
         a: ms:
         let
-          e = if sayNothing ms then bareOf.${a} else mergedWith a (seen ms ++ [ { } ]);
+          r = residualOf ms;
+          k = residualKey r;
+          e =
+            if sayNothing ms then
+              bareOf.${a}
+            else if k != null then
+              byResidual.${a}.${k}
+            else
+              mergedWith a (seen ms ++ [ { } ]);
           dropped =
             key:
             let
@@ -837,6 +894,10 @@ let
         in
         {
           inherit (m) id formals;
+          residual = rec {
+            value = residualOf ms;
+            key = if sayNothing ms then null else residualKey value;
+          };
           entry = {
             includes = [ ];
           }

@@ -101,6 +101,64 @@ let
       aspectModules = modules;
       modules = map (d: { config.aspects = d; }) defs;
     }).config.aspects;
+  # `g0` and `g1` each hold one user, `u0` and `u1`: two scopes no user's definition holds at, each with
+  # its own user. `relationApart modules defs` is the relation at both.
+  apart = {
+    g0 = {
+      key = "host";
+      parent = null;
+    };
+    g1 = {
+      key = "host";
+      parent = null;
+    };
+    u0 = {
+      key = "user";
+      parent = "g0";
+    };
+    u1 = {
+      key = "user";
+      parent = "g1";
+    };
+  };
+  relationApart =
+    modules: defs:
+    let
+      cnf' = cnf // {
+        aspectModules = modules;
+      };
+      values =
+        (mkSchemaEval {
+          inherit (cnf') nodeKinds keySemantics aspectModules;
+          modules = map (d: { config.aspects = d; }) defs;
+        }).config.aspects;
+      member = (aspects.graphFacts cnf' values).nodeIdOf.main;
+    in
+    aspects.instancesFor cnf' values
+      {
+        suppliers = builtins.listToAttrs (
+          map (n: {
+            name = src n;
+            value.${apart.${n}.key} = n;
+          }) (builtins.attrNames apart)
+        );
+        containment = builtins.mapAttrs (n: e: {
+          inherit (e) parent key;
+          identity = src n;
+          marked = false;
+          bindings = { };
+        }) apart;
+      }
+      {
+        g0 = {
+          members = [ member ];
+          sources.host = src "g0";
+        };
+        g1 = {
+          members = [ member ];
+          sources.host = src "g1";
+        };
+      };
   # what an instance was given, as names
   whom =
     r: i:
@@ -512,6 +570,71 @@ in
             reached = true;
             given = "h1";
             mints = [ "host" ];
+          };
+        };
+      };
+    };
+    # A MODULE READS WHAT EACH SCOPE'S INSTANCES SAY. Where the definitions say more than their classes
+    # and their list, scopes whose instances say the same share one evaluation of the aspect modules, and
+    # scopes whose instances say different things do not. `g0` and `g1` each hold one user, and each
+    # definition is for one of them and says a description: of its user (`own`) or the same for both
+    # (`same`). The module writes nixos M where the description is `target`. Each row: does reading nixos at the host refuse.
+    # RED with one evaluation shared by every such scope (`own.u1.g1` false, or `own.u0.g0`).
+    test-a-module-reads-what-each-scope-says = {
+      expr =
+        let
+          refuses =
+            said: target:
+            let
+              module =
+                { config, name, ... }:
+                {
+                  nixos = genMerge.mkIf (name == "main" && config.description == target) { marks = [ "M" ]; };
+                };
+              r = relationApart [ module ] (main [
+                (forUser "u0" ({ description = said "u0"; } // mark "k"))
+                (forUser "u1" ({ description = said "u1"; } // mark "q"))
+              ]);
+            in
+            builtins.mapAttrs (
+              _: e:
+              !(builtins.tryEval (
+                builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+              )).success
+            ) r.reaches;
+          forUser = u: guard (pred.eq [ "user" ] u);
+          own = u: "for ${u}";
+          same = _: "for all";
+        in
+        {
+          own = {
+            u0 = refuses own "for u0";
+            u1 = refuses own "for u1";
+          };
+          same = {
+            all = refuses same "for all";
+            none = refuses same "for u0";
+          };
+        };
+      expected = {
+        own = {
+          u0 = {
+            g0 = true;
+            g1 = false;
+          };
+          u1 = {
+            g0 = false;
+            g1 = true;
+          };
+        };
+        same = {
+          all = {
+            g0 = true;
+            g1 = true;
+          };
+          none = {
+            g0 = false;
+            g1 = false;
           };
         };
       };

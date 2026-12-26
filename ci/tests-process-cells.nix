@@ -140,11 +140,11 @@ let
     else
       builtins.deepSeq targets (builtins.length targets);
   # den-hoag-7z9yc (b): n hosts of two users each, one aspect of two definitions that are functions of
-  # the user and say nothing but their class, so no definition holds at any host and every host carries
-  # the instance that asks the aspect modules (`modules`) about the aspect. Every reached instance's
-  # `nixos` is read; the value is how many were read.
+  # the user, so no definition holds at any host and every host carries the instance that asks the
+  # aspect modules (`modules`) about the aspect. The first definition says `said` besides its class
+  # (`{ }`: nothing else). Every reached instance's `nixos` is read; the value is how many were read.
   unheldQuestion =
-    modules:
+    modules: said:
     let
       hosts = builtins.genList (i: "h${toString i}") (builtins.fromJSON n);
       entity = x: identity.hashIdentity "entity" [ "name" ] (_: x);
@@ -187,7 +187,7 @@ let
         (spiedDoored.evalModuleTree { } [
           { options.schema = S.schemaOption; }
           (S.mkAspectModule { })
-          { config.aspects.main = user { nixos.marks = [ "k" ]; }; }
+          { config.aspects.main = user ({ nixos.marks = [ "k" ]; } // said); }
           { config.aspects.main = user { nixos.marks = [ "q" ]; }; }
         ]).config.aspects;
       member = (ga.graphFacts cnf as).nodeIdOf.main;
@@ -476,8 +476,12 @@ let
     # den-hoag-7z9yc (b): the aspect modules are asked about such an aspect once, whatever the number of
     # hosts. A module that writes no class is enough to be asked. `-none` is the control without
     # modules: no instance asks, so the difference is the asking alone.
-    unheld-question = unheldQuestion [ ({ name, ... }: { }) ];
-    unheld-question-none = unheldQuestion [ ];
+    unheld-question = unheldQuestion [ ({ name, ... }: { }) ] { };
+    unheld-question-none = unheldQuestion [ ] { };
+    # The same where the first definition also says a description, the same at every host: hosts whose
+    # instances say the same share one evaluation.
+    unheld-question-said = unheldQuestion [ ({ name, ... }: { }) ] { description = "said"; };
+    unheld-question-said-none = unheldQuestion [ ] { description = "said"; };
     # Every reader holds h and its child ann. Only ann's env can agree.
     node-door-chain =
       let

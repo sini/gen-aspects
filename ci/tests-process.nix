@@ -130,12 +130,16 @@
             evals=$(traced)
             [ "$evals" -gt 0 ] || die "$1" "n=$2: could not measure, the spy counted no evaluation"
           }
-          for k in 2 8; do
-            questionAt unheld-question "$k" $((3 * k)); q=$evals
-            questionAt unheld-question-none "$k" $((2 * k)); c=$evals
-            echo "unheld-question: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
-            [ $((q - c)) -eq 1 ] \
-              || die unheld-question "the aspect modules are asked $((q - c)) times at $k hosts, not once per aspect ($q with them, $c without)"
+          # `-said`: the first definition also says a description, the same at every host, so every host's
+          # instances say the same, and those hosts share one evaluation too.
+          for arm in unheld-question unheld-question-said; do
+            for k in 2 8; do
+              questionAt "$arm" "$k" $((3 * k)); q=$evals
+              questionAt "$arm-none" "$k" $((2 * k)); c=$evals
+              echo "$arm: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
+              [ $((q - c)) -eq 1 ] \
+                || die "$arm" "the aspect modules are asked $((q - c)) times at $k hosts, not once for what the instances say ($q with them, $c without)"
+            done
           done
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
