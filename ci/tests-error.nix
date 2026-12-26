@@ -1085,16 +1085,36 @@ in
           refusals.missingField "gen-aspects.instancesFor (node 'a')" [ "members" "sources" ] "sources"
         )
       );
+      test-scope-lookup-conflict = thrown (relWith (sup // { ${entity "h2"}.host = "h2"; }) (
+        ok
+        // {
+          lookup.host = entity "h2";
+        }
+      )) (at "`lookup` and `sources` disagree on `host`.");
+      test-scope-malformed-lookup = thrown (rel (ok // { lookup = [ ]; })) (
+        at "`lookup` must be an attrset mapping each context key to its supplier's identity, not a list."
+      );
+      test-scope-lookup-unsupplied = thrown (rel (ok // { lookup.user = entity "missing"; })) (
+        at (unsupplied "user")
+      );
       test-scope-unknown-field = thrown (rel (ok // { extra = 1; })) (
         exactly (
-          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [ "members" "sources" ] "extra"
+          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [
+            "members"
+            "sources"
+            "lookup"
+          ] "extra"
         )
       );
       # R-10. The retired per-tuple `context` refuses through the closed-field door, with no tombstone.
       # RED (at bcc1329): `context` is accepted beside `sources`.
       test-scope-context-retired = thrown (rel (ok // { context.host = "h1"; })) (
         exactly (
-          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [ "members" "sources" ] "context"
+          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [
+            "members"
+            "sources"
+            "lookup"
+          ] "context"
         )
       );
       # R-10. The supplier door: a source with no `suppliers` entry, an entry lacking the key, and a
@@ -1114,7 +1134,11 @@ in
       # `{ suppliers; containment; }` record since den-hoag-7gp66 P2 L5, admitted (R5's stated price).
       test-scope-descendants-retired = thrown (rel (ok // { descendants = [ ]; })) (
         exactly (
-          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [ "members" "sources" ] "descendants"
+          refusals.unknownOption "gen-aspects.instancesFor (node 'a')" [
+            "members"
+            "sources"
+            "lookup"
+          ] "descendants"
         )
       );
       # OMIT: `containment` is required (`{ }` when there is none).
