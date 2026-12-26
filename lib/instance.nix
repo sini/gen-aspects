@@ -118,7 +118,11 @@ let
       fragments = if carrier then value.fragments else [ ];
       at = "aspect `${prelude.concatStringsSep "." (value.meta.loc or [ "<guard-carrier>" ])}`";
       # A first-order guard (or a carrier's record fragment) receives the coordinates it READS, derived
-      # from its terms (design Section 3, the instance rule), that the context supplies.
+      # from its terms (design Section 3, the instance rule), that the context supplies. A record
+      # fragment's guard is checked once, where the fragment is built (`lib/types.nix` `toFragment`, under
+      # the aspect type's vocabulary), and the fragment holds that checked record as `guard`: the mint
+      # reads it there, as the firing does (`lib/guard.nix` `dischargeFragment` and the carrier's `takes`),
+      # so the instance's formals and its firing read one checked record, and no mint checks it again.
       readsOf =
         g:
         builtins.filter (k: context ? ${k}) (
@@ -131,9 +135,9 @@ let
           readsOf value
         else
           builtins.attrNames (
-            prelude.genAttrs (builtins.concatMap readsOf (builtins.filter (f: f.kind == "record") fragments)) (
-              _: null
-            )
+            prelude.genAttrs (builtins.concatMap (f: readsOf f.guard) (
+              builtins.filter (f: f.kind == "record") fragments
+            )) (_: null)
           );
       missing = builtins.filter (k: !(sources ? ${k})) received;
       notIdentity = builtins.filter (k: kindOf sources.${k} == null) received;
@@ -662,15 +666,10 @@ let
       classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
         builtins.attrNames cnf.keySemantics
       );
+      # Each definition's checked guard, the record its fragment was built with (`readsOf`, above), or
+      # `null` for an unconditional definition.
       defsOf = builtins.mapAttrs (
-        _: v:
-        map (
-          f:
-          if f.kind == "record" then
-            GT.checkGuardIn null [ "<fragment>" ] cnf "a definition" (f // { __guard = true; })
-          else
-            null
-        ) v.fragments
+        _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) nodeData);
       holdsIn = t: g: g == null || GT.holds cnf t.context g;
       crossesFor =
