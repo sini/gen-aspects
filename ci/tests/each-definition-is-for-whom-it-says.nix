@@ -4,12 +4,15 @@
 # and `bob`, `ann` holds the dot `mail`; `h0` holds nobody.
 {
   aspects,
+  genAlgebra,
+  genIdentity,
   genMerge,
   mkSchemaEval,
   ...
 }:
 let
   inherit (aspects) guard pred;
+  t = (genAlgebra.term genIdentity.hashIdentity).term;
   src = n: "entity:${builtins.hashString "sha256" n}";
   entities = {
     h0 = {
@@ -93,6 +96,101 @@ let
           sources.host = src "h1";
         };
       };
+  # the aspects `relationWith modules defs` is built from
+  aspectsWith =
+    modules: defs:
+    (mkSchemaEval {
+      inherit (cnf) nodeKinds keySemantics;
+      aspectModules = modules;
+      modules = map (d: { config.aspects = d; }) defs;
+    }).config.aspects;
+  # `g0` and `g1` each hold one user, `u0` and `u1`: two scopes no user's definition holds at, each with
+  # its own user. `relationApart modules defs` is the relation at both.
+  apart = {
+    g0 = {
+      key = "host";
+      parent = null;
+    };
+    g1 = {
+      key = "host";
+      parent = null;
+    };
+    u0 = {
+      key = "user";
+      parent = "g0";
+    };
+    u1 = {
+      key = "user";
+      parent = "g1";
+    };
+  };
+  relationApart =
+    modules: defs:
+    let
+      cnf' = cnf // {
+        aspectModules = modules;
+      };
+      values =
+        (mkSchemaEval {
+          inherit (cnf') nodeKinds keySemantics aspectModules;
+          modules = map (d: { config.aspects = d; }) defs;
+        }).config.aspects;
+      member = (aspects.graphFacts cnf' values).nodeIdOf.main;
+    in
+    aspects.instancesFor cnf' values
+      {
+        suppliers = builtins.listToAttrs (
+          map (n: {
+            name = src n;
+            value.${apart.${n}.key} = n;
+          }) (builtins.attrNames apart)
+        );
+        containment = builtins.mapAttrs (n: e: {
+          inherit (e) parent key;
+          identity = src n;
+          marked = false;
+          bindings = { };
+        }) apart;
+      }
+      {
+        g0 = {
+          members = [ member ];
+          sources.host = src "g0";
+        };
+        g1 = {
+          members = [ member ];
+          sources.host = src "g1";
+        };
+      };
+  # for each of `g0` and `g1`: does reading nixos of the instances there refuse, with `module` beside `defs`
+  readsAt =
+    module: defs:
+    let
+      r = relationApart [ module ] (main defs);
+    in
+    builtins.mapAttrs (
+      _: e:
+      !(builtins.tryEval (
+        builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+      )).success
+    ) r.reaches;
+  # for each of `g0` and `g1`: does reading nixos there refuse, with `modules` beside a definition of `u0`
+  # and one of `u1`'s
+  readsAt' =
+    modules:
+    let
+      r = relationApart modules (main [
+        (forUser "u0" (mark "k"))
+        (forUser "u1" (mark "q"))
+      ]);
+    in
+    builtins.mapAttrs (
+      _: e:
+      !(builtins.tryEval (
+        builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) (e.main or [ ])) null
+      )).success
+    ) r.reaches;
+  forUser = u: guard (pred.eq [ "user" ] u);
   # what an instance was given, as names
   whom =
     r: i:
@@ -419,6 +517,331 @@ in
           beside = both false;
           once = both false;
           without = both false;
+        };
+    };
+    # THE REFUSING INSTANCE IS THE MINT'S. Its formals are read off the definitions' guards as the
+    # relation already checked them, so it receives what the definitions read that the scope binds,
+    # by the identity that supplied it, and its id is the one `instanceOf` mints for the aspect at
+    # that scope. Definitions of the user (U) receive nothing at a host; definitions of the host and
+    # the user (HU) receive the host. Each row: is the mint's instance among the reach's, and what
+    # it was given. RED with the formals read without the scope (U throws on the user it does not
+    # bind) or with none (HU's id and formals part from the mint's).
+    test-the-refusing-instance-is-the-mints = {
+      expr =
+        let
+          module =
+            { name, ... }:
+            {
+              nixos = genMerge.mkIf (name == "main") { marks = [ "M" ]; };
+            };
+          at =
+            ds:
+            let
+              r = relationWith [ module ] (main ds);
+              values = aspectsWith [ module ] (main ds);
+              cnf' = cnf // {
+                aspectModules = [ module ];
+              };
+              mint =
+                h:
+                let
+                  sources.host = src h;
+                in
+                aspects.instanceOf cnf' { } {
+                  aspect = "${
+                    aspects.aspectId [ ] values.main
+                  }/unheld/${builtins.hashString "sha256" (builtins.toJSON sources)}";
+                  context.host = h;
+                  inherit sources;
+                } values.main;
+            in
+            builtins.mapAttrs (
+              h: e:
+              let
+                m = mint h;
+              in
+              {
+                reached = builtins.elem m.id (e.main or [ ]);
+                given = if r.vertices ? ${m.id} then whom r m.id else null;
+                mints = builtins.attrNames m.formals;
+              }
+            ) r.reaches;
+          u = n: has [ "user" ] (mark n);
+          hu = n: has [ "host" "user" ] (mark n);
+        in
+        {
+          u = at [
+            (u "k")
+            (u "q")
+          ];
+          hu = at [
+            (hu "k")
+            (u "q")
+          ];
+        };
+      expected = {
+        u = {
+          h0 = {
+            reached = true;
+            given = "";
+            mints = [ ];
+          };
+          h1 = {
+            reached = true;
+            given = "";
+            mints = [ ];
+          };
+        };
+        hu = {
+          h0 = {
+            reached = true;
+            given = "h0";
+            mints = [ "host" ];
+          };
+          h1 = {
+            reached = true;
+            given = "h1";
+            mints = [ "host" ];
+          };
+        };
+      };
+    };
+    # A MODULE READS WHAT EACH SCOPE'S INSTANCES SAY. Where the definitions say more than their classes
+    # and their list, scopes share one evaluation of the aspect modules only where their instances are
+    # the same definitions, written as plain data. `g0` and `g1` each hold one user. `own`: the users'
+    # definition says a description that reads its user (an authored term); `same`: it says the same
+    # plain description for both. The module writes nixos M where the description is `target`. Each
+    # row: does reading nixos at the host refuse. RED with one evaluation shared by every such scope
+    # (`own.u1.g1` false, or `own.u0.g0`).
+    test-a-module-reads-what-each-scope-says = {
+      expr =
+        let
+          refuses =
+            said: target:
+            readsAt
+              (
+                { config, name, ... }:
+                {
+                  nixos = genMerge.mkIf (name == "main" && config.description == target) { marks = [ "M" ]; };
+                }
+              )
+              [
+                (has [ "user" ] ({ description = said; } // mark "k"))
+                (has [ "user" ] (mark "q"))
+              ];
+          own = t.concat [
+            (t.lit "for ")
+            (t.readCtx "user" [ ])
+          ];
+        in
+        {
+          own = {
+            u0 = refuses own "for u0";
+            u1 = refuses own "for u1";
+          };
+          same = {
+            all = refuses "for all" "for all";
+            none = refuses "for all" "for u0";
+          };
+        };
+      expected = {
+        own = {
+          u0 = {
+            g0 = true;
+            g1 = false;
+          };
+          u1 = {
+            g0 = false;
+            g1 = true;
+          };
+        };
+        same = {
+          all = {
+            g0 = true;
+            g1 = true;
+          };
+          none = {
+            g0 = false;
+            g1 = false;
+          };
+        };
+      };
+    };
+    # A STRING KEEPS ITS CONTEXT. Two definitions, one for each user, say descriptions of the same
+    # characters that refer to different store paths (two files of this suite). The module writes
+    # nixos M where the description refers to the first path, so only `g0` refuses. RED where the two
+    # are taken for one by their characters (`toJSON` and a digest drop the context): one host reads
+    # the other's answer.
+    test-a-shared-answer-keeps-string-context = {
+      expr =
+        let
+          # the same characters, with the context of a store path each: two files of this suite
+          ctx = p: builtins.appendContext "same" (builtins.getContext p);
+          first = "${./each-definition-is-for-whom-it-says.nix}";
+          second = "${./instances.nix}";
+        in
+        readsAt
+          (
+            { config, name, ... }:
+            {
+              nixos = genMerge.mkIf (
+                name == "main"
+                &&
+                  builtins.attrNames (builtins.getContext config.description)
+                  == builtins.attrNames (builtins.getContext first)
+              ) { marks = [ "M" ]; };
+            }
+          )
+          [
+            (forUser "u0" ({ description = ctx first; } // mark "k"))
+            (forUser "u1" ({ description = ctx second; } // mark "q"))
+          ];
+      expected = {
+        g0 = true;
+        g1 = false;
+      };
+    };
+    # AN ASPECT MODULE THAT DEFINES NOTHING MINTS NO ASKING VERTEX. Every aspect module declares an
+    # option and defines nothing (`decl`, the shape of gen-rules' `lambdasMount`), beside definitions
+    # that are functions of the user. There is nothing to ask, so each host reaches what it reaches
+    # with no aspect module at all (`none`): the users' instances, and at `h0`, which holds nobody,
+    # nothing. A module that writes still mints the asking instance (`writes`). RED where an inert
+    # module mints it (`inert` as `writes`), or where a writing one does not.
+    test-an-inert-module-mints-no-asking-vertex = {
+      expr =
+        let
+          ds = main [
+            (has [ "user" ] (mark "k"))
+            (has [ "user" ] (mark "q"))
+          ];
+          decl = {
+            key = "decl";
+            options.tag = genMerge.mkOption { default = "t"; };
+          };
+          at =
+            modules:
+            let
+              r = relationWith modules ds;
+            in
+            {
+              reached = reached r;
+              refuses = builtins.mapAttrs (
+                _: e:
+                !(builtins.tryEval (builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos) (e.main or [ ])) null))
+                .success
+              ) r.reaches;
+            };
+        in
+        {
+          inert = at [ decl ];
+          writes = at [ ({ name, ... }: { }) ];
+          none = (at [ ]).reached;
+        };
+      expected =
+        let
+          kept = {
+            reached = {
+              h0 = [ "" ];
+              h1 = [
+                ""
+                "ann"
+                "bob"
+              ];
+            };
+            refuses = {
+              h0 = false;
+              h1 = false;
+            };
+          };
+        in
+        {
+          inert = {
+            reached = {
+              h0 = [ ];
+              h1 = [
+                "ann"
+                "bob"
+              ];
+            };
+            refuses = {
+              h0 = false;
+              h1 = false;
+            };
+          };
+          writes = kept;
+          none = {
+            h0 = [ ];
+            h1 = [
+              "ann"
+              "bob"
+            ];
+          };
+        };
+    };
+    # AN OPTION ONE MODULE DECLARES STAYS LIVE FOR THE MODULE THAT READS IT. `decl` declares `flag`
+    # (default true) and defines nothing; the reading module writes nixos F where `flag` holds. The
+    # modules are asked together, so both hosts refuse. RED where only the modules that define are
+    # evaluated (`flag` undeclared there: no F, so no host refuses).
+    test-an-option-one-module-declares-stays-live = {
+      expr = readsAt' [
+        {
+          key = "decl";
+          options.flag = genMerge.mkOption { default = true; };
+        }
+        (
+          { config, ... }:
+          {
+            nixos = genMerge.mkIf (config.flag or false) { marks = [ "F" ]; };
+          }
+        )
+      ];
+      expected = {
+        g0 = true;
+        g1 = true;
+      };
+    };
+    # A MODULE THAT WRITES IS NOT INERT, whatever else it declares. Beside `decl`, a module writes nixos
+    # as shorthand, under `config`, or through `imports`; each host's reach refuses. RED where a module
+    # is classed inert by its top-level names alone (`config`, `imports`), or for being an attrset.
+    test-a-module-that-writes-is-not-inert = {
+      expr =
+        let
+          decl = {
+            key = "decl";
+            options.tag = genMerge.mkOption { default = "t"; };
+          };
+        in
+        builtins.mapAttrs
+          (
+            _: m:
+            readsAt' [
+              decl
+              m
+            ]
+          )
+          {
+            shorthand.nixos.marks = [ "Z" ];
+            config = {
+              key = "c";
+              options.tag2 = genMerge.mkOption { default = "x"; };
+              config.nixos.marks = [ "C" ];
+            };
+            imports = {
+              key = "i";
+              imports = [ { nixos.marks = [ "I" ]; } ];
+            };
+          };
+      expected =
+        let
+          both = {
+            g0 = true;
+            g1 = true;
+          };
+        in
+        {
+          shorthand = both;
+          config = both;
+          imports = both;
         };
     };
   };
