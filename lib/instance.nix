@@ -257,6 +257,30 @@ let
             # derived, never handed (gate C-1): one source names one value per key
             context = builtins.mapAttrs (k: src: suppliers.${src}.${k}) r.sources;
           };
+      # A lookup supplies a direct argument. Only sources declare independent
+      # holds. Check both maps before merging so a bad overlapping entry cannot
+      # disappear behind the authoritative hold. Values stay lazy in suppliers.
+      withLookup =
+        door: r:
+        let
+          held = tupleOf door { inherit (r) sources; };
+          extra = tupleOf door { sources = r.lookup; };
+          overlap = builtins.intersectAttrs held.sources extra.sources;
+          conflict = builtins.filter (k: held.sources.${k} != extra.sources.${k}) (
+            builtins.attrNames overlap
+          );
+        in
+        if !(builtins.isAttrs r.lookup) then
+          throw "${door}: `lookup` must be an attrset mapping each context key to its supplier's identity, not a ${builtins.typeOf r.lookup}."
+        else if conflict != [ ] then
+          throw "${door}: `lookup` and `sources` disagree on `${builtins.head conflict}`."
+        else
+          {
+            sources = extra.sources // held.sources;
+            context = extra.context // held.context;
+            holds = held.sources;
+            lookupOnly = builtins.attrNames (builtins.removeAttrs extra.sources (builtins.attrNames overlap));
+          };
       scopeOf =
         n: s:
         let
@@ -266,6 +290,7 @@ let
               [
                 "members"
                 "sources"
+                "lookup"
               ]
               (
                 prelude.checkRequired door [
@@ -284,8 +309,8 @@ let
           } is not a node of this tree; a member is a `graphFacts` node id (resolve a local key through `nodeIdOf`)."
         else
           let
-            t = tupleOf door { inherit (r) sources; };
-            io = innerOf t.sources;
+            t = if r ? lookup then withLookup door r else tupleOf door { inherit (r) sources; };
+            io = innerOf (t.holds or t.sources);
             ds = neighbourhood door t io;
             # An ancestor is already represented in its descendant's coordinate.
             # Unrelated chains cannot shadow one another, even at unequal depths.
@@ -307,7 +332,7 @@ let
                 inherit (r) members;
                 inherit (io) inner;
                 # crosses asks only which names are bound, never for a winning source.
-                bound = builtins.zipAttrsWith (_: _: true) ([ t.sources ] ++ coordinates);
+                bound = builtins.zipAttrsWith (_: _: true) ([ (t.holds or t.sources) ] ++ coordinates);
                 descendants = ds;
               }
             );
@@ -1077,7 +1102,11 @@ let
           # the levels already crossed are the reading node's, never the vertex's
           bound = sc.${n}.bound;
           descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" t (
-            innerOf t.sources
+            # One vertex can be read at nodes with different holds. Use this
+            # receiver's declared roles even if the vertex read a lookup itself.
+            innerOf (
+              if sc.${n} ? lookupOnly then builtins.removeAttrs t.sources sc.${n}.lookupOnly else t.sources
+            )
           );
         };
       childrenOf = s: v: builtins.concatMap (mintsAt s) v.params;
@@ -1308,7 +1337,7 @@ in
   # THE INSTANCE RELATION (den-hoag-0cmbt spec §2.6, owner-ruled C1; den-hoag-8g2rn): `instancesFor cnf
   # aspects { suppliers; containment; } scopes`,
   #   suppliers   = { <source identity> = { <key> = <value>; … }; … }
-  #   scopes      = { <node> = { members; sources; }; }
+  #   scopes      = { <node> = { members; sources; lookup ? {}; }; }
   #   containment = { <identifier> = { parent; key; identity; marked; bindings; }; }
   #   ⇒ { vertices.<iid> = { formals; entry; scope; };          one content cell per instance id
   #       instantiates.<iid> = [ <aspect> ];               instance → declaration, exactly one
@@ -1459,7 +1488,7 @@ in
   # THE DOORS, each a catchable `throw` naming the node, containment entity or include position:
   # a placed guard has no node at a repeated sighting of a named include; the input is not
   # `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` is not an attrset; a
-  # scope is not `{ members; sources; }` (the retired `context` and `descendants` are unknown fields);
+  # scope is not `{ members; sources; lookup ? {}; }` (the retired `context` and `descendants` are unknown fields);
   # `members` is not a list or names an id that is not a node of this tree; `sources` is not an
   # attrset; a containment record is not exactly `{ parent; key; identity; marked; bindings; }`, its
   # `parent` neither null nor an identifier, its `key` not a string, its `bindings` not an attrset, its
