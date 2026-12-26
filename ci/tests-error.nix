@@ -123,6 +123,22 @@ in
     test-all-slashes = cell "///" "the string \"///\", which has no non-empty segment";
   };
 
+  flake.testsError.include-envelope.test-throwing-lookup-names-site = {
+    expr =
+      (builtins.head (
+        aspects.includeSitesOfInstance { elementSemantics.activate = throw "poison"; } { } {
+          vertices.receiver.entry = {
+            key = "source";
+            includes = [ { __includeElement.activate = throw "payload"; } ];
+          };
+        } "receiver"
+      )).kind;
+    expectedError = {
+      type = "ThrownError";
+      msg = exactly ''gen-aspects: source, include position 0: invalid or unsupported __includeElement alternatives ["activate"], fields ["__includeElement"]'';
+    };
+  };
+
   # den-hoag-2ejx: a malformed keySemantics category refuses BY NAME at the key that carries it, and
   # only there (an unrelated aspect's `name` read returns; ci/tests/key-semantics.nix (7)).
   flake.testsError.key-semantics-lazy-refusal.test-carrier-bad-category = {

@@ -123,10 +123,8 @@ let
   # The live counterpart to `forbidden`: the name this library reaches for where a tether would reach
   # for nixpkgs lib. gen-prelude exists precisely so its consumers can drop `nixpkgs.lib` — its own
   # header states exactly that — so `prelude` is the positive dual of the `lib.`/`lib.types`/
-  # `lib.mkOption` bans above, and not merely some token that happens to be present. Three sources
-  # are outside the list and all three are outside it BY CONSTRUCTION: `lib/cnf.nix`,
-  # `lib/flatten.nix` and `lib/walk.nix` take no injected `prelude`: `lib/cnf.nix` and `lib/walk.nix`
-  # open with `let`, and `lib/flatten.nix` takes only the walk `lib/default.nix` builds. That
+  # `lib.mkOption` bans above. The manifest includes files without a prelude dependency,
+  # such as the include-element decoder. That
   # exclusion is what gives the assertion its teeth — the expected list is a
   # PROPER SUBSET of the manifest, so a read returning one fixed text for every file lands outside it
   # either way: without the token the list collapses toward empty, with it the list swells to every
@@ -172,6 +170,7 @@ in
       "lib/children.nix"
       "lib/cnf.nix"
       "lib/default.nix"
+      "lib/element.nix"
       "lib/facts.nix"
       "lib/flatten.nix"
       "lib/guard-term.nix"
