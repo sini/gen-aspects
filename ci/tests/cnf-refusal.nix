@@ -497,6 +497,7 @@ in
       "aspectModules"
       "closedKeys"
       "collections"
+      "elementSemantics"
       "freeformKeys"
       "keySemantics"
       "metaModules"
