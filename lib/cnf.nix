@@ -78,6 +78,10 @@ let
       default = null;
       regime = "minted";
     };
+    elementSemantics = {
+      default = { };
+      regime = "excluded";
+    };
     freeformKeys = {
       default = [ ];
       regime = "minted";

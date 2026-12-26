@@ -103,6 +103,7 @@ let
     in
     if d.success then d.value else null;
 
+  element = import ./element.nix;
   inherit (import ./path.nix) render escape;
   # `builtins.warn` where the evaluator has it (it honours `abort-on-warn`), a trace otherwise
   # (gen-schema `lib/entry-type.nix`, the same binding).
@@ -626,7 +627,8 @@ rec {
         ix: applied: id: hasParent: parent: p: elem:
         let
           at = prelude.concatStringsSep "." (map toString p);
-          r = resolve id at elem;
+          r =
+            if element.marked elem then element.decode cnf.elementSemantics id p elem else resolve id at elem;
           # A content site names its node (`anon`, below): under a parent that has an identifier,
           # within the depth budget. A static node's content is read off the enumerated sightings
           # (`recAt`), so named content names its CLASS and content inside a class is class-relative;
@@ -878,6 +880,7 @@ rec {
       isContentElem' =
         elem:
         builtins.isAttrs elem
+        && !(element.marked elem)
         # The two structural exceptions of `resolve`, in the same order (den-hoag-04woi).
         && !(
           !(
