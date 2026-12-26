@@ -139,98 +139,6 @@ let
       builtins.deepSeq reach (builtins.deepSeq statics (builtins.length statics))
     else
       builtins.deepSeq targets (builtins.length targets);
-  # den-hoag-7z9yc (b): n hosts of two users each, one aspect of two definitions that are functions of
-  # the user, so no definition holds at any host and every host carries the instance that asks the
-  # aspect modules (`modules`) about the aspect. The first definition says `said` besides its class
-  # (`{ }`: nothing else). Every reached instance's `nixos` is read; the value is how many were read.
-  ownDescription =
-    let
-      t = ((import "${genAspectsAlgebraSrc}/lib").term identity.hashIdentity).term;
-    in
-    t.concat [
-      (t.lit "for ")
-      (t.readCtx "user" [ ])
-    ];
-  unheldQuestion =
-    modules: said:
-    let
-      hosts = builtins.genList (i: "h${toString i}") (builtins.fromJSON n);
-      entity = x: identity.hashIdentity "entity" [ "name" ] (_: x);
-      entities = builtins.listToAttrs (
-        builtins.concatMap (h: [
-          {
-            name = h;
-            value = {
-              key = "host";
-              parent = null;
-            };
-          }
-          {
-            name = "${h}-ann";
-            value = {
-              key = "user";
-              parent = h;
-            };
-          }
-          {
-            name = "${h}-bob";
-            value = {
-              key = "user";
-              parent = h;
-            };
-          }
-        ]) hosts
-      );
-      cnf = {
-        nodeKinds = [
-          "host"
-          "user"
-        ];
-        keySemantics.nixos.category = "class";
-        aspectModules = modules;
-      };
-      S = ga.mkAspectSchema { inherit (cnf) nodeKinds keySemantics aspectModules; };
-      user = ga.guard (ga.pred.all [ (ga.pred.has "user") ]);
-      as =
-        (spiedDoored.evalModuleTree { } [
-          { options.schema = S.schemaOption; }
-          (S.mkAspectModule { })
-          { config.aspects.main = user ({ nixos.marks = [ "k" ]; } // said); }
-          { config.aspects.main = user { nixos.marks = [ "q" ]; }; }
-        ]).config.aspects;
-      member = (ga.graphFacts cnf as).nodeIdOf.main;
-      rel =
-        ga.instancesFor cnf as
-          {
-            suppliers = builtins.listToAttrs (
-              map (x: {
-                name = entity x;
-                value.${entities.${x}.key} = x;
-              }) (builtins.attrNames entities)
-            );
-            containment = builtins.mapAttrs (x: e: {
-              inherit (e) parent key;
-              identity = entity x;
-              marked = false;
-              bindings = { };
-            }) entities;
-          }
-          (
-            builtins.listToAttrs (
-              map (h: {
-                name = h;
-                value = {
-                  members = [ member ];
-                  sources.host = entity h;
-                };
-              }) hosts
-            )
-          );
-      reads = builtins.concatMap (
-        h: map (i: rel.vertices.${i}.entry.nixos or null) rel.reaches.${h}.main
-      ) hosts;
-    in
-    builtins.deepSeq reads (builtins.length reads);
   # One factory: its `name` sits at one source position however often it is called.
   wide = m: k: {
     name = "t";
@@ -481,19 +389,6 @@ let
     };
 
   cells = {
-    # den-hoag-7z9yc (b): the aspect modules are asked about such an aspect once, whatever the number of
-    # hosts. A module that writes no class is enough to be asked. `-none` is the control without
-    # modules: no instance asks, so the difference is the asking alone.
-    unheld-question = unheldQuestion [ ({ name, ... }: { }) ] { };
-    unheld-question-none = unheldQuestion [ ] { };
-    # The same where the first definition also says a description, the same at every host: hosts whose
-    # instances say the same share one evaluation.
-    unheld-question-said = unheldQuestion [ ({ name, ... }: { }) ] { description = "said"; };
-    unheld-question-said-none = unheldQuestion [ ] { description = "said"; };
-    # Where the description reads the user (an authored term), every host's instances say something of
-    # their own: one evaluation per such host, the one each distinct authored context is owed.
-    unheld-question-own = unheldQuestion [ ({ name, ... }: { }) ] { description = ownDescription; };
-    unheld-question-own-none = unheldQuestion [ ] { description = ownDescription; };
     # Every reader holds h and its child ann. Only ann's env can agree.
     node-door-chain =
       let

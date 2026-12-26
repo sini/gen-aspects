@@ -28,6 +28,8 @@
             ]
           }:$PATH
           export cells=${./tests-process-cells.nix} libSrc=${../lib}
+          # The instance relation's module-question cells, in a file of their own (its header says why).
+          export unheldCells=${./tests-process-unheld.nix}
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -124,7 +126,7 @@
           # the same relation's without one, are exactly 1 at both. Asked once per host, they are 2 and 8.
           # The values are the instances read: 3 per host with the asking one, 2 without.
           questionAt() {
-            evalArm "$1" "$2"
+            cellsFile=$unheldCells evalArm "$1" "$2"
             [ "$rc" -eq 0 ] || die "$1" "n=$2: expected exit 0, got $rc"
             [ "$val" = "$3" ] || die "$1" "n=$2: expected $3 instances read, got '$val'"
             evals=$(traced)
