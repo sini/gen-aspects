@@ -694,6 +694,11 @@ in
           inherit sources;
         } value;
       at = msg: exactly "gen-aspects.instanceOf: aspect `A` ${msg}";
+      # a cnf that declares a set (`nodeKinds`), so a guard checked under it is not one checked under `{ }`
+      oneSetCnf = {
+        nodeKinds = [ "host" ];
+        keySemantics.classOne.category = "class";
+      };
     in
     {
       # RED (without the door): `attempt to call something which is not a function but a set`, uncatchable.
@@ -716,6 +721,45 @@ in
         { host = "h1"; }
         { }
       ) (at "reads formal(s) `host` with no known supplier; the sources map carries: .");
+      # den-hoag-ftmcn: a carrier's fragments are checked under the declared set of the cnf that built
+      # them, so a mint under another cnf refuses with the firing's one-declared-set text, and it does
+      # so at the mint: a read of the instance's formals alone refuses, as the firing would. RED (the
+      # fragment read without the judgement): the formals are served, `{ host = <identity>; }`.
+      test-carrier-foreign-cnf-formals =
+        thrown
+          (mint ((aspects.aspectType oneSetCnf).merge
+            [ "n" ]
+            [
+              {
+                file = "<a>";
+                value = aspects.guard (aspects.pred.has "host") { description = "a"; };
+              }
+              {
+                file = "<b>";
+                value = aspects.guard (aspects.pred.has "host") { description = "b"; };
+              }
+            ]
+          ) { host = "h1"; } { host = entity "h1"; }).formals
+          (
+            exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under null; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
+          );
+      # The same judgement for a lone guard already checked under another declared set (a placed guard),
+      # which `checkGuardIn` passes as it is. RED (without the mint's judgement, as on 6357d57d): the
+      # formals are served, `{ host = <identity>; }`.
+      test-lone-foreign-cnf-formals =
+        thrown
+          (mint ((aspects.aspectType oneSetCnf).merge
+            [ "n" ]
+            [
+              {
+                file = "<a>";
+                value = aspects.guard (aspects.pred.has "host") { description = "a"; };
+              }
+            ]
+          ) { host = "h1"; } { host = entity "h1"; }).formals
+          (
+            exactly "gen-aspects.guard: aspect `n`: one-declared-set: this guard was checked under the declared set [\"host\",\"class\",\"tags\"] and is fired under null; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
+          );
       # I-6. RED (without the door): `attribute 'extra' missing`, uncatchable.
       test-no-supplier = thrown (mint bare
         {

@@ -110,6 +110,18 @@ let
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
       labelled = labelEntry cnf;
+      # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
+      # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
+      # Outside it, the mint hands the guard to the firing, whose first act is the same comparison and
+      # whose refusal is `one-declared-set` (`lib/guard-term.nix` `fireScopedAt`): one judgement, one text.
+      declared = GT.declaredFor cnf;
+      oneSetRefused =
+        at: g:
+        GT.fireScoped cnf at {
+          context = { };
+          sources = null;
+          scope = { };
+        } g;
     in
     scope: aspect: context: sources: value:
     let
@@ -118,22 +130,44 @@ let
       fragments = if carrier then value.fragments else [ ];
       at = "aspect `${prelude.concatStringsSep "." (value.meta.loc or [ "<guard-carrier>" ])}`";
       # A first-order guard (or a carrier's record fragment) receives the coordinates it READS, derived
-      # from its terms (design Section 3, the instance rule), that the context supplies.
+      # from its terms (design Section 3, the instance rule), that the context supplies. A carrier's
+      # record fragments are read by `readsOfChecked`, below. A lone guard already checked elsewhere (a
+      # placed guard) passes `checkGuardIn` as it is, so it is judged under its declared set here, as a
+      # fragment is.
       readsOf =
         g:
-        builtins.filter (k: context ? ${k}) (
-          GT.derivedReads cnf context (
-            GT.checkGuardIn null (value.meta.loc or [ "<guard-carrier>" ]) cnf at (g // { __guard = true; })
-          )
-        );
+        let
+          c = GT.checkGuardIn null (value.meta.loc or [ "<guard-carrier>" ]) cnf at (
+            g // { __guard = true; }
+          );
+        in
+        if c.__checkedUnder != declared then
+          oneSetRefused at c
+        else
+          builtins.filter (k: context ? ${k}) (GT.derivedReads cnf context c);
+      # A record fragment's guard is checked once, where the fragment is built (`lib/types.nix`
+      # `toFragment`, under the aspect type's vocabulary), and the fragment holds that checked record as
+      # `guard`. The mint reads it there, as the firing does (`lib/guard.nix` `dischargeFragment` and the
+      # carrier's `takes`), so an instance's formals and its firing read one checked record, and no mint
+      # checks it again. It is judged under its declared set (`oneSetRefused`, above), at the first point
+      # it meets this `cnf`. The judgement is per fragment:
+      # one carrier's fragments need not share a set, since a carrier value placed as a definition splices
+      # its own checked fragments and a placed checked guard keeps its set (`lib/types.nix`, the carrier's
+      # fragment fold).
+      readsOfChecked =
+        f:
+        if f.guard.__checkedUnder != declared then
+          oneSetRefused at f.guard
+        else
+          builtins.filter (k: context ? ${k}) (GT.derivedReads cnf context f.guard);
       received =
         if !carrier then
           readsOf value
         else
           builtins.attrNames (
-            prelude.genAttrs (builtins.concatMap readsOf (builtins.filter (f: f.kind == "record") fragments)) (
-              _: null
-            )
+            prelude.genAttrs (builtins.concatMap readsOfChecked (
+              builtins.filter (f: f.kind == "record") fragments
+            )) (_: null)
           );
       missing = builtins.filter (k: !(sources ? ${k})) received;
       notIdentity = builtins.filter (k: kindOf sources.${k} == null) received;
@@ -662,15 +696,10 @@ let
       classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
         builtins.attrNames cnf.keySemantics
       );
+      # Each definition's checked guard, the record its fragment was built with (`readsOf`, above), or
+      # `null` for an unconditional definition.
       defsOf = builtins.mapAttrs (
-        _: v:
-        map (
-          f:
-          if f.kind == "record" then
-            GT.checkGuardIn null [ "<fragment>" ] cnf "a definition" (f // { __guard = true; })
-          else
-            null
-        ) v.fragments
+        _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) nodeData);
       holdsIn = t: g: g == null || GT.holds cnf t.context g;
       crossesFor =
