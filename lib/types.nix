@@ -37,6 +37,7 @@ let
       isExact
       ;
   };
+  element = import ./element.nix;
   canTake = import ./can-take.nix { inherit prelude; };
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
@@ -1471,6 +1472,9 @@ let
           isBareModuleInclude =
             builtins.isAttrs v && (v ? imports) && builtins.isList v.imports && v.imports != [ ];
         in
+        if v ? ${element.marker} && builtins.length defs == 1 then
+          { value = v; }
+        else
         # A keyRef has `key` and no `id_hash` (lib/identity.nix `keyRef`) and its tag is the literal
         # `true`: a typed aspect, which may hold a nested aspect NAMED `__keyRef`, is never one
         # (den-hoag-04woi). `isTypedAspect` is written inline, as a call costs per element.
