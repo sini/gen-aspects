@@ -240,6 +240,45 @@ in
         alone = { };
       };
     };
+    # AN AUTHORED EMPTY LIST IS A DEFINITION (den-hoag-7z9yc (d), the paired-head gate's direct.nix).
+    # The users' definition writes `includes = [ ]`: at `h1`, which holds users, it outranks the
+    # `mkDefault` list, and at `h0`, which holds nobody, nothing does. Where the users' definition
+    # writes no `includes`, the list stands at both. (A property-wrapped list in a guard body, such as
+    # `mkForce [ ]`, is refused by the raw read of a lone body before ranking; that is not this cell's.)
+    # RED before (`ranks` read an empty list as no definition): `plain.h1` was `[ "y" ]`.
+    test-an-authored-empty-list-outranks-a-default-list =
+      let
+        listed =
+          user:
+          let
+            r = relationOf [
+              {
+                main.includes = genMerge.mkDefault [ "y" ];
+                y = mark "Y";
+              }
+              { main = has [ "user" ] user; }
+            ];
+          in
+          builtins.mapAttrs (
+            _: e: builtins.concatMap (i: r.vertices.${i}.entry.includes or [ ]) (e.main or [ ])
+          ) r.reaches;
+      in
+      {
+        expr = {
+          plain = listed { includes = [ ]; };
+          unwritten = listed (mark "k");
+        };
+        expected = {
+          plain = {
+            h0 = [ "y" ];
+            h1 = [ ];
+          };
+          unwritten = {
+            h0 = [ "y" ];
+            h1 = [ "y" ];
+          };
+        };
+      };
     # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
     # throw, and both definitions write nixos: reading nixos of the reach asks the module about nixos
     # alone; the control reads home. RED before: reading nixos opened home.
