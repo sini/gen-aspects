@@ -1548,7 +1548,7 @@ rec {
         v:
         isGuardLeaf v
         || (v.includes or includesDefault) != [ ]
-        || builtins.any (k: keyCategory cnf k == "class" && hasClassContent v.${k}) (builtins.attrNames v);
+        || builtins.any (k: catOf k == "class" && hasClassContent v.${k}) (builtins.attrNames v);
       deliversOf = builtins.mapAttrs (
         id: v: ownDelivers v || builtins.any (c: deliversOf.${c}) (childrenOf.${id} or [ ])
       ) nodeData;
