@@ -307,7 +307,7 @@
           # carrier, placed, checked and fired where the condition holds, at n = 1 / 8 / 32. Each counter's
           # rise over 7 aspects, then over 24 (thunks, function calls, primop calls), is pinned EXACTLY per
           # evaluator family, as gen-merge's redeclaration-cost pins are: any growth reds, and so does a fall,
-          # which re-anchors the pin. The figures equal main's before the renderer was made to read `message`
+          # which re-anchors the pin. The original comparison covered the renderer change to read `message`
           # only where it is a string. Forcing a carrier's refusal position on the success path reads one more
           # thunk and two more primop calls per aspect, and reds. Allocated bytes are printed and not pinned: the
           # same sources read different totals outside this runner (Determinate by 20480 over 24 aspects).
@@ -315,7 +315,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:14021:48072 nrFunctionCalls:10885:37320 nrPrimOpCalls:12236:41952" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:14014:48048 nrFunctionCalls:10871:37272 nrPrimOpCalls:12145:41640" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -559,17 +559,17 @@
           # what one more nested aspect key costs an ordinary carrier, which holds no residual property, over
           # 16 / 64 / 256 keys, on three counters, pinned EXACTLY per evaluator family, as gen-merge's
           # redeclaration-cost pins are: any growth reds, and so does a fall, which re-anchors the pin. Each pin is
-          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 122 per
-          # key on all three. Nix and Determinate: 140 calls and 76 primop calls per key. Lix: its call figures grow
+          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 121 per
+          # key on all three. Nix and Determinate: 139 calls and 75 primop calls per key. Lix: its call figures grow
           # by about 1% over the range (main's do too), so the later slope is also held within 2% of the first.
-          # Main reads 119 / 137 / 74 per key on Nix: the receiver adds 3 / 3 / 2, under the 5 / 11 / 5 admitted
+          # At the original gate, Nix read 119 / 137 / 74 per key. The receiver added 3 / 3 / 2, under the 5 / 11 / 5 admitted
           # for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the push-down, rather than testing
           # for a marker first, reads 126 / 143 / 77 and reds.
           nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$nestedFamily" in
-            Lix) nestedPins="nrThunks:5856:23424 nrFunctionCalls:7036:28548 nrPrimOpCalls:3806:15426" ;;
-            *) nestedPins="nrThunks:5856:23424 nrFunctionCalls:6720:26880 nrPrimOpCalls:3648:14592" ;;
+            Lix) nestedPins="nrThunks:5808:23232 nrFunctionCalls:6988:28356 nrPrimOpCalls:3758:15234" ;;
+            *) nestedPins="nrThunks:5808:23232 nrFunctionCalls:6672:26688 nrPrimOpCalls:3600:14400" ;;
           esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
@@ -756,7 +756,7 @@
 
           # den-hoag-04woi: a nested aspect named like a record marker is decided structurally, and the six
           # reads those tests sit on cost what main's cost. Each row's four counters are frozen per evaluator
-          # family at main's figures in this runner (9bc4165d; identical on repeat, inside and outside the
+          # family in this runner (original calibration at 9bc4165d, identical on repeat inside and outside the
           # devshell, and under a longer TMPDIR, while allocated bytes move with the spy label's length,
           # which the runner fixes). A reading above any one of them reds; each reading is printed beside
           # its pin, so a fall can take the pin down with it. A family with no figures cannot be measured.
@@ -764,9 +764,9 @@
           [ -n "$rnFamily" ] || die reserved-nested-normal "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
           case "$rnFamily" in
-            Nix) rnPins="direct:6753:407504:3634:2307 include:8592:523328:5049:3423 guard:6371:392944:3245:2473 ref:5764:351264:2868:1760 carry:12976:770128:8286:5380 inline:14054:835776:8967:6103" ;;
-            Determinate) rnPins="direct:6753:681168:3635:2307 include:8592:797216:5050:3423 guard:6371:653360:3246:2473 ref:5764:619120:2869:1760 carry:12976:1087392:8287:5380 inline:14054:1185456:8968:6103" ;;
-            Lix) rnPins="direct:6753:463856:3660:2320 include:8592:602016:5075:3436 guard:6371:434512:3271:2486 ref:5764:403888:2894:1773 carry:12976:885360:8312:5393 inline:14054:966336:8993:6116" ;;
+            Nix) rnPins="direct:6672:399856:3640:2300 include:8223:503744:4918:3197 guard:6374:390256:3244:2429 ref:5824:356496:2890:1747 carry:12800:761616:8284:5338 inline:13618:803872:8844:5859" ;;
+            Determinate) rnPins="direct:6672:648880:3641:2300 include:8223:790208:4919:3197 guard:6374:652256:3245:2429 ref:5824:616720:2891:1747 carry:12800:1092352:8285:5338 inline:13618:1214800:8845:5859" ;;
+            Lix) rnPins="direct:6672:465648:3666:2313 include:8223:583840:4944:3210 guard:6374:434400:3270:2442 ref:5824:406000:2916:1760 carry:12800:879328:8310:5351 inline:13618:947360:8870:5872" ;;
           esac
           for pin in $rnPins; do
             row=''${pin%%:*} rest=''${pin#*:}
