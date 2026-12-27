@@ -5,7 +5,7 @@ let
     conditional = { };
   };
   cnf.elementSemantics = vocabulary;
-  make = aspects.includeElement vocabulary;
+  make = aspects.mkIncludeElement cnf;
   policy = make "activate" (throw "payload forced");
   conditional = make "conditional" {
     request = { };
@@ -26,6 +26,30 @@ let
         unrelated.entry = throw "unrelated receiver";
       };
     } "active";
+  twin =
+    name: carried:
+    let
+      config = {
+        keySemantics.nixos.category = "class";
+        elementSemantics.nixos = { };
+      };
+      value.${name}.nixos.data = [ "R" ];
+      registry =
+        (genMerge.evalModuleTree { } [
+          { options.schema = (aspects.mkAspectSchema config).schemaOption; }
+          ((aspects.mkAspectSchema config).mkAspectModule { })
+          { aspects.p = value; }
+          ({ config, ... }: { aspects.q.includes = [ (if carried then config.aspects.p else value) ]; })
+        ]).config.aspects;
+      f = aspects.graphFacts config registry;
+    in
+    [
+      (builtins.head f.includeSitesOf.q).kind
+      (
+        (builtins.head registry.q.includes).${name}.key
+        == (builtins.head registry.q.includes).key + "/" + name
+      )
+    ];
   read = config: e: (builtins.head (applied config [ e ])).kind;
   refuses = e: !(builtins.tryEval e).success;
   site = {
@@ -40,9 +64,11 @@ in
       expr = [
         facts.includeSitesOf.${id}
         facts.includesOf.${id}
+        facts.unresolvedIncludesOf.${id}
       ];
       expected = [
         [ site ]
+        [ ]
         [ ]
       ];
     };
@@ -68,6 +94,37 @@ in
         ];
       };
     };
+    test-marker-child = {
+      expr =
+        map
+          (name: [
+            (twin name false)
+            (twin name true)
+          ])
+          [
+            "normal"
+            "__includeElement"
+          ];
+      expected = builtins.genList (_: [
+        [
+          "content"
+          true
+        ]
+        [
+          "local"
+          true
+        ]
+      ]) 2;
+    };
+    test-selected-only = {
+      expr =
+        (aspects.mkIncludeElement {
+          elementSemantics = vocabulary // {
+            poison = throw "unread tag";
+          };
+        } "activate" (throw "payload")).tag;
+      expected = "activate";
+    };
     test-unmarked-content = {
       expr = map (read cnf) [
         {
@@ -80,24 +137,34 @@ in
         }
         { __includeElementX = true; }
         { __isPolicy = true; }
+        { __includeElement = false; }
+        { __includeElement = 1; }
+        { __includeElement = { }; }
+        { __includeElement = "yes"; }
+        { __includeElement = null; }
+        { __includeElement.nixos = throw "ordinary branch"; }
       ];
-      expected = builtins.genList (_: "content") 4;
+      expected = builtins.genList (_: "content") 10;
     };
     test-unsupported-or-malformed = {
       expr = map refuses [
         (make "typo" { })
         (read { } conditional)
         (read { elementSemantics.activate = throw "bad lookup"; } policy)
-        (read cnf { __includeElement = throw "bad envelope"; })
-        (read cnf { __includeElement = 1; })
-        (read cnf { __includeElement = { }; })
-        (read cnf { __includeElement.unknown = { }; })
-        (read cnf { __includeElement = vocabulary; })
+        (read cnf { __includeElement = true; })
+        (read cnf {
+          __includeElement = true;
+          tag = "activate";
+        })
+        (read cnf (policy // { tag = throw "bad tag"; }))
+        (read cnf (policy // { tag = "missing"; }))
+        (make 1 null)
+        (aspects.mkIncludeElement { notAnOption = true; } "activate" null)
         (read cnf (policy // { __guard = true; }))
         (read cnf (policy // { __keyRef = true; }))
         (read cnf (policy // { id = "reserved"; }))
       ];
-      expected = builtins.genList (_: true) 11;
+      expected = builtins.genList (_: true) 12;
     };
   };
 }

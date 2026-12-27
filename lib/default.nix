@@ -214,6 +214,7 @@ in
   # internal: a consumer asks whether a key is RECOGNISED, and nothing outside this library needs the
   # value each key falls back to.
   inherit (cnfModule) cnfKeys;
-  includeElement = (import ./element.nix).make;
-  declaredElementAt = (import ./element.nix).judge;
+  mkIncludeElement = cnfDoor prelude "gen-aspects.mkIncludeElement" (
+    cnf: (import ./element.nix).make cnf.elementSemantics
+  );
 }

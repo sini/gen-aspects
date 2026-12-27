@@ -628,7 +628,7 @@ rec {
         let
           at = prelude.concatStringsSep "." (map toString p);
           r =
-            if elem ? ${element.marker} then
+            if (elem.__includeElement or false) == true then
               element.decode cnf.elementSemantics id p elem
             else
               resolve id at elem;
@@ -883,7 +883,7 @@ rec {
       isContentElem' =
         elem:
         builtins.isAttrs elem
-        && !(elem ? ${element.marker})
+        && (elem.__includeElement or false) != true
         # The two structural exceptions of `resolve`, in the same order (den-hoag-04woi).
         && !(
           !(
@@ -1519,6 +1519,7 @@ rec {
       # inline include content is a fact the substrate holds, and a relation that simply omitted it
       # would be the "something vanishes and nothing says so" shape this whole design exists to
       # retire. Positions rather than elements, so reading the relation forces no element body.
+      # Declared elements resolve to sites and have no node reference to resolve.
       unresolvedIncludesOf = project (
         id:
         map (x: x.i) (

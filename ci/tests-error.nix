@@ -123,19 +123,59 @@ in
     test-all-slashes = cell "///" "the string \"///\", which has no non-empty segment";
   };
 
+  flake.testsError.include-envelope.test-unknown-cnf = {
+    expr = aspects.mkIncludeElement { notAnOption = true; } "activate" null;
+    expectedError = {
+      type = "ThrownError";
+      msg = exactly (refusals.unknownOption "gen-aspects.mkIncludeElement" aspects.cnfKeys "notAnOption");
+    };
+  };
+  flake.testsError.include-envelope.test-unknown-tag = {
+    expr = aspects.mkIncludeElement { } "unknown" (throw "payload");
+    expectedError = {
+      type = "ThrownError";
+      msg = exactly ''gen-aspects.mkIncludeElement: invalid or unsupported __includeElement tag "unknown", fields ["__includeElement","payload","tag"]'';
+    };
+  };
+  flake.testsError.include-envelope.test-missing-payload = {
+    expr =
+      (builtins.head (
+        aspects.includeSitesOfInstance { elementSemantics.activate = { }; } { } {
+          vertices.receiver.entry = {
+            key = "source";
+            includes = [
+              {
+                __includeElement = true;
+                tag = "activate";
+              }
+            ];
+          };
+        } "receiver"
+      )).kind;
+    expectedError = {
+      type = "ThrownError";
+      msg = exactly ''gen-aspects: source, include position 0: invalid or unsupported __includeElement tag "activate", fields ["__includeElement","tag"]'';
+    };
+  };
   flake.testsError.include-envelope.test-throwing-lookup-names-site = {
     expr =
       (builtins.head (
         aspects.includeSitesOfInstance { elementSemantics.activate = throw "poison"; } { } {
           vertices.receiver.entry = {
             key = "source";
-            includes = [ { __includeElement.activate = throw "payload"; } ];
+            includes = [
+              {
+                __includeElement = true;
+                tag = "activate";
+                payload = throw "payload";
+              }
+            ];
           };
         } "receiver"
       )).kind;
     expectedError = {
       type = "ThrownError";
-      msg = exactly ''gen-aspects: source, include position 0: invalid or unsupported __includeElement alternatives ["activate"], fields ["__includeElement"]'';
+      msg = exactly ''gen-aspects: source, include position 0: invalid or unsupported __includeElement tag "activate", fields ["__includeElement","payload","tag"]'';
     };
   };
 

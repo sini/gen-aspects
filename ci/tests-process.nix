@@ -764,9 +764,9 @@
           [ -n "$rnFamily" ] || die reserved-nested-normal "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
           case "$rnFamily" in
-            Nix) rnPins="direct:6755:407504:3634:2307 include:8597:523328:5049:3424 guard:6373:392944:3245:2473 ref:5769:351264:2868:1761 carry:12981:770128:8286:5382 inline:14059:835776:8967:6105" ;;
-            Determinate) rnPins="direct:6755:681200:3635:2307 include:8597:796624:5050:3424 guard:6373:653392:3246:2473 ref:5769:618528:2869:1761 carry:12981:1116752:8287:5382 inline:14059:1184864:8968:6105" ;;
-            Lix) rnPins="direct:6755:463856:3660:2320 include:8597:602048:5075:3437 guard:6373:434512:3271:2486 ref:5769:403920:2894:1774 carry:12981:885392:8312:5395 inline:14059:966368:8993:6118" ;;
+            Nix) rnPins="direct:6753:407504:3634:2307 include:8592:523328:5049:3423 guard:6371:392944:3245:2473 ref:5764:351264:2868:1760 carry:12976:770128:8286:5380 inline:14054:835776:8967:6103" ;;
+            Determinate) rnPins="direct:6753:681168:3635:2307 include:8592:797216:5050:3423 guard:6371:653360:3246:2473 ref:5764:619120:2869:1760 carry:12976:1087392:8287:5380 inline:14054:1185456:8968:6103" ;;
+            Lix) rnPins="direct:6753:463856:3660:2320 include:8592:602016:5075:3436 guard:6371:434512:3271:2486 ref:5764:403888:2894:1773 carry:12976:885360:8312:5393 inline:14054:966336:8993:6116" ;;
           esac
           for pin in $rnPins; do
             row=''${pin%%:*} rest=''${pin#*:}

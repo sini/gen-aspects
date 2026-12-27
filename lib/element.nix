@@ -1,20 +1,29 @@
 let
-  marker = "__includeElement";
   decode =
     vocabulary: source: pos: elem:
     let
-      value = elem.${marker};
-      alternatives = builtins.tryEval (if builtins.isAttrs value then builtins.attrNames value else [ ]);
-      names = if alternatives.success then alternatives.value else [ ];
-      tag = builtins.head names;
+      tag = elem.tag or null;
       valid = builtins.tryEval (
-        builtins.attrNames elem == [ marker ]
-        && builtins.length names == 1
+        builtins.attrNames elem == [
+          "__includeElement"
+          "payload"
+          "tag"
+        ]
+        && builtins.isString tag
+        && !(builtins.hasContext tag)
         && tag != ""
         && builtins.isAttrs vocabulary
         && vocabulary ? ${tag}
         && builtins.isAttrs vocabulary.${tag}
         && builtins.attrNames vocabulary.${tag} == [ ]
+      );
+      where =
+        if pos == [ ] then
+          "gen-aspects.mkIncludeElement"
+        else
+          "gen-aspects: ${source}, include position ${builtins.concatStringsSep "." (map toString pos)}";
+      name = builtins.tryEval (
+        if builtins.isString tag && !(builtins.hasContext tag) then builtins.toJSON tag else "<invalid>"
       );
     in
     if valid.success && valid.value then
@@ -23,20 +32,19 @@ let
         inherit tag pos;
       }
     else
-      throw "gen-aspects: ${source}, include position ${builtins.concatStringsSep "." (map toString pos)}: invalid or unsupported __includeElement alternatives ${builtins.toJSON names}, fields ${builtins.toJSON (builtins.attrNames elem)}";
+      throw "${where}: invalid or unsupported __includeElement tag ${
+        if name.success then name.value else "<invalid>"
+      }, fields ${builtins.toJSON (builtins.attrNames elem)}";
 in
 {
-  inherit marker decode;
-  judge =
-    vocabulary: source: pos: elem:
-    if elem ? ${marker} then decode vocabulary source pos elem else null;
+  inherit decode;
   make =
     vocabulary: tag: payload:
-    if !builtins.isString tag || builtins.hasContext tag then
-      throw "gen-aspects: invalid __includeElement tag"
-    else
-      let
-        elem.${marker}.${tag} = payload;
-      in
-      builtins.seq (decode vocabulary "constructor" [ ] elem) elem;
+    let
+      elem = {
+        __includeElement = true;
+        inherit tag payload;
+      };
+    in
+    builtins.seq (decode vocabulary null [ ] elem) elem;
 }
