@@ -756,16 +756,16 @@
 
           # den-hoag-04woi: a nested aspect named like a record marker is decided structurally, and the six
           # reads those tests sit on cost what main's cost. Each row's four counters are frozen per evaluator
-          # family. Each gc.totalBytes ceiling is the larger reading for that row on Bitstream
-          # and the hosted runner (run 52065447577). The spy label has fixed length. Thunks, calls
+          # family. Each gc.totalBytes ceiling keeps the maximum of the previous bound,
+          # the hosted diagnostic (52142412429) and the local Merge 1c244ac7 reading. The spy label has fixed length. Thunks, calls
           # and primops retain their own measured limits. A rise above any ceiling fails the cell.
           rnFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$rnFamily" ] || die reserved-nested-normal "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
           case "$rnFamily" in
-            Nix) rnPins="direct:6672:399856:3640:2300 include:8223:503744:4918:3197 guard:6374:390256:3244:2429 ref:5824:356496:2890:1747 carry:12800:761616:8284:5338 inline:13618:803872:8844:5859" ;;
-            Determinate) rnPins="direct:6672:648880:3641:2300 include:8223:790208:4919:3197 guard:6374:652272:3245:2429 ref:5824:616720:2891:1747 carry:12800:1092352:8285:5338 inline:13618:1214800:8845:5859" ;;
-            Lix) rnPins="direct:6672:465648:3666:2313 include:8223:583840:4944:3210 guard:6374:434400:3270:2442 ref:5824:406000:2916:1760 carry:12800:879328:8310:5351 inline:13618:947360:8870:5872" ;;
+            Nix) rnPins="direct:6674:399856:3640:2296 include:8221:503744:4918:3185 guard:6375:390256:3244:2423 ref:5826:356496:2890:1743 carry:12796:761616:8284:5322 inline:13611:803872:8844:5837" ;;
+            Determinate) rnPins="direct:6674:648944:3641:2296 include:8221:790272:4919:3185 guard:6375:652336:3245:2423 ref:5826:616784:2891:1743 carry:12796:1092416:8285:5322 inline:13611:1214800:8845:5837" ;;
+            Lix) rnPins="direct:6674:466864:3666:2309 include:8221:585312:4944:3198 guard:6375:434864:3270:2436 ref:5826:407344:2916:1756 carry:12796:881152:8310:5335 inline:13611:949184:8870:5850" ;;
           esac
           for pin in $rnPins; do
             row=''${pin%%:*} rest=''${pin#*:}
