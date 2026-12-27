@@ -176,6 +176,14 @@ Tests: `instance-relation.*` in `ci/tests/instances.nix`; `instance-relation-doo
 | `keyCategory`    | `cnf -> key -> "structural" \| "class" \| "channel" \| "facet" \| null`       |
 | `structuralKeys` | `[string]` — the six native structural option names (a value, not a function) |
 
+**Include elements** — `lib/element.nix`
+
+| Export             | Signature                                                             |
+| ------------------ | --------------------------------------------------------------------- |
+| `mkIncludeElement` | `cnf -> tag -> payload -> { __includeElement = true; tag; payload; }` |
+
+`cnf.elementSemantics` declares framework tags as `{ <tag> = { }; }`. Site classification checks just the selected tag. A projection cache must include this vocabulary even though it is excluded from merged-value identity.
+
 **Guard vocabulary** — `lib/guard.nix`
 
 | Export                      | Signature                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -259,7 +267,7 @@ functor's published `__functionArgs`, and a pattern it cannot read propagates it
 `excluded`).
 
 **Record markers** (produced and consumed, not exports): `__guard` (defunctionalized guard record),
-`__keyRef` (out-of-fixpoint reference), `__defsModule` (gen-schema instance-option seam). Any other
+`__keyRef` (out-of-fixpoint reference), `__includeElement` (declared include element), `__defsModule` (gen-schema instance-option seam). Any other
 record at the include position is aspect content.
 
 A marker is its literal tag, never its spelling (den-hoag-04woi; 661s2's open vocabulary, ADR-0025
@@ -279,6 +287,10 @@ below main's four counters, frozen per evaluator family).
 **`__` keys crossing the boundary** (R12 stated contracts; the census that reads these lines takes the
 first line of each):
 
+- `__includeElement` — writer `mkIncludeElement` (`lib/element.nix`), readers the includes type and site classification (`lib/types.nix`, `lib/facts.nix`).
+  Only Boolean true at an include position is reserved. Earlier data with that exact literal now enters the element contract.
+  A nested name or non-true value retains its prior meaning. The internal decoder checks the exact fields and declared tag
+  without forcing the payload. Consumers read the resulting `element` site from `includeSitesOf`.
 - `__keyRef` — writer `keyRef` (`lib/identity.nix`), readers the includes type and facts (`lib/types.nix`, `lib/facts.nix`); read by gen-link (`lib/normalize.nix`):
   marks an out-of-fixpoint reference `{ __keyRef; origin; path; key; }`, recognized before the aspect
   merge can absorb it and resolved by gen-link against the merged graph.
@@ -436,7 +448,7 @@ nix eval --json .#lib --apply 'l: {
 Current output (verbatim):
 
 ```json
-{"canTake":["atLeast","upTo"],"guardVocab":["applyGuard","applyGuardScoped","applyGuardWith","fires","guard","pred","vocab"],"pred":["all","always","any","class","eq","has","not","tagEq"],"schema":["aspectKey","aspectPath","aspectType","canTake","identity","isMeaningfulName","keyCategory","mkAspectModule","mkAspectOption","mkIsModuleFn","mkNamespaceType","pathKey","schemaOption"],"schemaIdentity":["aspectKey","aspectPath","isMeaningfulName","pathKey"],"structuralKeys":["name","description","key","id_hash","meta","includes"],"top":["applyGuard","aspectId","aspectKey","aspectOrFn","aspectPath","aspectSubmodule","aspectType","aspectsRoot","aspectsType","canTake","childBundle","childrenOf","cnfKeys","flatten","graphFacts","guard","guardKey","hasClassContent","includeSitesOfInstance","instanceOf","instancesFor","isGuardLeaf","isMeaningfulName","isWrappedElem","keyCategory","keyRef","mkAspectSchema","mkGuardVocab","mkIsModuleFn","parsePath","pathKey","pred","projectionFacts","sameCopy","structuralKeys"],"vocab":["always","whenAll","whenAny","whenClass","whenEq","whenTagEq"]}
+{"canTake":["atLeast","upTo"],"guardVocab":["applyGuard","applyGuardScoped","applyGuardWith","fires","guard","pred","vocab"],"pred":["all","always","any","class","eq","has","not","tagEq"],"schema":["aspectKey","aspectPath","aspectType","canTake","identity","isMeaningfulName","keyCategory","mkAspectModule","mkAspectOption","mkIsModuleFn","mkNamespaceType","pathKey","schemaOption"],"schemaIdentity":["aspectKey","aspectPath","isMeaningfulName","pathKey"],"structuralKeys":["name","description","key","id_hash","meta","includes"],"top":["applyGuard","aspectId","aspectKey","aspectOrFn","aspectPath","aspectSubmodule","aspectType","aspectsRoot","aspectsType","canTake","childBundle","childrenOf","cnfKeys","flatten","graphFacts","guard","guardKey","hasClassContent","includeSitesOfInstance","instanceOf","instancesFor","isGuardLeaf","isMeaningfulName","isWrappedElem","keyCategory","keyRef","mkAspectSchema","mkGuardVocab","mkIncludeElement","mkIsModuleFn","parsePath","pathKey","pred","projectionFacts","sameCopy","structuralKeys"],"vocab":["always","whenAll","whenAny","whenClass","whenEq","whenTagEq"]}
 ```
 
 **Checks.** Test-runner invocation (from the repo root; CI runs the same command from the

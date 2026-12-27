@@ -78,6 +78,8 @@ let
       default = null;
       regime = "minted";
     };
+    # ADR-0034 excludes this vocabulary from merged-value identity. Classification
+    # and delivery depend on it, so projection caches must account for it.
     elementSemantics = {
       default = { };
       regime = "excluded";
