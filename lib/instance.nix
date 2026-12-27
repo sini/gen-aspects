@@ -214,7 +214,7 @@ let
     open = true;
   };
   instancesForCore =
-    cnf: aspects: suppliers: containment: scopes:
+    cnf: aspects: suppliers: containment: placement: scopes:
     let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
@@ -582,7 +582,6 @@ let
           throw "${rdoor}: `scopes` must be an attrset of node scopes, not a ${builtins.typeOf scopes}."
         else
           builtins.mapAttrs scopeOf scopes;
-      nodeNames = builtins.attrNames sc;
 
       # ── what a node is ──
       # A guard record or carrier: the shapes `instanceOf` mints.
@@ -631,7 +630,30 @@ let
         );
 
       # ── a vertex: one record per mint, whose body is classified once ──
-      mintOne = a: mintPart a { } aspectIdOf.${a} nodeData.${a};
+      # A binding's value is shared even when a later view reaches it through another node.
+      bound = builtins.mapAttrs (
+        a: value:
+        let
+          branch = sources: {
+            result = mintPart a { } aspectIdOf.${a} value {
+              inherit sources;
+              context = builtins.mapAttrs (k: src: suppliers.${src}.${k}) sources;
+            };
+            next = builtins.mapAttrs (
+              src: fields: builtins.mapAttrs (k: _: branch (sources // { ${k} = src; })) fields
+            ) suppliers;
+          };
+        in
+        branch { }
+      ) nodeData;
+      shared =
+        a: t:
+        let
+          formals = (mintAt { } aspectIdOf.${a} t.context t.sources nodeData.${a}).formals;
+        in
+        (builtins.foldl' (b: k: b.next.${formals.${k}}.${k}) bound.${a} (builtins.attrNames formals))
+        .result;
+      mintOne = if placement == null then a: mintPart a { } aspectIdOf.${a} nodeData.${a} else shared;
       # `as`: { unlisted = true; } where a priority drops the list of these definitions
       mintPart =
         a: as: id: value: t:
@@ -647,11 +669,21 @@ let
               }
             else
               m;
-          tuple = {
-            context = builtins.intersectAttrs i.formals t.context;
-            sources = builtins.intersectAttrs i.formals t.sources;
-          };
-          targets = localsWith false (core.instanceSites a i.entry);
+          tuple =
+            if placement == null then
+              {
+                context = builtins.intersectAttrs i.formals t.context;
+                sources = builtins.intersectAttrs i.formals t.sources;
+              }
+            else
+              {
+                sites = core.instanceSites a i.entry;
+                context = builtins.intersectAttrs i.formals t.context;
+                sources = builtins.intersectAttrs i.formals t.sources;
+              };
+          targets = localsWith false (
+            if placement == null then core.instanceSites a i.entry else tuple.sites
+          );
           params = builtins.filter (r: mintable (nodeData.${r} or (missingTarget r))) targets;
         in
         {
@@ -971,7 +1003,7 @@ let
           )
           (
             builtins.groupBy (v: v.aspect) (
-              builtins.filter (v: v ? residual && v.residual.key != null) (builtins.attrValues final.seen)
+              builtins.filter (v: v ? residual && v.residual.key != null) (builtins.attrValues full.seen)
             )
           );
       lostAtScope =
@@ -980,7 +1012,7 @@ let
           e =
             if sayNothing ms then
               bareOf.${a}
-            else if key != null then
+            else if key != null && placement == null then
               byResidual.${a}.${key}
             else
               mergedWith a (seen ms ++ [ { } ]);
@@ -1058,7 +1090,12 @@ let
       rivals =
         a: qs:
         let
-          mint = as: q: mintPart a as q.id q.value q.t;
+          mint =
+            as: q:
+            if placement != null && as == { } && q.id == aspectIdOf.${a} then
+              shared a q.t
+            else
+              mintPart a as q.id q.value q.t;
           minted = map (q: {
             inherit q;
             m = mint { } q;
@@ -1133,174 +1170,94 @@ let
         };
       childrenOf = s: v: builtins.concatMap (mintsAt s) v.params;
 
-      # nodeNames is already ascending, so first occurrence selects the least reaching receiver.
-      index =
-        at:
-        builtins.listToAttrs (
-          builtins.concatMap (
-            n:
-            map (m: {
-              name = m.id;
-              value = m;
-            }) (at n)
-          ) nodeNames
-        );
-      ids = map (m: m.id);
-
-      step =
-        st:
-        let
-          perNode = builtins.mapAttrs (
-            n: fr:
+      describe =
+        source: entry: sites:
+        prelude.imap0 (
+          i: site:
+          let
+            at = builtins.elemAt entry.includes i;
+          in
+          if site.kind == "content" then
+            site // { sites = describe source at site.sites; }
+          else if site.kind != "element" then
+            site
+          else
             let
-              holders = map (
-                id:
-                let
-                  v = st.seen.${id};
-                  meet = meetAt n v;
-                in
-                {
-                  name = v.id;
-                  inherit meet;
-                  direct = childrenOf meet v;
-                  exits = map (request meet) v.statics;
-                }
-              ) fr;
-              arrivals = builtins.concatMap (h: h.exits) holders;
-              previous = st.handled.${n};
-              pending = builtins.listToAttrs (builtins.filter (r: !(previous ? ${r.name})) arrivals);
-              handled = if arrivals == [ ] then previous else previous // pending;
-              ms = builtins.concatMap (r: r.mints) (builtins.attrValues pending);
-              kids = builtins.listToAttrs (
-                map (h: {
-                  inherit (h) name;
-                  value = {
-                    inherit (h) meet;
-                    children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
-                  };
-                }) holders
+              loc = "${rdoor}: ${source} include ${builtins.toJSON site.pos} (${site.tag})";
+              raw = at.${(import ./element.nix).marker}.${site.tag};
+              request = raw.request or null;
+              guard = raw.guard or null;
+              valid = builtins.tryEval (
+                builtins.isAttrs raw
+                && builtins.isAttrs request
+                && builtins.isString (request.entity or null)
+                && builtins.isString (request.aspect or null)
+                && (request.view or null) == "contained"
+                && builtins.isBool (request.negative or null)
+                && builtins.isAttrs guard
+                && (guard.__guard or false) == true
+                && guard ? condition
+                && builtins.isAttrs (guard.body or null)
+                && builtins.attrNames guard.body == [ "includes" ]
+                && builtins.isList guard.body.includes
               );
-              cs = builtins.concatMap (h: h.direct) holders;
+              pair =
+                if valid.success && valid.value then raw else throw "${loc}: invalid membership request or guard";
             in
-            {
-              inherit
-                ms
-                cs
-                kids
-                handled
-                ;
-              frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs));
+            site
+            // {
+              inherit (pair) request guard;
+              bodySites = core.sitesOfEntry loc pair.guard.body;
             }
-          ) st.frontier;
-          fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs)) (builtins.attrNames st.seen);
-          next = {
-            seen = st.seen // fresh;
-            fresh = builtins.attrNames fresh;
-            frontier = builtins.mapAttrs (_: p: p.frontier) perNode;
-            reached = builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
-            handled = builtins.mapAttrs (_: p: p.handled) perNode;
-            edges = builtins.mapAttrs (n: e: e ++ perNode.${n}.ms) st.edges;
-            kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
-          };
-        in
-        if builtins.all (n: next.frontier.${n} == [ ]) nodeNames then next else step next;
-
-      start =
+        ) sites;
+      initial = builtins.mapAttrs (_: s: paramsFrom s.members) sc;
+      requests = builtins.mapAttrs (n: map (request sc.${n})) initial;
+      available = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) requests;
+      full = view null;
+      perRow = builtins.mapAttrs (n: _: view [ n ]) sc;
+      placedById = builtins.mapAttrs (
+        _: row:
+        builtins.mapAttrs (_: m: {
+          inherit (m)
+            id
+            entry
+            formals
+            aspect
+            ;
+          sites = describe m.id m.entry (m.tuple.sites or [ ]);
+        }) row.seen
+      ) perRow;
+      placed = builtins.mapAttrs (
+        _: byId: builtins.groupBy (m: m.aspect) (builtins.attrValues byId)
+      ) placedById;
+      combine =
+        rows:
         let
-          p0 = builtins.mapAttrs (_: s: paramsFrom s.members) sc;
-          roots = builtins.mapAttrs (n: map (request sc.${n})) p0;
-          m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
-          seen = index (n: m0.${n});
-          f0 = builtins.mapAttrs (_: ms: unique (ids ms)) m0;
+          selected = builtins.intersectAttrs (set rows) perRow;
+          field = k: builtins.mapAttrs (n: row: row.result.${k}.${n}) selected;
+          union =
+            k:
+            builtins.listToAttrs (
+              builtins.concatMap (
+                r: prelude.mapAttrsToList (name: value: { inherit name value; }) r.result.${k}
+              ) (builtins.attrValues selected)
+            );
         in
         {
-          inherit seen;
-          fresh = builtins.attrNames seen;
-          frontier = f0;
-          reached = builtins.mapAttrs (_: set) f0;
-          handled = builtins.mapAttrs (_: builtins.listToAttrs) roots;
-          edges = m0;
-          kids = builtins.mapAttrs (_: _: { }) m0;
+          inherit containment;
+          vertices = union "vertices";
+          instantiates = union "instantiates";
+          reaches = field "reaches";
+          nestedAt = field "nestedAt";
+          innermost = field "innermost";
+          outranked = builtins.foldl' (acc: row: acc // row.result.outranked) { } (
+            builtins.attrValues selected
+          );
+          declined = {
+            reaches = builtins.mapAttrs (n: row: row.result.declined.reaches.${n}) selected;
+            nestedAt = builtins.mapAttrs (n: row: row.result.declined.nestedAt.${n}) selected;
+          };
         };
-      final =
-        let
-          f = step start;
-          own = set (builtins.attrValues aspectIdOf);
-          # `aspectId` mints under the one kind `aspect`, so a source minted under any other kind is
-          # no node id, and `own`, which forces every node's id, is read only for an `aspect` source.
-          isOwn = s: f.seen ? ${s} || (builtins.head (kindOf s) == "aspect" && own ? ${s});
-          bad = builtins.filter (id: builtins.any isOwn (builtins.attrValues f.seen.${id}.formals)) (
-            builtins.attrNames f.seen
-          );
-          m = f.seen.${builtins.head bad};
-          ks = builtins.filter (k: isOwn m.formals.${k}) (builtins.attrNames m.formals);
-        in
-        if bad == [ ] then
-          f
-        else
-          throw "${rdoor}: aspect `${aspectIdOf.${m.aspect}}` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
-      # The closure keeps the first occurrence of each key in minting order.
-      firstOf =
-        ms:
-        map (x: x.key) (
-          builtins.genericClosure {
-            startSet = map (m: { key = m.id; }) ms;
-            operator = _: [ ];
-          }
-        );
-      groupIds =
-        ms:
-        if ms == [ ] then
-          { }
-        else if builtins.length ms == 1 then
-          let
-            m = builtins.head ms;
-          in
-          {
-            ${m.aspect} = [ m.id ];
-          }
-        else
-          builtins.mapAttrs (_: xs: if builtins.length xs == 1 then ids xs else firstOf xs) (
-            builtins.groupBy (m: m.aspect) ms
-          );
-      reaches = builtins.mapAttrs (_: groupIds) final.edges;
-      # per reading node: the nested edges of every vertex it reaches, built at the meet
-      nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: k: groupIds k.children)) final.kids;
-      # decided over the stored meet, never a rebuilt one
-      declinedNestedAt = builtins.mapAttrs (
-        n:
-        builtins.mapAttrs (
-          id: e:
-          let
-            v = final.seen.${id};
-          in
-          declinedOf e final.kids.${n}.${id}.meet (
-            if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
-          )
-        )
-      ) nestedAt;
-      # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
-      # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
-      # One of several definitions is judged as a guard of its own, and all of them must be false.
-      falseAt = t: a: termGuard nodeData.${a} && GT.decide cnf t.context nodeData.${a} == false;
-      falseFor =
-        s: g:
-        g != null
-        && builtins.all (t: GT.decide cnf t.context g == false) (
-          [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
-        );
-      declinedOf =
-        edges: s: walked:
-        builtins.filter (
-          a:
-          !(edges ? ${a})
-          && (
-            if nodeData.${a} ? fragments then
-              builtins.all (falseFor s) defsOf.${a}
-            else
-              builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
-          )
-        ) walked;
       # every entity's record, identity, coordinate and descendant tuple is checked at every call,
       # reached or not, so a malformed record, an aliased identity, a repeated entity key or an
       # unsupplied coordinate refuses whichever nodes are read
@@ -1309,68 +1266,277 @@ let
           builtins.attrNames chains
         )
       );
-    in
-    builtins.seq containmentChecked {
-      vertices = builtins.mapAttrs (_: m: {
-        inherit (m)
-          formals
-          entry
-          scope
-          ;
-      }) final.seen;
-      instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
-      inherit reaches nestedAt containment;
-      # Per handed scope and class key, the instances whose content a priority drops there: another
-      # definition of the same aspect defines the class under a stronger one, wherever the instance
-      # is reached. Asked only where the class is read.
-      outranked =
-        if builtins.catAttrs "ranks" (builtins.attrValues final.seen) == [ ] then
-          { }
-        else
-          builtins.mapAttrs (
-            n: ks:
+      # Only the selected rows enter the frontier. Their mints are shared across views.
+      view =
+        rows:
+        let
+          selected = if rows == null then sc else builtins.intersectAttrs (set rows) sc;
+          nodeNames = builtins.attrNames selected;
+          # nodeNames is already ascending, so first occurrence selects the least reaching receiver.
+          index =
+            at:
+            builtins.listToAttrs (
+              builtins.concatMap (
+                n:
+                map (m: {
+                  name = m.id;
+                  value = m;
+                }) (at n)
+              ) nodeNames
+            );
+          ids = map (m: m.id);
+
+          step =
+            st:
             let
-              ms = final.edges.${n} ++ builtins.concatMap (k: k.children) (builtins.attrValues ks);
-              contested = builtins.filter (m: m ? against) ms;
-            in
-            if contested == [ ] then
-              { }
-            else
-              prelude.genAttrs classKeysHere (
-                c:
+              perNode = builtins.mapAttrs (
+                n: fr:
                 let
-                  loses =
-                    m:
+                  holders = map (
+                    id:
                     let
-                      p = m.ranks c;
+                      v = st.seen.${id};
+                      meet = meetAt n v;
                     in
-                    m ? against && p != null && p > m.against.${c};
-                  lost = builtins.filter loses contested;
+                    {
+                      name = v.id;
+                      inherit meet;
+                      direct = childrenOf meet v;
+                      exits = map (request meet) v.statics;
+                    }
+                  ) fr;
+                  arrivals = builtins.concatMap (h: h.exits) holders;
+                  previous = st.handled.${n};
+                  pending = builtins.listToAttrs (builtins.filter (r: !(previous ? ${r.name})) arrivals);
+                  handled = if arrivals == [ ] then previous else previous // pending;
+                  ms = builtins.concatMap (r: r.mints) (builtins.attrValues pending);
+                  kids = builtins.listToAttrs (
+                    map (h: {
+                      inherit (h) name;
+                      value = {
+                        inherit (h) meet;
+                        children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
+                      };
+                    }) holders
+                  );
+                  cs = builtins.concatMap (h: h.direct) holders;
                 in
-                if lost == [ ] then { } else removeAttrs (set (ids lost)) (ids (builtins.filter (m: !(loses m)) ms))
+                {
+                  inherit
+                    ms
+                    cs
+                    kids
+                    handled
+                    ;
+                  frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs));
+                }
+              ) st.frontier;
+              fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs)) (builtins.attrNames st.seen);
+              next = {
+                seen = st.seen // fresh;
+                fresh = builtins.attrNames fresh;
+                frontier = builtins.mapAttrs (_: p: p.frontier) perNode;
+                reached = builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
+                handled = builtins.mapAttrs (_: p: p.handled) perNode;
+                edges = builtins.mapAttrs (n: e: e ++ perNode.${n}.ms) st.edges;
+                kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
+              };
+            in
+            if builtins.all (n: next.frontier.${n} == [ ]) nodeNames then next else step next;
+
+          start =
+            let
+              roots = if rows == null then requests else builtins.intersectAttrs selected requests;
+              m0 = if rows == null then available else builtins.intersectAttrs selected available;
+              seen = index (n: m0.${n});
+              f0 = builtins.mapAttrs (_: ms: unique (ids ms)) m0;
+            in
+            {
+              inherit seen;
+              fresh = builtins.attrNames seen;
+              frontier = f0;
+              reached = builtins.mapAttrs (_: set) f0;
+              handled = builtins.mapAttrs (_: builtins.listToAttrs) roots;
+              edges = m0;
+              kids = builtins.mapAttrs (_: _: { }) m0;
+            };
+          final =
+            let
+              f = step start;
+              own = set (builtins.attrValues aspectIdOf);
+              # `aspectId` mints under the one kind `aspect`, so a source minted under any other kind is
+              # no node id, and `own`, which forces every node's id, is read only for an `aspect` source.
+              isOwn = s: f.seen ? ${s} || (builtins.head (kindOf s) == "aspect" && own ? ${s});
+              bad = builtins.filter (id: builtins.any isOwn (builtins.attrValues f.seen.${id}.formals)) (
+                builtins.attrNames f.seen
+              );
+              m = f.seen.${builtins.head bad};
+              ks = builtins.filter (k: isOwn m.formals.${k}) (builtins.attrNames m.formals);
+            in
+            if bad == [ ] then
+              f
+            else
+              throw "${rdoor}: aspect `${aspectIdOf.${m.aspect}}` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
+          # The closure keeps the first occurrence of each key in minting order.
+          firstOf =
+            ms:
+            map (x: x.key) (
+              builtins.genericClosure {
+                startSet = map (m: { key = m.id; }) ms;
+                operator = _: [ ];
+              }
+            );
+          groupIds =
+            ms:
+            if ms == [ ] then
+              { }
+            else if builtins.length ms == 1 then
+              let
+                m = builtins.head ms;
+              in
+              {
+                ${m.aspect} = [ m.id ];
+              }
+            else
+              builtins.mapAttrs (_: xs: if builtins.length xs == 1 then ids xs else firstOf xs) (
+                builtins.groupBy (m: m.aspect) ms
+              );
+          reaches = builtins.mapAttrs (_: groupIds) final.edges;
+          # per reading node: the nested edges of every vertex it reaches, built at the meet
+          nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: k: groupIds k.children)) final.kids;
+          # decided over the stored meet, never a rebuilt one
+          declinedNestedAt = builtins.mapAttrs (
+            n:
+            builtins.mapAttrs (
+              id: e:
+              let
+                v = final.seen.${id};
+              in
+              declinedOf e final.kids.${n}.${id}.meet (
+                if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
               )
-          ) final.kids;
-      # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
-      # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
-      # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
-      innermost = builtins.mapAttrs (
-        _: s: builtins.sort builtins.lessThan (map (k: byIdentity.${s.sources.${k}}) s.inner)
-      ) sc;
-      declined = {
-        reaches = builtins.mapAttrs (
-          n: h:
-          let
-            attempts = builtins.groupBy (r: r.aspect) (builtins.attrValues h);
-          in
-          builtins.filter (
-            a:
-            !(reaches.${n} ? ${a})
-            && builtins.all (r: declinedOf reaches.${n} r.meet [ a ] != [ ]) attempts.${a}
-          ) (builtins.attrNames attempts)
-        ) final.handled;
-        nestedAt = declinedNestedAt;
+            )
+          ) nestedAt;
+          # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
+          # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
+          # One of several definitions is judged as a guard of its own, and all of them must be false.
+          falseAt = t: a: termGuard nodeData.${a} && GT.decide cnf t.context nodeData.${a} == false;
+          falseFor =
+            s: g:
+            g != null
+            && builtins.all (t: GT.decide cnf t.context g == false) (
+              [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+            );
+          declinedOf =
+            edges: s: walked:
+            builtins.filter (
+              a:
+              !(edges ? ${a})
+              && (
+                if nodeData.${a} ? fragments then
+                  builtins.all (falseFor s) defsOf.${a}
+                else
+                  builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
+              )
+            ) walked;
+        in
+        {
+          inherit (final) seen;
+          result = builtins.seq containmentChecked {
+            vertices = builtins.mapAttrs (_: m: {
+              inherit (m)
+                formals
+                entry
+                scope
+                ;
+            }) final.seen;
+            instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
+            inherit reaches nestedAt containment;
+            # Per handed scope and class key, the instances whose content a priority drops there: another
+            # definition of the same aspect defines the class under a stronger one, wherever the instance
+            # is reached. Asked only where the class is read.
+            outranked =
+              if builtins.catAttrs "ranks" (builtins.attrValues final.seen) == [ ] then
+                { }
+              else
+                builtins.mapAttrs (
+                  n: ks:
+                  let
+                    ms = final.edges.${n} ++ builtins.concatMap (k: k.children) (builtins.attrValues ks);
+                    contested = builtins.filter (m: m ? against) ms;
+                  in
+                  if contested == [ ] then
+                    { }
+                  else
+                    prelude.genAttrs classKeysHere (
+                      c:
+                      let
+                        loses =
+                          m:
+                          let
+                            p = m.ranks c;
+                          in
+                          m ? against && p != null && p > m.against.${c};
+                        lost = builtins.filter loses contested;
+                      in
+                      if lost == [ ] then { } else removeAttrs (set (ids lost)) (ids (builtins.filter (m: !(loses m)) ms))
+                    )
+                ) final.kids;
+            # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
+            # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
+            # neighbourhood's `inner` by construction (ADR-0012, "where the result lives").
+            innermost = builtins.mapAttrs (
+              _: s: builtins.sort builtins.lessThan (map (k: byIdentity.${s.sources.${k}}) s.inner)
+            ) selected;
+            declined = {
+              reaches = builtins.mapAttrs (
+                n: h:
+                let
+                  attempts = builtins.groupBy (r: r.aspect) (builtins.attrValues h);
+                in
+                builtins.filter (
+                  a:
+                  !(reaches.${n} ? ${a})
+                  && builtins.all (r: declinedOf reaches.${n} r.meet [ a ] != [ ]) attempts.${a}
+                ) (builtins.attrNames attempts)
+              ) final.handled;
+              nestedAt = declinedNestedAt;
+            };
+          };
+        };
+    in
+    if placement == null then
+      full.result
+    else if !builtins.isAttrs placement then
+      throw "${rdoor}: placement must map names to node lists"
+    else
+      {
+        inherit placed placedById;
+        facts = core.facts // {
+          includeSitesOf = builtins.mapAttrs (id: describe id nodeData.${id}) includeSitesOf;
+        };
+        views = builtins.mapAttrs (
+          k: rows:
+          if builtins.isList rows && builtins.all (n: builtins.isString n && sc ? ${n}) rows then
+            if builtins.length rows == 1 then
+              {
+                inherit containment;
+                inherit (perRow.${builtins.head rows}.result)
+                  vertices
+                  instantiates
+                  reaches
+                  nestedAt
+                  innermost
+                  outranked
+                  declined
+                  ;
+              }
+            else
+              combine rows
+          else
+            throw "${rdoor}: invalid nodes in placement '${k}'"
+        ) placement;
       };
-    };
 in
 {
   instanceOf = cnfDoor prelude "gen-aspects.instanceOf" (
@@ -1566,11 +1732,17 @@ in
   # open record (R5: a missing field refused by name at its application, an extra one admitted); the
   # SCOPES are the subject, positional and last, since the restriction property below makes the
   # relation a function of the scopes handed: `instancesFor cnf aspects env` maps over scope sets.
+  # Optional placement maps each view name to its rows. Placed evidence is independent of that selection.
   instancesFor = cnfDoor prelude "gen-aspects.instancesFor" (
     cnf: aspects:
     instancesForRecord (
-      { suppliers, containment, ... }:
-      scopes: instancesForCore cnf aspects suppliers containment scopes
+      {
+        suppliers,
+        containment,
+        placement ? null,
+        ...
+      }:
+      scopes: instancesForCore cnf aspects suppliers containment placement scopes
     )
   );
 }
