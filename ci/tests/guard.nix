@@ -38,6 +38,30 @@ let
   };
 in
 {
+  flake.tests.guard.test-prepare-firing = {
+    expr =
+      let
+        g = v.vocab.whenClass "nixos" { ok = true; };
+        decide = v.prepareFiring g;
+        other = {
+          class = "darwin";
+        };
+      in
+      [
+        (builtins.isFunction (v.prepareFiring (throw "premature guard check")))
+        (decide ctxCortex)
+        (decide other)
+        (v.fires ctxCortex g)
+        (v.fires other g)
+      ];
+    expected = [
+      true
+      true
+      false
+      true
+      false
+    ];
+  };
   flake.tests.guard.test-applyguard-fires = {
     expr = v.applyGuard ctxCortex (v.vocab.whenEq [ "thimble" "name" ] "cortex" { ok = true; });
     expected = {

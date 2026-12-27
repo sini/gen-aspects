@@ -62,6 +62,13 @@ let
       fireAt =
         args: loc: g:
         GT.fireScoped cnf (at loc) args (checked loc g);
+      # Partial evaluation (Jones, Gomard & Sestoft 1993) shares the check across contexts.
+      prepareFiring =
+        g:
+        let
+          c = checked (g.meta.loc or [ "<guard>" ]) g;
+        in
+        ctx: GT.holds cnf ctx c;
       fires = ctx: g: GT.holds cnf ctx (checked (g.meta.loc or [ "<guard>" ]) g);
       # Multi-def guard carrier discharge (den-hoag-sezf Arm B): one fragment per definition. A record
       # fragment is a first-order guard, fired as one; an unconditional fragment always survives.
@@ -278,6 +285,7 @@ let
         pred
         guard
         fires
+        prepareFiring
         ;
       applyGuardWith = firingRecord (args: applyGuardWithCore args);
       applyGuardScoped = firingRecord (args: applyGuardScoped args);
