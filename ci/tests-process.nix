@@ -69,15 +69,22 @@
           traced() {
             grep -c "trace: $label\$" "$TMPDIR/err" || true
           }
+          # Temporary collector. Keep failures across command substitutions.
+          diagnosticFamily=$(nix-instantiate --version | sed -n 1p)
           die() {
             echo "tests-process: FAILED at cell $1: $2" >&2
-            exit 1
+            touch "$TMPDIR/failed"
           }
           # evalArm <arm> [n]: runs one cell in its own process; leaves rc/val set. The value variable
           # is `val`, never `out` — `out` is the derivation's own output path. `cellsFile` overrides the
           # file evaluated (a wrapper that pins the interning order).
           evalArm() {
             rc=0
+            rm -f "$TMPDIR/stats"
+            # Every call in this diagnostic is counted. Set both variables
+            # before the command so the keyed serial options expand in this shell.
+            local NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
             val=$(nix-instantiate ''${NIX_SHOW_STATS:+"''${SERIAL_EVAL[@]}"} --eval --strict --readonly-mode \
               --argstr arm "$1" \
               --argstr libSrc "$libSrc" \
@@ -94,6 +101,23 @@
               --argstr label "$label" \
               --argstr n "''${2:-0}" \
               "''${cellsFile:-$cells}" 2> "$TMPDIR/err") || rc=$?
+            if [ "$rc" -eq 137 ]; then exit 137; fi
+            printf '%s' "$val" > "$TMPDIR/result"
+            if [ "$rc" -ne 0 ]; then
+              sed -n '/error:/{p;q;}' "$TMPDIR/err" > "$TMPDIR/result"
+            fi
+            if [ -s "$TMPDIR/stats" ]; then
+              ${pkgs.jq}/bin/jq -cer --arg family "$diagnosticFamily" --arg cell "$1" --arg row "''${2:-0}" \
+                --argjson rc "$rc" --rawfile result "$TMPDIR/result" '
+                "B18 " + ({$family,$cell,$row,$rc,$result,
+                  T:.nrThunks,C:.nrFunctionCalls,P:.nrPrimOpCalls,
+                  B:(.envs.bytes+.sets.bytes+.list.bytes+.values.bytes),G:.gc.totalBytes} | tojson)
+              ' "$TMPDIR/stats" >> "$TMPDIR/readings"
+            elif [ "$rc" -eq 0 ]; then
+              die "$1" "no statistics"
+            else
+              printf 'B18-ERROR %s %s %s rc=%s %s\n' "$diagnosticFamily" "$1" "''${2:-0}" "$rc" "$(cat "$TMPDIR/result")" >> "$TMPDIR/readings"
+            fi
             ran=$((ran + 1))
           }
           # tracedSuffix <suffix>: the number of lines on stderr carrying "$label-<suffix>".
@@ -826,7 +850,9 @@
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points.
+          cat "$TMPDIR/readings"
           [ "$ran" = "177" ] || die runner "expected 177 evaluations, ran $ran"
+          if [ -e "$TMPDIR/failed" ]; then exit 1; fi
           echo "tests-process: 41 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
