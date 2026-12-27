@@ -78,8 +78,10 @@ let
       default = null;
       regime = "minted";
     };
-    # ADR-0034 excludes this vocabulary from merged-value identity. Classification
-    # and delivery depend on it, so projection caches must account for it.
+    # Only the constructor and the facts decoder read elementSemantics. types.nix
+    # reads the marker alone, so the vocabulary cannot change the merged value
+    # (ADR-0034). Classification and delivery still depend on it, so projection
+    # caches must account for it.
     elementSemantics = {
       default = { };
       regime = "excluded";

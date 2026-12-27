@@ -407,6 +407,7 @@ must account for the vocabulary.
 Only the literal Boolean `__includeElement = true` at an include position is reserved.
 This changes the interpretation of older data containing that literal. A nested
 aspect named `__includeElement` or a non-true value keeps its ordinary meaning.
+Classification forces the value of `__includeElement`, just as it forces `__guard`. If that value throws, its error surfaces.
 An explicitly marked record must contain exactly the marker, a declared `tag` and
 a `payload`. A malformed record raises an error naming its source and position.
 Read the classification from `includeSitesOf`.
