@@ -61,6 +61,27 @@
         ''
         + ''
           export NIX_STATE_DIR=$TMPDIR/nix-state NIX_LOG_DIR=$TMPDIR/nix-log
+
+          # Previous source reconstructed from the same input with the sole lib delta reversed.
+          beforeScope=${
+            pkgs.runCommand "source" { } ''
+              mkdir -p "$out"
+              cp -R ${inputs.gen-merge.inputs.gen-scope}/lib "$out/lib"
+              chmod -R u+w "$out/lib"
+              ${pkgs.patch}/bin/patch -d "$out" -p1 -F0 <${./b25-scope.patch}
+            ''
+          }
+
+          # Previous source reconstructed from the same input with the sole lib delta reversed.
+          beforeMerge=${
+            pkgs.runCommand "source" { } ''
+              mkdir -p "$out"
+              cp -R ${inputs.gen-merge}/lib "$out/lib"
+              chmod -R u+w "$out/lib"
+              ${pkgs.patch}/bin/patch -d "$out" -p1 -F0 <${./b25-merge.patch}
+            ''
+          }
+          scaleFile=${./b25-scale.nix}
           ran=0
           # The spy's trace label, generated fresh per run and never written down, so no text a cell
           # or a document carries can be mistaken for a firing.
@@ -69,15 +90,22 @@
           traced() {
             grep -c "trace: $label\$" "$TMPDIR/err" || true
           }
+          # Temporary collector. Keep failures across command substitutions.
+          diagnosticFamily=$(nix-instantiate --version | sed -n 1p)
           die() {
             echo "tests-process: FAILED at cell $1: $2" >&2
-            exit 1
+            touch "$TMPDIR/failed"
           }
           # evalArm <arm> [n]: runs one cell in its own process; leaves rc/val set. The value variable
           # is `val`, never `out` — `out` is the derivation's own output path. `cellsFile` overrides the
           # file evaluated (a wrapper that pins the interning order).
           evalArm() {
             rc=0
+            rm -f "$TMPDIR/stats"
+            # Every call in this diagnostic is counted. Set both variables
+            # before the command so the keyed serial options expand in this shell.
+            local NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
             val=$(nix-instantiate ''${NIX_SHOW_STATS:+"''${SERIAL_EVAL[@]}"} --eval --strict --readonly-mode \
               --argstr arm "$1" \
               --argstr libSrc "$libSrc" \
@@ -94,6 +122,23 @@
               --argstr label "$label" \
               --argstr n "''${2:-0}" \
               "''${cellsFile:-$cells}" 2> "$TMPDIR/err") || rc=$?
+            if [ "$rc" -eq 137 ]; then exit 137; fi
+            printf '%s' "$val" | sha256sum | cut -c1-64 > "$TMPDIR/result"
+            if [ "$rc" -ne 0 ]; then
+              printf 'negative' > "$TMPDIR/result"
+            fi
+            if [ -s "$TMPDIR/stats" ]; then
+              ${pkgs.jq}/bin/jq -cer --arg family "$diagnosticFamily" --arg probe "''${b25probe:-runner}" --arg cell "$1" --arg row "''${2:-0}" \
+                --argjson rc "$rc" --rawfile result "$TMPDIR/result" '
+                "B25 " + ({$probe,$family,$cell,$row,$rc,$result,
+                  T:.nrThunks,C:.nrFunctionCalls,P:.nrPrimOpCalls,
+                  B:(.envs.bytes+.sets.bytes+.list.bytes+.values.bytes),S:.symbols.bytes,G:.gc.totalBytes} | tojson)
+              ' "$TMPDIR/stats" >> "$TMPDIR/readings" || die "$1" "bad stats"
+            elif [ "$rc" -eq 0 ]; then
+              die "$1" "no statistics"
+            else
+              printf 'B25-ERROR %s %s %s rc=%s %s\n' "$diagnosticFamily" "$1" "''${2:-0}" "$rc" "$(cat "$TMPDIR/result")" >> "$TMPDIR/readings"
+            fi
             ran=$((ran + 1))
           }
           # tracedSuffix <suffix>: the number of lines on stderr carrying "$label-<suffix>".
@@ -825,7 +870,28 @@
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points.
+          echo "B25 ORIGINAL count=$ran"
+          prior=$ran
+          for variant in oldScope oldMerge oldBoth new; do
+            scopeSrc=$genScopeSrc mergeSrc=$genMergeSrc
+            case "$variant" in oldScope|oldBoth) scopeSrc=$beforeScope ;; esac
+            case "$variant" in oldMerge|oldBoth) mergeSrc=$beforeMerge ;; esac
+            if [ "$variant" != new ]; then
+              for point in direct include guard ref carry inline; do
+                genScopeSrc=$scopeSrc genMergeSrc=$mergeSrc b25probe=$variant evalArm reserved-nested-normal "$point"
+                [ "$rc" = 0 ] || die "$variant" "control failed $point"
+              done
+            fi
+            for n in 1 8 32; do
+              genScopeSrc=$scopeSrc genMergeSrc=$mergeSrc b25probe=$variant cellsFile=$scaleFile evalArm reserved-nested-normal "$n"
+              [ "$rc" = 0 ] && [ "$val" = "$n" ] || die "$variant" "width $n: $rc $val"
+            done
+          done
+          ran=$prior
+          echo "B25 END runner=$ran extra=30"
+          cat "$TMPDIR/readings"
           [ "$ran" = "177" ] || die runner "expected 177 evaluations, ran $ran"
+          if [ -e "$TMPDIR/failed" ]; then exit 1; fi
           echo "tests-process: 41 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

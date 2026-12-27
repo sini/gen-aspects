@@ -1,0 +1,265 @@
+diff --git a/lib/instance.nix b/lib/instance.nix
+index a2103a90..946d5ef0 100644
+--- a/lib/instance.nix
++++ b/lib/instance.nix
+@@ -882 +881,0 @@ in
+-    liftedMerge
+diff --git a/lib/modules.nix b/lib/modules.nix
+index 5db82917..734411ad 100644
+--- a/lib/modules.nix
++++ b/lib/modules.nix
+@@ -2817,11 +2817 @@ let
+-          # A retained lift can precede the authored winners, but carries no rank.
+-          prio =
+-            if w == [ ] then
+-              9999
+-            else
+-              (head w).priority or (
+-                let
+-                  rest = filter (d: d ? priority) (tail w);
+-                in
+-                if rest == [ ] then 9999 else (head rest).priority
+-              );
++          prio = if w == [ ] then 9999 else (head w).priority;
+@@ -5592,10 +5582 @@ let
+-            defs = map (
+-              d:
+-              if d ? __lift then
+-                {
+-                  inherit (d) file;
+-                  priority = null;
+-                }
+-              else
+-                { inherit (d) file priority; }
+-            ) discharged;
++            defs = map (d: { inherit (d) file priority; }) discharged;
+@@ -5990 +5971 @@ let
+-              map (d: d.value) (filter (d: (d.priority or null) == top) (dischargeIn null v));
++              map (d: d.value) (filter (d: d.priority == top) (dischargeIn null v));
+@@ -10259,5 +10240,5 @@ let
+-                  asDef =
+-                    r:
+-                    # no authored winner (every winner a lift role record: the authored minimum is the
+-                    # no-definition answer) is no winner: the monoid identity, beside which the lifts ride
+-                    if r.prov.winners == [ ] || r.prov.priority == null then
++                in
++                r
++                // {
++                  value =
++                    if r.prov.winners == [ ] then
+@@ -10277,35 +10257,0 @@ let
+-                  hasLift = builtins.any (d: priority.isLifted d.value) rawDefs;
+-                in
+-                r
+-                // {
+-                  value =
+-                    if r.prov.priority != defaultPriority && hasLift then
+-                      {
+-                        _type = "merge";
+-                        contents = [
+-                          (asDef (
+-                            mergeOptionWith mode parent key optDecl (
+-                              map (
+-                                d:
+-                                if priority.isLifted d.value then
+-                                  d
+-                                  // {
+-                                    value = d.value // {
+-                                      contents = [
+-                                        (builtins.head d.value.contents)
+-                                        (map (_: priority.liftPad) (builtins.elemAt d.value.contents 1))
+-                                      ];
+-                                    };
+-                                  }
+-                                else
+-                                  d
+-                              ) rawDefs
+-                            )
+-                          ))
+-                          (priority.liftedMerge false [ ] (
+-                            concatMap (d: if priority.isLifted d.value then builtins.elemAt d.value.contents 1 else [ ]) rawDefs
+-                          ))
+-                        ];
+-                      }
+-                    else
+-                      asDef r;
+diff --git a/lib/priority.nix b/lib/priority.nix
+index 28174276..7c914fe0 100644
+--- a/lib/priority.nix
++++ b/lib/priority.nix
+@@ -67 +66,0 @@ let
+-  liftPad = mkMerge [ ];
+@@ -98,2 +96,0 @@ let
+-  # A lift has no priority field. Both discharge paths keep it unranked until
+-  # provenance exposes the absent rank as null.
+@@ -120,31 +117 @@ let
+-      # `isLifted`, read inline: a call here would cost every merge record a call
+-      if v ? __lift && v ? __authored then
+-        let
+-          b = prelude.head v.contents;
+-          e = builtins.elemAt v.contents 1;
+-          plain = builtins.isList b;
+-        in
+-        (
+-          if !v.__authored then
+-            [ ]
+-          else if plain then
+-            [
+-              {
+-                inherit file;
+-                priority = defaultPriority;
+-                value = b;
+-              }
+-            ]
+-          else
+-            dischargeIn file b
+-        )
+-        ++ [
+-          {
+-            inherit file;
+-
+-            __lift = true;
+-            value = (if plain then builtins.genList (_: liftPad) (builtins.length b) else [ ]) ++ e;
+-          }
+-        ]
+-      else
+-        concatMap (dischargeIn file) v.contents
++      concatMap (dischargeIn file) v.contents
+@@ -229,42 +195,0 @@ let
+-        else if v._type == "merge" && v ? __lift && v ? __authored then
+-          let
+-            b = prelude.head v.contents;
+-            e = builtins.elemAt v.contents 1;
+-            plain = builtins.isList b;
+-          in
+-          (
+-            if !v.__authored then
+-              [ ]
+-            else if plain then
+-              [
+-                {
+-                  priority = defaultPriority;
+-                  value = b;
+-                  inherit path;
+-                }
+-              ]
+-            else
+-              go (
+-                path
+-                ++ [
+-                  "contents"
+-                  0
+-                ]
+-              ) b
+-          )
+-          ++ [
+-            {
+-
+-              __lift = true;
+-              value = (if plain then builtins.genList (_: liftPad) (builtins.length b) else [ ]) ++ e;
+-              path =
+-                if plain then
+-                  path
+-                else
+-                  path
+-                  ++ [
+-                    "contents"
+-                    1
+-                  ];
+-            }
+-          ]
+@@ -328,15 +253,5 @@ let
+-    map (
+-      x:
+-      if x ? __lift then
+-        {
+-          file = x.file or d.file;
+-          inherit (x) value __lift;
+-          at = d.at ++ x.path;
+-        }
+-      else
+-        {
+-          file = x.file or d.file;
+-          inherit (x) value priority;
+-          at = d.at ++ x.path;
+-        }
+-    ) (dischargePropertiesAt d.value);
++    map (x: {
++      file = x.file or d.file;
++      inherit (x) value priority;
++      at = d.at ++ x.path;
++    }) (dischargePropertiesAt d.value);
+@@ -353,2 +267,0 @@ let
+-    # Only the self-comparison needs an orderable fallback. [] < [] is false,
+-    # and no fallback enters the minimum or competes with an authored rank.
+@@ -356,8 +269,3 @@ let
+-      if ((prelude.head defs).priority or [ ]) < ((prelude.head defs).priority or [ ]) then
+-        (
+-          if ((prelude.head defs).priority or null) == ((prelude.head defs).priority or null) then
+-            defs
+-          else
+-            [ ]
+-        )
+-      else if ((prelude.head defs).priority or null) == ((prelude.head defs).priority or null) then
++      if (prelude.head defs).priority < (prelude.head defs).priority then
++        (if (prelude.head defs).priority == (prelude.head defs).priority then defs else [ ])
++      else if (prelude.head defs).priority == (prelude.head defs).priority then
+@@ -370,15 +278,3 @@ let
+-        # a lift role record is no candidate: the minimum ranges the authored definitions alone, and
+-        # with none it is the no-definition answer (`null`), never the role record's tier
+-        minPrio = foldl' (
+-          m:
+-          {
+-            priority ? null,
+-            ...
+-          }:
+-          if priority == null then
+-            m
+-          else if m == null || priority < m then
+-            priority
+-          else
+-            m
+-        ) null defs;
++        minPrio =
++          foldl' (m: { priority, ... }: if priority < m then priority else m) (prelude.head defs).priority
++            defs;
+@@ -386 +282 @@ let
+-      filter (d: d ? __lift || d.priority == minPrio) defs;
++      filter (d: d.priority == minPrio) defs;
+@@ -406,15 +302,3 @@ let
+-        # a lift role record is no candidate: the minimum ranges the authored definitions alone, and
+-        # with none it is the no-definition answer (`null`), never the role record's tier
+-        minPrio = foldl' (
+-          m:
+-          {
+-            priority ? null,
+-            ...
+-          }:
+-          if priority == null then
+-            m
+-          else if m == null || priority < m then
+-            priority
+-          else
+-            m
+-        ) null defs;
++        minPrio =
++          foldl' (m: { priority, ... }: if priority < m then priority else m) (prelude.head defs).priority
++            defs;
+@@ -423 +307 @@ let
+-        winners = filter (d: d ? __lift || d.priority == minPrio) defs;
++        winners = filter (d: d.priority == minPrio) defs;
+@@ -686,12 +569,0 @@ in
+-  liftedMerge = authored: base: extra: {
+-    _type = "merge";
+-    contents = [
+-      base
+-      extra
+-    ];
+-    __lift = true;
+-    __authored = authored;
+-  };
+-  # the lift role is read off the record discharge itself consumes (a `_type = "merge"` record that
+-  # `liftedMerge` built), never off a user value's keys
+-  isLifted = v: (v._type or null) == "merge" && v ? __lift && v ? __authored;
+@@ -717 +588,0 @@ in
+-    liftPad
