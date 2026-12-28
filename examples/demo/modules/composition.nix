@@ -196,11 +196,9 @@ let
   # --- 4. Compose settings per thimble ---
 
   # Policy layer: per-thimble fixpoint dispatch produces `configure` actions that
-  # become the FINAL cascade layer (wins by position over env/thimble settings). The
-  # convergence LOOP is gen-resolve's / gen-scope.circular's (Kleene ascent); gen-dispatch
-  # supplies only the pure STEP. `_policy-rules.resolve` threads the plain domain state
-  # (context) through repeated one-shot dispatch and reads the policy actions off the
-  # fixpoint — see the "Convergence" section of gen-dispatch's README.
+  # become the FINAL cascade layer (wins by position over env/thimble settings). gen-dispatch
+  # closes each rule group before the next opens, with the LOOP it is handed:
+  # gen-scope.circular's Kleene ascent (`_policy-rules.nix`).
   policyRules = import ./_policy-rules.nix {
     inherit
       lib

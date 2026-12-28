@@ -127,8 +127,8 @@ in
       childrenOfCore
       ;
 
-    # Policy dispatch (gen-dispatch STEP driven by gen-scope.circular's LOOP: the actions
-    # are read off the converged context by one post-convergence dispatch, keyed by group).
+    # Policy dispatch: gen-dispatch closes each rule group through gen-scope.circular; the actions
+    # are keyed by group.
     policyActionCounts = lib.mapAttrs (_: builtins.length) policyResult.actions;
 
     # gen-bind wrapping
