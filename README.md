@@ -239,6 +239,35 @@ kind refuses by name; that guard sees only the gen-merge gen-aspects is built wi
 evaluated by another, older gen-merge in the same evaluation never reads the record, and an imported
 formal lands there silently.
 
+## Importing guards from independent trees
+
+When two trees declare guards at the same address, importing both without an origin can make their guards indistinguishable. Give each independent tree its own prefix at declaration time, for example `(aspects.mkAspectSchema cnf).mkAspectOption { providerPrefix = [ "north" ]; }`. A prefix on the receiving graph alone cannot tell the sources apart.
+
+For one shared occurrence, declare `w` once and use `includes = [ "w" ];` on both routes. This needs no labels. Importing the same unlabelled value under two names can trigger the ambiguous collision refusal.
+
+For a labelled guard in an include list, the final address segment now encodes
+`[providerPrefix, declarationAddress]` instead of `declarationAddress`. This changes the
+guard's `meta.loc`, its derived name and its graph target. Unlabelled addresses keep
+their old form. Rebuild cached facts and instances together. If you saved a reference,
+read it again from the declaring owner's include position in the current tree.
+
+```nix
+let
+  facts = aspects.graphFacts cnf tree;
+  owner = facts.nodeIdOf.q;
+in
+(builtins.elemAt facts.includeSitesOf.${owner} 0).target
+```
+
+A bare old ID cannot identify the original source and may now name a local guard.
+Recover the declaration and position before replaying it.
+
+Run [both examples](ci/guard-example.nix) with the same arguments as the CI cell. The results are `separate = [ "warm" ]` and `together = [ "once" ]`.
+
+```nix
+import ./ci/guard-example.nix { inherit aspects genMerge; }
+```
+
 ## Flat Registry
 
 The `flatten` function walks the recursive aspect tree and produces a flat attrset keyed by path identity:
