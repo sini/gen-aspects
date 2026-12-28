@@ -139,6 +139,22 @@ in
       };
     };
 
+  flake.testsError.guard-origins.test-cross-tree-reversed =
+    let
+      inherit (import ./guard-origins.nix { inherit aspects genMerge; }) source facts site;
+      f = facts {
+        p = source [ ] "igloo" "warm";
+        q = source [ ] "iceberg" (throw "unread");
+      };
+    in
+    {
+      expr = f.parentOf.${site f "p"};
+      expectedError = {
+        type = "ThrownError";
+        msg = exactly ''gen-aspects: ambiguous cross-tree collision at placed guard 'w/includes/["a:1","aspects","w","includes",0]' under 'p' and 'q' (unlabelled origins). Set a distinct providerPrefix on mkAspectOption for each independent tree, or include one shared declaration by reference.'';
+      };
+    };
+
   flake.testsError.include-envelope.test-unknown-cnf = {
     expr = aspects.mkIncludeElement { notAnOption = true; } "activate" null;
     expectedError = {
