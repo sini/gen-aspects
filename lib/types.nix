@@ -311,13 +311,17 @@ let
   # over the cnf's construction (lib/cnf.nix `cnfConstruction`): the one implementation gen-schema's
   # own per-construction types use.
   # `minted` adds components beside the cnf's: a freeform position's `nesting` (below), which a type
-  # at a declaration site does not state, so that type's construction is the cnf's alone.
+  # at a declaration site does not state, so that type's construction is the cnf's alone. `stated` is the relation's
+  # `parameters`, `join` and `rebuild`, or `null` where only the construction's payload is read.
   cnfFunctor =
-    name: cnf: minted: self:
+    name: cnf: minted: stated: self:
     let
       c = cnfConstruction cnf;
+      components = c // {
+        minted = c.minted // minted;
+      };
     in
-    schema.constructionRelation (c // { minted = c.minted // minted; }) name self;
+    schema.constructionRelation (if stated == null then components else components // stated) name self;
   t = merge.types;
   # A class key's declared type (`classOptions`, below), bound once and shared with the guard carrier's
   # content law (lib/guard.nix `applyGuardScoped`), which folds a class key's survivors by it.
@@ -507,9 +511,9 @@ let
   cnfRelation =
     name: cnf: minted: rebuild: self:
     let
-      construction = cnfFunctor name cnf minted self;
-      functor = construction // {
-        payload = construction.payload // {
+      functor = cnfFunctor name cnf minted {
+        # what two types of one cnf may still differ in: the module lists, and where the type stands
+        parameters = {
           modules = prelude.genAttrs mergedKeys (k: cnf.${k});
           position =
             if minted ? nesting then
@@ -519,17 +523,10 @@ let
             else
               null;
         };
-        binOp =
-          a: b:
-          if construction.binOp a b == null then
-            null
-          else
-            a
-            // {
-              modules = builtins.mapAttrs (k: l: l ++ b.modules.${k}) a.modules;
-            };
-        type = p: rebuild (extendCnf cnf p.modules);
-      };
+        # the lists concatenate in operand order, as a nixpkgs submodule's `modules` do
+        join = a: b: { modules = builtins.mapAttrs (k: l: l ++ b.modules.${k}) a.modules; };
+        rebuild = p: rebuild (extendCnf cnf p.modules);
+      } self;
     in
     statedRelation name functor (
       f:
@@ -1888,7 +1885,7 @@ let
       corePayload =
         (cnfFunctor "gen-aspects.aspectSubmodule" cnf (
           if nesting == null then { } else { inherit nesting; }
-        ) null).payload;
+        ) null null).payload;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
       # Built once per cnf: it reads neither the aspect's path nor its name nor its definitions.
       fullIncludes = t.listOf (includesElemType cnf);
@@ -2329,5 +2326,5 @@ in
   inherit keyedConstruction constructionKey;
   # for the guard carrier's content law (lib/guard.nix)
   inherit orEmpty;
-  constructionPayload = name: cnf: (cnfFunctor name cnf { } null).payload;
+  constructionPayload = name: cnf: (cnfFunctor name cnf { } null null).payload;
 }

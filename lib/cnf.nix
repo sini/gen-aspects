@@ -149,25 +149,36 @@ let
   # first, and in every order when that type has a `description` back-edge (gen-merge
   # `closuresFirst`'s enumerated exception). `records = [ ]` is an unchecked assertion that no
   # grammar-fixed record position exists in the component, not a check that none is present.
-  cnfConstruction = keySemanticsRecords: cnf: {
-    minted =
-      genAttrs (keysIn "minted") (k: cnf.${k})
-      // genAttrs (keysIn "term") (k: if cnf.${k} == null then null else cnf.${k}.term)
-      // {
-        keySemanticsCategories = builtins.mapAttrs (_: categoryOf) cnf.keySemantics;
-      };
-    compared =
-      genAttrs (keysIn "compared") (k: {
-        records = [ ];
-        value = cnf.${k};
-      })
-      // {
-        keySemantics = {
-          records = keySemanticsRecords cnf.keySemantics;
-          value = builtins.mapAttrs (_: entryRest) cnf.keySemantics;
+  #
+  # The keys of each regime are bound under the first argument, which lib/types.nix applies once: every construction
+  # shares them, and an evaluation that compares none allocates none. `mintedKeys` is a set, for the one selection
+  # that takes the values as they stand.
+  cnfConstruction =
+    keySemanticsRecords:
+    let
+      mintedKeys = genAttrs (keysIn "minted") (_: null);
+      termKeys = keysIn "term";
+      comparedKeys = keysIn "compared";
+    in
+    cnf: {
+      minted =
+        builtins.intersectAttrs mintedKeys cnf
+        // genAttrs termKeys (k: if cnf.${k} == null then null else cnf.${k}.term)
+        // {
+          keySemanticsCategories = builtins.mapAttrs (_: categoryOf) cnf.keySemantics;
         };
-      };
-  };
+      compared =
+        genAttrs comparedKeys (k: {
+          records = [ ];
+          value = cnf.${k};
+        })
+        // {
+          keySemantics = {
+            records = keySemanticsRecords cnf.keySemantics;
+            value = builtins.mapAttrs (_: entryRest) cnf.keySemantics;
+          };
+        };
+    };
 
   cnfKeys = builtins.attrNames cnfDefaults;
 
