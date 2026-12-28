@@ -1,5 +1,5 @@
 # THE PER-PROCESS CELLS OF THE INSTANCE RELATION'S MODULE QUESTION (den-hoag-7z9yc (b)) AND OF ITS MINT
-# (den-hoag-ftmcn), apart from
+# (den-hoag-ftmcn), and of an aspect type's redeclaration (`cnf-redeclare`), apart from
 # `tests-process-cells.nix` so that file's own figures (its absolute pins, `reserved-nested-normal`) do not move
 # with these cells: every attribute of a cell file is a thunk of that file's evaluation. The header below is that
 # file's, verbatim from here to `ga`.
@@ -311,6 +311,25 @@ let
     else
       builtins.deepSeq reads (builtins.length reads);
   cells = {
+    # one aspect type declared n times: each declaration after the first joins it through its cnf's relation. The
+    # verdict is three counters at three sizes, bounded per extra declaration by the runner.
+    cnf-redeclare =
+      let
+        type = ga.aspectType { keySemantics.nixos.category = "class"; };
+        r = spiedDoored.evalModuleTree { } (
+          builtins.genList (_: { options.o = spiedDoored.mkOption { inherit type; }; }) (builtins.fromJSON n)
+          ++ [
+            {
+              config.o = {
+                nixos.x = 1;
+                child.nixos.z = 3;
+              };
+            }
+          ]
+        );
+      in
+      builtins.seq r.config.o.child.name (builtins.fromJSON n);
+
     mint-width = mintWidth;
     mint-defs = mintDefs;
     # den-hoag-7z9yc (b): the aspect modules are asked about such an aspect once, whatever the number of

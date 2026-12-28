@@ -383,6 +383,43 @@
           [ $((100 * n3)) -le $((105 * f3)) ] \
             || die guard-chain-cost "a chain costs more than 1.05x its flat form per guard: $n3 against $f3 (thunks x100)"
 
+          # An aspect type redeclared: what each declaration after the first costs, in thunks, function calls and primop
+          # calls, over 2 more and then 6 more. Bounded at the measured figures: the relation is stated once from its
+          # inputs, and the cnf's key lists are bound once and not filtered per construction.
+          redeclareAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=$unheldCells evalArm cnf-redeclare "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die cnf-redeclare "n=$1: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die cnf-redeclare "n=$1: expected $1, got '$val'"
+            [ -s "$TMPDIR/stats" ] || die cnf-redeclare "n=$1: could not measure, no statistics written"
+            for ctr in nrThunks nrFunctionCalls nrPrimOpCalls; do
+              v=$(sed -n "s/.*\"$ctr\": *\([0-9][0-9]*\).*/\1/p" "$TMPDIR/stats")
+              [ -n "$v" ] || die cnf-redeclare "n=$1: could not measure, no $ctr in the statistics"
+              eval "cr_''${ctr}_$1=$v"
+            done
+          }
+          redeclareAt 1
+          redeclareAt 3
+          redeclareAt 9
+          # Lix counts the first step lower than Nix and Determinate do, and the second alike.
+          redeclareFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
+          [ -n "$redeclareFamily" ] || die cnf-redeclare "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
+          case "$redeclareFamily" in
+            Lix) redeclareBounds="nrThunks:3937:8118 nrFunctionCalls:2144:4422 nrPrimOpCalls:3014:5922" ;;
+            Determinate | Nix) redeclareBounds="nrThunks:3966:8118 nrFunctionCalls:2151:4422 nrPrimOpCalls:3026:5922" ;;
+          esac
+          for bound in $redeclareBounds; do
+            ctr=''${bound%%:*} rest=''${bound#*:}
+            m1=''${rest%:*} m2=''${rest#*:}
+            eval "d1=\$((cr_''${ctr}_3 - cr_''${ctr}_1)) d2=\$((cr_''${ctr}_9 - cr_''${ctr}_3))"
+            [ "$d1" -gt 0 ] && [ "$d2" -gt 0 ] || die cnf-redeclare "could not measure: a redeclaration costs no $ctr ($d1, $d2)"
+            echo "cnf-redeclare: $ctr $d1 over 2 more declarations, $d2 over 6 (bounds $m1, $m2)"
+            [ "$d1" -le "$m1" ] && [ "$d2" -le "$m2" ] \
+              || die cnf-redeclare "redeclaring an aspect type costs more $ctr than its bound: $d1 over 2 more declarations and $d2 over 6, bounded at $m1 and $m2"
+          done
+
           # den-hoag-named-include-instance-bodies-sfkyy: an applied named value's class costs a constant
           # per sighting. appliedAt <arm> <n> leaves `thunks` set, read as above.
           appliedAt() {
@@ -824,9 +861,9 @@
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
-          # plus 10 plain width and 15 plain depth points.
-          [ "$ran" = "177" ] || die runner "expected 177 evaluations, ran $ran"
-          echo "tests-process: 41 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`.
+          [ "$ran" = "180" ] || die runner "expected 180 evaluations, ran $ran"
+          echo "tests-process: 42 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
