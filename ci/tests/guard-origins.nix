@@ -77,7 +77,7 @@ in
     test-local-address-and-tag =
       let
         at = prefix: (builtins.head (source prefix "igloo" "Y").includes).meta.loc;
-        old = [
+        address = [
           "a:1"
           "aspects"
           "w"
@@ -94,19 +94,19 @@ in
           [
             "w"
             "includes"
-            (builtins.toJSON old)
+            (builtins.toJSON address)
           ]
           [
             "w"
             "includes"
             (builtins.toJSON [
               [ "north" ]
-              old
+              address
             ])
           ]
         ];
       };
-    test-legacy-sites-stay-readable =
+    test-foreign-and-unaddressed-positions-are-not-labelled =
       let
         original = source [ ] "igloo" "Y";
         elem = builtins.head original.includes;

@@ -419,7 +419,7 @@ rec {
             let
               first = (builtins.head entries).value;
               other = builtins.filter (r: r.value.parent != first.parent) (builtins.tail entries);
-              # The two opening brackets are the producer's list-of-lists tag. A legacy
+              # The two opening brackets are the producer's list-of-lists tag. A local
               # address starts with a string or record, and a merge position with [d.
               # Inspect only the tag. Foreign positions need not be JSON.
             in
