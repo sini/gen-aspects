@@ -123,6 +123,22 @@ in
     test-all-slashes = cell "///" "the string \"///\", which has no non-empty segment";
   };
 
+  flake.testsError.guard-origins.test-cross-tree =
+    let
+      inherit (import ./guard-origins.nix { inherit aspects genMerge; }) source facts site;
+      f = facts {
+        p = source [ ] "iceberg" (throw "unread");
+        q = source [ ] "igloo" "warm";
+      };
+    in
+    {
+      expr = f.parentOf.${site f "q"};
+      expectedError = {
+        type = "ThrownError";
+        msg = exactly ''gen-aspects: ambiguous cross-tree collision at placed guard 'w/includes/["a:1","aspects","w","includes",0]' under 'p' and 'q' (unlabelled origins). Set a distinct providerPrefix on mkAspectOption for each independent tree, or include one shared declaration by reference.'';
+      };
+    };
+
   flake.testsError.include-envelope.test-unknown-cnf = {
     expr = aspects.mkIncludeElement { notAnOption = true; } "activate" null;
     expectedError = {

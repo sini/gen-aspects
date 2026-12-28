@@ -399,14 +399,35 @@ rec {
               value = elem;
             };
           }) (builtins.filter isPlacedGuard (v.includes or [ ]));
-      anonGuards = builtins.listToAttrs (
+      # Keep the rows until uniqueness is known. listToAttrs alone drops later owners silently.
+      raw =
         builtins.concatMap (e: anonGuardsOf (idOf e.path) e.value) entries
         # Every copy's, not one per class: a guard is keyed where it is declared, and a host that wrote a
         # copy reaches the guard written in that copy.
         ++ builtins.concatMap (r: anonGuardsOf (idOfRec r) r.elem) (
           builtins.filter (r: !r.back && (r.elem ? key || !(r.elem ? id))) allRecs
-        )
-      );
+        );
+      anonGuards =
+        let
+          one = builtins.listToAttrs raw;
+        in
+        if builtins.length raw == builtins.length (builtins.attrNames one) then
+          one
+        else
+          builtins.mapAttrs (
+            id: entries:
+            let
+              first = (builtins.head entries).value;
+              other = builtins.filter (r: r.value.parent != first.parent) (builtins.tail entries);
+              # The two opening brackets are the producer's list-of-lists tag. A legacy
+              # address starts with a string or record, and a merge position with [d.
+              # Inspect only the tag. Foreign positions need not be JSON.
+            in
+            if other == [ ] || builtins.substring 0 2 (prelude.last first.value.meta.loc) == "[[" then
+              first
+            else
+              throw "gen-aspects: ambiguous cross-tree collision at placed guard '${id}' under '${first.parent}' and '${(builtins.head other).value.parent}' (unlabelled origins). Set a distinct providerPrefix on mkAspectOption for each independent tree, or include one shared declaration by reference."
+          ) (builtins.groupBy (r: r.name) raw);
 
       # THE PARENT EDGE, taken from the walk position the entry already carries. `null` means ROOT
       # and nothing else: a one-segment walk path IS a root of this container, so the value cannot

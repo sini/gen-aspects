@@ -1412,7 +1412,22 @@ let
             }:
             {
               config.guard = removeAttrs d.value [ "meta" ];
-              config.site = if d ? declAt then unnamedSite d _prefix else _prefix;
+              # A labelled placement tags its address with a list head. Legacy anchors start with a
+              # string or record. Keep the foreign merge position intact when no address was supplied.
+              config.site =
+                if !(d ? declAt) then
+                  _prefix
+                else if cnf.providerPrefix == [ ] then
+                  unnamedSite d _prefix
+                else
+                  ownerOf _prefix
+                  ++ [
+                    "includes"
+                    (declSegment [
+                      cnf.providerPrefix
+                      d.declAt
+                    ])
+                  ];
             };
         }
       );
