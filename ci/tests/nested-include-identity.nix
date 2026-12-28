@@ -592,9 +592,17 @@ in
             r.F
             r.outerU
             r.W
+            (builtins.head
+              ((import ../guard-origins.nix { inherit aspects genMerge; }).source [ "north" ] "igloo" "mark")
+              .includes
+            )
           ]
       ) runs;
       expected = builtins.mapAttrs (_: _: [
+        {
+          loc = true;
+          meaningful = false;
+        }
         {
           loc = true;
           meaningful = false;

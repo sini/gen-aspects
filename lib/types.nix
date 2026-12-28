@@ -1387,7 +1387,7 @@ let
       (includeEntryCoerced (aspectSubmodule cnf) restampCopy)
     ];
   # A guard record placed at an include position is an ANONYMOUS DECLARATION, keyed at its declaration
-  # address like every unnamed element (`unnamedSite`): it is routed through the include member that
+  # address, qualified for a labelled source. It is routed through the include member that
   # receives the seed's `declAt` (gen-merge `nests.declAt`), and the guard is checked and stamped from
   # the tree's own record. Without an address (a called fold) it keeps the merge loc, as `stampUnnamed`
   # leaves an unaddressed element unstamped.
@@ -1412,7 +1412,7 @@ let
             }:
             {
               config.guard = removeAttrs d.value [ "meta" ];
-              # A labelled placement tags its address with a list head. Legacy anchors start with a
+              # A labelled placement tags its address with a list head. Unlabelled anchors start with a
               # string or record. Keep the foreign merge position intact when no address was supplied.
               config.site =
                 if !(d ? declAt) then
