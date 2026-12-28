@@ -245,11 +245,7 @@ When two trees declare guards at the same address, importing both without an ori
 
 For one shared occurrence, declare `w` once and use `includes = [ "w" ];` on both routes. This needs no labels. Importing the same unlabelled value under two names can trigger the ambiguous collision refusal.
 
-For a labelled guard in an include list, the final address segment now encodes
-`[providerPrefix, declarationAddress]` instead of `declarationAddress`. This changes the
-guard's `meta.loc`, its derived name and its graph target. Unlabelled addresses keep
-their old form. Rebuild cached facts and instances together. If you saved a reference,
-read it again from the declaring owner's include position in the current tree.
+An addressed guard's final position segment encodes `[providerPrefix, declarationAddress]` for a labelled source and `declarationAddress` for an unlabelled source. To find the guard at the first include position of `q`, read the target from the declaring owner's sites.
 
 ```nix
 let
@@ -258,9 +254,6 @@ let
 in
 (builtins.elemAt facts.includeSitesOf.${owner} 0).target
 ```
-
-A bare old ID cannot identify the original source and may now name a local guard.
-Recover the declaration and position before replaying it.
 
 Run [both examples](ci/guard-example.nix) with the same arguments as the CI cell. The results are `separate = [ "warm" ]` and `together = [ "once" ]`.
 
