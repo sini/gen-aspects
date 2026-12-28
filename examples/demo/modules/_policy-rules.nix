@@ -156,10 +156,12 @@ let
     );
 
   # The dispatch options and the operands sans context — once a context is applied, `dispatch` is a
-  # pure function of it (a given context always yields the same actions).
+  # pure function of it (a given context always yields the same actions). `once = true`: each pass
+  # fires every group once, and gen-scope.circular below repeats whole passes to the fixpoint.
   dispatchOpts = {
     inherit extract;
     combine = ctx: ext: ctx // ext;
+    once = true;
   };
   cfg = {
     inherit rules groupOrder;
