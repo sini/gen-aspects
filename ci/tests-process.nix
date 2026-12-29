@@ -31,6 +31,7 @@
           # The instance relation's module-question cells, in a file of their own (its header says why).
           export unheldCells=${./tests-process-unheld.nix}
           export plainCells=${./fixtures}/process-plain.nix
+          export innerPartCells=${./fixtures}/process-inner-part.nix
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -889,14 +890,40 @@
             esac
           done
 
+          # den-hoag-m4ows: the inner functions of one instance are linear, in one list (`-list`) or each in an
+          # inline content of its own (`-inline`). Each part is read once, so `n` parts for two users are 2n
+          # reached and 2n read (a site for each part reads 2n * n), and a part costs what a part costs at every
+          # width: from 64 to 128 at most 5 % more thunks each than from 8 to 16.
+          innerAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=$innerPartCells evalArm "$1" "$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die "$1" "$2 parts: expected exit 0, got $rc"
+            [ "$val" = "[ $((2 * $2)) $((2 * $2)) ]" ] || die "$1" "$2 parts: expected $((2 * $2)) parts reached and read once each, got '$val'"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die "$1" "$2 parts: could not measure, no thunk count in the statistics"
+          }
+          for arm in inner-parts-list inner-parts-inline; do
+            innerAt "$arm" 8; ip8=$thunks
+            innerAt "$arm" 16; ip16=$thunks
+            innerAt "$arm" 64; ip64=$thunks
+            innerAt "$arm" 128; ip128=$thunks
+            echo "$arm: $(((ip16 - ip8) / 8)) thunks per part from 8 to 16, $(((ip128 - ip64) / 64)) from 64 to 128"
+            [ $((ip16 - ip8)) -gt 0 ] || die "$arm" "could not measure: 8 more parts cost nothing"
+            [ $(((ip128 - ip64) * 100)) -le $(((ip16 - ip8) * 8 * 105)) ] \
+              || die "$arm" "the cost of a part grows with the parts: $((ip16 - ip8)) thunks for 8 more at 8, $((ip128 - ip64)) for 64 more at 64"
+          done
+
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
-          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare` and 17 namespace reads.
-          [ "$ran" = "197" ] || die runner "expected 197 evaluations, ran $ran"
-          echo "tests-process: 57 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads
+          # and 8 for `inner-parts-list` and `-inline`.
+          [ "$ran" = "205" ] || die runner "expected 205 evaluations, ran $ran"
+          echo "tests-process: 59 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
