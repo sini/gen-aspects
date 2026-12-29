@@ -38,6 +38,17 @@ let
       ;
   };
   canTake = import ./can-take.nix { inherit prelude; };
+  inherit
+    (import ./content-law.nix {
+      inherit
+        prelude
+        merge
+        classContentType
+        orEmpty
+        ;
+    })
+    plainLaw
+    ;
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
   # authority). `key` and `id_hash` are the type's computed values, and a write that differs from
@@ -796,9 +807,21 @@ let
           # riding beside the guarded ones (F4(a)'s dissolution made mechanism — the heterogeneous list
           # has defined semantics, no refusal owed). A plain attrset def does not reach here:
           # `mkGuardCarrier` splits it into the typed positions and its raw remainder (den-hoag-3849t).
+          # A value that is no attribute set is judged as it is alone at this position: by the recursive
+          # closed-key gate above it, then as an orphan leaf.
           {
             kind = "unconditional";
-            body = d.value;
+            body =
+              if builtins.isAttrs d.value then
+                d.value
+              else if nesting != null && guardVocab.closedKeys && guardVocab.recursiveClosed then
+                throw (
+                  recursiveGateRefusal "aspect `${prelude.concatStringsSep "." (prelude.init loc)}`" (
+                    prelude.last loc
+                  )
+                )
+              else
+                orphanLeaf loc d.value;
           };
       # A module function among guard-shaped siblings keeps today's `includes` coercion (F4(b): guard
       # functions join the carrier, module functions do not), and is applied once, in this evaluation,
@@ -893,18 +916,6 @@ let
           positionsOf root depth loc x
         else
           { };
-      remVal =
-        x:
-        if isContentV x then
-          x // { content = remVal x.content; }
-        else if isMergeV x then
-          x // { contents = map remVal x.contents; }
-        else if isCoercible x then
-          { }
-        else if isPlainNode x then
-          remainderOf x
-        else
-          x;
       # the `includes` lists of a plain value's aspect positions, and its nested module functions coerced
       positionsOf =
         root: depth: loc: v:
@@ -914,12 +925,181 @@ let
             prelude.filterAttrs (k: _: isNestedKey k) v
           )
         );
-      # the rest of it, held raw: every declared key and every value that is not a position
+      # The rest of a plain definition placed at `root`, held raw: every declared key and every value that is not
+      # a position. `defs` are the carrier's definitions.
+      #
+      # An undeclared key is judged here as the freeform slot judges it with no guard beside the definition
+      # (`gatedFreeformElem`, `orphanLeaf`), with the same texts. The refusal is the key's own value, so a
+      # direct read of the key meets it and one of a sibling key does not; the tree walk meets them all
+      # (`judgePlain`). A refused value stands at the default priority, as the value it replaces does, so a
+      # definition that loses to another is not judged. `gated`: the closed-key gate holds at the position; `run`: the
+      # undeclared keys above it.
       remainderOf =
-        v:
-        prelude.mapAttrs (k: x: if isNestedKey k then remVal x else x) (
-          prelude.filterAttrs (k: x: k != "includes" && !(isNestedKey k && isCoercible x)) v
-        );
+        defs: root:
+        let
+          inherit (guardVocab) recursiveClosed freeformKeys;
+          refused = text: merge.mkOverride 100 (throw text);
+          at = run: "aspect `${prelude.concatStringsSep "." (root ++ run)}`";
+          anchor = if nesting == null then root else nesting.anchor;
+          recursiveRefused = run: refused (recursiveGateRefusal (at (prelude.init run)) (prelude.last run));
+          # Whether a plain definition writes an attribute set at `run`: the recursive gate then admits the key,
+          # and a function beside the set is coerced.
+          namespaceAt =
+            run:
+            let
+              contents =
+                v:
+                if isContentV v then
+                  contents v.content
+                else if isMergeV v then
+                  builtins.concatMap contents v.contents
+                else
+                  [ v ];
+            in
+            builtins.any builtins.isAttrs (
+              builtins.foldl' (
+                vs: k: builtins.concatMap (v: if builtins.isAttrs v && v ? ${k} then contents v.${k} else [ ]) vs
+              ) (builtins.concatMap (d: if isGuardRecordDef d then [ ] else contents d.value) defs) run
+            );
+          remVal =
+            gated: run: x:
+            if isContentV x then
+              x // { content = remVal gated run x.content; }
+            else if isMergeV x then
+              x // { contents = map (remVal gated run) x.contents; }
+            else if isCoercible x then
+              if gated && builtins.isFunction x && !(namespaceAt run) then
+                recursiveRefused run
+              else if isFunctorModuleDef { value = x; } then
+                refused (functorModuleRefusal (root ++ run))
+              else if isFunctorClosureDef { value = x; } then
+                refused (functorClosureRefusal (root ++ run))
+              else if isClosureDef { value = x; } then
+                refused (bareClosureRefusal (root ++ run))
+              else
+                # a module function is a position (`posVal`)
+                { }
+            else if isPlainNode x then
+              remainderAt gated run x
+            else if builtins.isAttrs x then
+              if (x.__guard or false) == true && !(x ? fragments) then
+                # a guard below an undeclared key: checked as the aspect type checks it at that position
+                builtins.seq (GT.checkGuardIn (
+                  guardVocab
+                  // {
+                    closedKeys = gated;
+                    nesting = {
+                      inherit anchor;
+                      deep = nesting != null || builtins.length run > 1;
+                    };
+                  }
+                ) (root ++ run) cnf (at run) x) x
+              else
+                x
+            else if gated then
+              recursiveRefused run
+            else if x == null || (nesting == null && builtins.length run == 1) then
+              x
+            else
+              refused (orphanLeafText guardVocab anchor (root ++ run) x);
+          remainderAt =
+            gated: run: v:
+            prelude.mapAttrs (
+              k: x:
+              if !(isNestedKey k) then
+                x
+              else if gated && !recursiveClosed && !(builtins.elem k freeformKeys) then
+                # refused for its name, whatever defines it and at whatever priority
+                throw (closedGateRefusal (at run) k)
+              else
+                remVal (gated && recursiveClosed) (run ++ [ k ]) x
+            ) (removeAttrs v [ "includes" ]);
+        in
+        remainderAt guardVocab.closedKeys [ ];
+      # THE PLAIN DEFINITIONS OF A CARRIER, JUDGED AS THEY ARE ALONE. The tree walk forces every undeclared key of
+      # an aspect, at every depth, and so meets what the freeform slot refuses; it enters no guard leaf, so it
+      # meets the refusals `remainderOf` holds by forcing this value (lib/walk.nix). Null, or the refusal. Read
+      # by the walk alone: firing the carrier (`instanceOf`) does not judge it, so a direct read of a good key
+      # is served as it is with no guard there.
+      judgePlain =
+        loc: parts:
+        let
+          declared = [
+            "_module"
+            "includes"
+          ]
+          ++ guardVocab.declared;
+          guardFields = [
+            "condition"
+            "body"
+            "fragments"
+          ];
+          # A derivation is carried whole beside a guard, and alone the freeform slot reads it as an aspect, whose
+          # `type` is no key of one: judged at that key, so its output is never read.
+          drvJudged =
+            run:
+            let
+              at = "aspect `${prelude.concatStringsSep "." (loc ++ run)}`";
+            in
+            if guardVocab.closedKeys && guardVocab.recursiveClosed then
+              throw (recursiveGateRefusal at "type")
+            else if run == [ ] && guardVocab.closedKeys && !(builtins.elem "type" guardVocab.freeformKeys) then
+              throw (closedGateRefusal at "type")
+            else if run != [ ] || nesting != null then
+              throw (
+                orphanLeafText guardVocab (if nesting == null then loc else nesting.anchor) (
+                  loc ++ run ++ [ "type" ]
+                ) "derivation"
+              )
+            else
+              false;
+          # Forces every undeclared key; whether a property stands among them. A typed aspect met again inside
+          # itself ends the descent, as it does in the walk, and any other value holding itself is refused as
+          # `positionsOf` refuses it.
+          enter =
+            run: seen: v:
+            if !(builtins.isAttrs v) || v ? __functor then
+              false
+            else if isDrv v then
+              drvJudged run
+            else if v ? _type then
+              true
+            else if builtins.length run > identityDepth then
+              throw (positionsDepthRefusal loc)
+            else if isTypedAspect v && builtins.elem v.id_hash seen then
+              false
+            else
+              builtins.foldl'
+                (
+                  acc: k: enter (run ++ [ k ]) (if isTypedAspect v then seen ++ [ v.id_hash ] else seen) v.${k} || acc
+                )
+                false
+                (
+                  if (v.__guard or false) == true then
+                    builtins.filter (k: !(prelude.hasPrefix "__" k)) (
+                      builtins.attrNames (removeAttrs v (declared ++ guardFields))
+                    )
+                  else
+                    builtins.attrNames (removeAttrs v declared)
+                );
+          open = builtins.filter (
+            p: !(builtins.isAttrs p.f.body && removeAttrs p.f.body declared == { })
+          ) parts;
+        in
+        if open == [ ] then
+          null
+        # One definition with no property on the way holds its values as the fold would answer them.
+        else if builtins.length open == 1 && !(enter [ ] [ ] (builtins.head open).f.body) then
+          null
+        else
+          builtins.seq (enter [ ] [ ] (
+            plainLaw guardVocab.classKeys guardVocab.declared loc (
+              map (p: {
+                file = if p.file == null then "<unknown>" else p.file;
+                value = p.f.body;
+              }) open
+            )
+          )) null;
       # The position its module functions are applied at declares `includes` alone, typed as every
       # aspect's is, and imports no aspect module, so the coerced definitions are the list's only
       # contributors and each adds exactly one element, in definition order (den-hoag-cgobz C1). A
@@ -978,10 +1158,13 @@ let
       mkGuardCarrier =
         fold: loc: defs:
         let
-          built = carrierFragments fold loc defs;
+          split = carrierFragments fold loc defs;
+          built = split.fs;
         in
         {
           __guard = true;
+          # only where a plain definition stands beside the guards
+          ${if split ? plain then "__judged" else null} = judgePlain loc split.plain;
           fragments = map (p: p.f) built;
           meta = {
             inherit loc;
@@ -997,20 +1180,12 @@ let
       carrierFragments =
         fold: loc: defs:
         let
-          typed = {
-            kind = "unconditional";
-            coerced = true;
-            # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
-            # only one holding a module function's element is opaque
-            ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
-            body = positionsData (fold (carrierCoerced loc) defs);
-          };
           isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
           hasTyped = builtins.any (
             d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
           ) defs;
         in
-        (builtins.foldl'
+        builtins.foldl'
           (
             acc: d:
             if isGuardRecordDef d then
@@ -1034,51 +1209,56 @@ let
                   );
               }
             else
+              let
+                part =
+                  if builtins.isFunction d.value then
+                    [ ]
+                  else
+                    [
+                      {
+                        f =
+                          if isPlainDef d then
+                            {
+                              kind = "unconditional";
+                              body = remainderOf defs loc d.value;
+                              decl = d.value;
+                            }
+                          else
+                            toFragment loc d;
+                        file = d.file or null;
+                      }
+                    ];
+              in
               {
-                placed = true;
+                # the definitions that are no guard, as `judgePlain` reads them; absent until there is one
+                plain = acc.plain or [ ] ++ part;
                 fs =
                   acc.fs
                   ++ (
-                    if acc.placed || !hasTyped then
+                    if acc ? plain || !hasTyped then
                       [ ]
                     else
-                      [
-                        {
-                          f = typed;
-                          file = null;
-                        }
-                      ]
-                  )
-                  ++ (
-                    if builtins.isFunction d.value then
-                      [ ]
-                    else if isPlainDef d then
                       [
                         {
                           f = {
                             kind = "unconditional";
-                            body = remainderOf d.value;
-                            decl = d.value;
+                            coerced = true;
+                            # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
+                            # only one holding a module function's element is opaque
+                            ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
+                            body = positionsData (fold (carrierCoerced loc) defs);
                           };
-                          file = d.file or null;
+                          file = null;
                         }
                       ]
-                    else
-                      [
-                        {
-                          f = toFragment loc d;
-                          file = d.file or null;
-                        }
-                      ]
-                  );
+                  )
+                  ++ part;
               }
           )
           {
-            placed = false;
             fs = [ ];
           }
-          defs
-        ).fs;
+          defs;
       # Design Section 3: a context closure handed to gen-aspects is refused by name, naming the gen-rules
       # door and the remedy (ADR-0025). gen-aspects holds terms only. The last sentences state when a
       # closure inside an aspect-position module function's result is lowered: only where the framework
