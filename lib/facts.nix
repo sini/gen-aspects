@@ -860,6 +860,28 @@ rec {
               s
           ) d.sites;
 
+      # An inner part's sites: its whole fired `includes`, its declaration being the closure's.
+      partSites = a: entry: sitesOf recAt false a true a [ ] (includesOfValue a entry);
+      # The sites of an instance some node is served the parts of: each part names the declaration it is
+      # written in, whose further instances the holder's `nestedAt` lists. Elsewhere a part stays sealed.
+      partedSites =
+        a: elems:
+        prelude.imap0 (
+          i: s:
+          let
+            e = builtins.elemAt elems i;
+          in
+          if s.kind == "sealed" && e ? __part then
+            {
+              kind = "local";
+              target = a;
+            }
+          else if s.kind == "content" then
+            s // { sites = partedSites a (e.includes or includesDefault) s.sites; }
+          else
+            s
+        );
+
       walkSitesOf = builtins.listToAttrs (
         map (
           e:
@@ -1434,7 +1456,12 @@ rec {
           let
             id = entry.key or "<entry>";
           in
-          sitesOf (ixOf.${iid} or { }) true id true iid [ ] (includesOfValue id entry);
+          if vertices ? ${iid} && vertices.${iid} ? parts then
+            partedSites (builtins.head instantiates.${iid}) (includesOfValue id entry) (
+              sitesOf (ixOf.${iid} or { }) true id true iid [ ] (includesOfValue id entry)
+            )
+          else
+            sitesOf (ixOf.${iid} or { }) true id true iid [ ] (includesOfValue id entry);
       unnamedEntries = map (r: {
         name = idOfRec r;
         value = {
@@ -1617,6 +1644,7 @@ rec {
         sitesOfEntry
         sitesOfEntryAt
         instanceSites
+        partSites
         sitesOfInstances
         ;
     };
