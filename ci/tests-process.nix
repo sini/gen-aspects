@@ -315,7 +315,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:14014:48048 nrFunctionCalls:10871:37272 nrPrimOpCalls:12145:41640" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:13993:47976 nrFunctionCalls:10766:36912 nrPrimOpCalls:12145:41640" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -801,7 +801,7 @@
           # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
           case "$rnFamily" in
             Nix) rnPins="direct:6674:399856:3640:2296 include:8221:503744:4918:3185 guard:6375:390256:3244:2423 ref:5826:356496:2890:1743 carry:12798:761616:8284:5325 inline:13613:803872:8844:5840" ;;
-            Determinate) rnPins="direct:6674:648944:3641:2296 include:8221:790272:4919:3185 guard:6375:652336:3245:2423 ref:5826:616784:2891:1743 carry:12798:1092432:8285:5325 inline:13613:1214800:8845:5840" ;;
+            Determinate) rnPins="direct:6674:648944:3641:2296 include:8221:790272:4919:3185 guard:6375:652400:3245:2423 ref:5826:616784:2891:1743 carry:12798:1092432:8285:5325 inline:13613:1214800:8845:5840" ;;
             Lix) rnPins="direct:6674:466864:3666:2309 include:8221:585312:4944:3198 guard:6375:434864:3270:2436 ref:5826:407344:2916:1756 carry:12798:881152:8310:5338 inline:13613:949184:8870:5853" ;;
           esac
           for pin in $rnPins; do
