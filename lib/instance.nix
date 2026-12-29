@@ -809,7 +809,7 @@ let
                 file = nodeData.${holder.aspect}.meta.file or "<unknown-file>";
               };
             };
-            # the closure keeps what its holder received, whatever a descendant re-declares
+            # the closure was written under what its holder received, so the part is fired under the same
             keeping =
               d:
               d
@@ -1410,8 +1410,8 @@ let
         else
           { };
       # The inner parts of the holders a node was reached by, in minting order: one mint per part and the
-      # ENTITIES it is for. Two tuples that hold the same entities and differ in an argument's binding are
-      # one occurrence, read at the first.
+      # ENTITIES it is for. An argument is read at the entity the node asks for, so tuples that hold the same
+      # entities at one node are one occurrence.
       entitiesOf = t: prelude.filterAttrs (_: src: byIdentity ? ${src}) t.sources;
       firstBy =
         held: keyOf: xs:
