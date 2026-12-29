@@ -84,26 +84,46 @@ let
   )
   // (if delayed then { delay = guard (condition 1) { includes = [ (hop 0) ]; }; } else { });
   tree = (mkSchemaEval (cnf // { modules = [ { config.aspects = defs; } ]; })).config.aspects;
-  r = aspects.instancesFor cnf tree { inherit containment suppliers; } {
-    n = {
-      members = if root then [ (hop 0) ] else map holder active;
-      sources.host = src "h";
-    };
-  };
+  # A value a user declares is read where that user asks, so with `flavor` each user is a node of its own.
+  r = aspects.instancesFor cnf tree { inherit containment suppliers; } (
+    if flavor then
+      attrs (map user active) (u: u) (u: {
+        members = map holder active;
+        sources = {
+          host = src "h";
+          user = src u;
+        }
+        // containment.${u}.bindings;
+      })
+    else
+      {
+        n = {
+          members = if root then [ (hop 0) ] else map holder active;
+          sources.host = src "h";
+        };
+      }
+  );
+  nodes = builtins.attrNames r.nestedAt;
+  onNodes = f: builtins.concatMap f nodes;
   targets = builtins.filter (id: r.instantiates.${id} == [ "target" ]) (
     builtins.attrNames r.vertices
   );
-  incoming = builtins.concatMap (
-    id:
-    map (kid: {
-      site = builtins.head r.instantiates.${id};
-      source = r.vertices.${kid}.formals.${if flavor then "flavor" else "user"};
-    }) (r.nestedAt.n.${id}.target or [ ])
-  ) (builtins.attrNames r.nestedAt.n);
+  incoming = onNodes (
+    n:
+    builtins.concatMap (
+      id:
+      map (kid: {
+        site = builtins.head r.instantiates.${id};
+        source = r.vertices.${kid}.formals.${if flavor then "flavor" else "user"};
+      }) (r.nestedAt.${n}.${id}.target or [ ])
+    ) (builtins.attrNames r.nestedAt.${n})
+  );
 in
 builtins.deepSeq [ r.reaches r.nestedAt r.declined ] {
   inherit incoming;
   bound = map (id: r.vertices.${id}.formals) targets;
-  outgoing = map (id: r.nestedAt.n.${id}) targets;
-  reached = map (id: r.vertices.${id}.formals) (r.reaches.n.target or [ ]);
+  outgoing = onNodes (
+    n: map (id: r.nestedAt.${n}.${id}) (builtins.filter (id: r.nestedAt.${n} ? ${id}) targets)
+  );
+  reached = onNodes (n: map (id: r.vertices.${id}.formals) (r.reaches.${n}.target or [ ]));
 }

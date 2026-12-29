@@ -316,7 +316,7 @@ let
           let
             t = if r ? lookup then withLookup door r else tupleOf door { inherit (r) sources; };
             io = innerOf (t.holds or t.sources);
-            ds = neighbourhood door t io;
+            ds = neighbourhood door null t io;
             # An ancestor is already represented in its descendant's coordinate.
             # Unrelated chains cannot shadow one another, even at unequal depths.
             coordinates = map (k: chains.${byIdentity.${t.sources.${k}}}.sources) io.inner;
@@ -471,6 +471,15 @@ let
                 p.sources // own;
             # the entity keys along the chain, the LEVELS a fan-out from an ancestor crosses
             levels = map (y: entities.${y}.key) up;
+            # The nearest entity, from x up, that declares an argument: two entities of one chain that
+            # agree on it read the same arguments.
+            declares =
+              if e.bindings != { } then
+                x
+              else if p == null then
+                null
+              else
+                p.declares;
           }
       ) entities;
       # the ancestors x reaches walking up, never leaving a marked entity: `up` after x, to the first
@@ -488,6 +497,18 @@ let
       dTuple = builtins.mapAttrs (
         x: _: tupleOf (edoor x) { inherit (chains.${x}) sources; } // { inherit (chains.${x}) levels; }
       ) entities;
+      # The descendant y AS READ FROM x: y's entities, and x's own arguments. An argument is read at the
+      # entity the part was asked for, so a value declared below x is not seen from x (den-hoag-8g2rn).
+      argsOf = x: removeAttrs chains.${x}.sources chains.${x}.levels;
+      asReadFrom =
+        x: y:
+        let
+          c = chains.${y};
+        in
+        tupleOf (edoor y) { sources = removeAttrs c.sources (builtins.attrNames (argsOf y)) // argsOf x; }
+        // {
+          inherit (c) levels;
+        };
       # THE DERIVED VIEW: identity of x → { <identifier of each descendant> = its tuple }, transitive
       # over `parent`, never entering a marked entity; siblings in identifier order by construction.
       dView =
@@ -497,7 +518,8 @@ let
             builtins.listToAttrs (
               map (p: {
                 name = p.y;
-                value = dTuple.${p.y};
+                value =
+                  if chains.${p.x}.declares == chains.${p.y}.declares then dTuple.${p.y} else asReadFrom p.x p.y;
               }) ps
             )
           )
@@ -527,15 +549,49 @@ let
             k: !(builtins.any (j: j != k && builtins.elem (xOf k) (builtins.tail chains.${xOf j}.up)) held)
           ) held;
         };
+      # What a tuple's fan-out hands on: `below`, the entities under all of its innermost ones, as read from
+      # `asked`, the entity the parts were asked for (null: the tuple's own innermost one). A tuple that
+      # reached further down still reads the arguments there. The arguments the tuple holds and `asked` does
+      # not, bound at the node or handed in by a call, hold below too. Two innermost entities share no
+      # descendant (containment is a forest), so the head stands for all of them.
+      handedOn =
+        asked: t: held: inner: below:
+        let
+          innermost = byIdentity.${t.sources.${builtins.head inner}};
+          root = if asked == null then innermost else asked;
+          found = builtins.attrValues (
+            if root == innermost then
+              below
+            else
+              builtins.mapAttrs (y: _: dView.${entities.${root}.identity}.${y} or (asReadFrom root y)) below
+          );
+          reader = chains.${root}.sources;
+          own = prelude.filterAttrs (k: src: (reader.${k} or null) != src) (removeAttrs t.sources held);
+        in
+        if own == { } then
+          found
+        else
+          map (
+            d:
+            let
+              more = removeAttrs own d.levels;
+            in
+            d
+            // {
+              sources = d.sources // more;
+              context = d.context // builtins.intersectAttrs more t.context;
+            }
+          ) found;
       neighbourhood =
-        door: t:
+        door: asked: t:
         { held, inner }:
         let
           miskeyed = builtins.filter (k: entities.${byIdentity.${t.sources.${k}}}.key != k) held;
           maps = map (k: dView.${t.sources.${k}} or { }) inner;
-          cands = builtins.attrValues (
-            builtins.foldl' (acc: m: builtins.intersectAttrs m acc) (builtins.head maps) (builtins.tail maps)
+          below = builtins.foldl' (acc: m: builtins.intersectAttrs m acc) (builtins.head maps) (
+            builtins.tail maps
           );
+          cands = if below == { } then [ ] else handedOn asked t held inner below;
           # The keys the tuple binds that the descendant binds to another source, in name order. Only
           # entity keys can be rebound (a shadowing argument binding is the descendant's own), and the
           # level test, linear in depth, runs last, on a key already found rebound.
@@ -1227,6 +1283,9 @@ let
       # targets out at the meet of its tuple and n's: what n binds is bound before any fan-out is tried,
       # so an instance inconsistent with n's coordinates is never minted on n's account. The vertex's
       # value is shared (one id, one application); its nested EDGES are per reading node.
+      askedAt =
+        n:
+        if sc.${n}.inner == [ ] then null else byIdentity.${sc.${n}.sources.${builtins.head sc.${n}.inner}};
       meetAt =
         n: v:
         let
@@ -1242,7 +1301,7 @@ let
         // {
           # the levels already crossed are the reading node's, never the vertex's
           bound = sc.${n}.bound;
-          descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" t (
+          descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" (askedAt n) t (
             # One vertex can be read at nodes with different holds. Use this
             # receiver's declared roles even if the vertex read a lookup itself.
             innerOf (
@@ -1681,7 +1740,9 @@ in
   # COORDINATE is its own key and bindings and every ancestor's; its descendants are every entity whose
   # upward walk reaches it without leaving a marked entity. An argument binding inherits down the
   # chain, and one re-declared below SHADOWS the ancestor's for the re-declaring entity and its
-  # descendants, as a new binding id (owner-ruled 2026-10-05, gen-scope `argumentBinding` R10); an
+  # descendants, as a new binding id (owner-ruled 2026-10-05, gen-scope `argumentBinding` R10). It is read
+  # by what is asked for there or below: a part asked for above reads the arguments of the entity it was
+  # asked for, whichever entities it fans out over (owner-ruled 2026-12-29); an
   # ENTITY key is a level and is bound once along a chain.
   #
   # ONE HAND-OFF (den-hoag-esbvg §2.4). The relation carries `containment` unchanged and publishes

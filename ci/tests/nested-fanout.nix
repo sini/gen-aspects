@@ -685,15 +685,15 @@ in
             cEdit = shadowB;
           });
           u2IdUnchanged = idOf shadow "innerUF@kf,u2" == idOf plain "innerUF@kf,u2";
-          u1IdNew = idOf shadow "innerUF@kf2,u1" != idOf plain "innerUF@kf,u1";
+          u1IdUnchanged = idOf shadow "innerUF@kf,u1" == idOf plain "innerUF@kf,u1";
         };
         expected = {
           users = [
+            "innerUF@kf,u1"
             "innerUF@kf,u2"
-            "innerUF@kf2,u1"
           ];
           nested.innerUF = [
-            "innerUF@kf2,u1"
+            "innerUF@kf,u1"
             "innerUF@kf,u2"
           ];
           dots = [
@@ -705,7 +705,7 @@ in
             "innerUF@kf2,u1"
           ];
           u2IdUnchanged = true;
-          u1IdNew = true;
+          u1IdUnchanged = true;
         };
       };
     # The node door (gate C3) and the rebind door refuse at every call, whatever the members: a node
