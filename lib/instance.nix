@@ -1551,7 +1551,12 @@ let
         map (h: {
           inherit (h) key holder;
           made = byHolder.${h.holder} or [ ];
-          open = builtins.filter (o: o != null) (map (p: p.open) h.parts);
+          # the reasons are listed only where there is one
+          open =
+            if builtins.any (p: p.open != null) h.parts then
+              builtins.filter (o: o != null) (map (p: p.open) h.parts)
+            else
+              [ ];
         }) now;
 
       start =
@@ -1643,10 +1648,13 @@ let
         prelude.filterAttrs (_: open: open != [ ]) (
           builtins.mapAttrs (
             _: hs:
-            let
-              made = builtins.concatMap (h: map (x: x.m.fired.loc) h.made) hs;
-            in
-            builtins.filter (o: !(o ? classKey && builtins.elem o.loc made)) (builtins.concatMap (h: h.open) hs)
+            if builtins.any (h: h.open != [ ]) hs then
+              let
+                made = builtins.concatMap (h: map (x: x.m.fired.loc) h.made) hs;
+              in
+              builtins.filter (o: !(o ? classKey && builtins.elem o.loc made)) (builtins.concatMap (h: h.open) hs)
+            else
+              [ ]
           ) (builtins.groupBy (h: h.holder) hs)
         )
       ) final.inner;
