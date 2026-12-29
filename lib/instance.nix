@@ -836,9 +836,14 @@ let
                 inherit t value loc;
               };
             holdsAt = t: GT.holds cnf t.context value;
-            # reach follows the names the part itself writes, never those its holder took (T1)
+            # reach follows the names the part itself writes, never those its holder took (T1); a pattern that
+            # reads the whole context writes none
+            written = (builtins.fromJSON value.body.id).nested.reads or null;
             tried = builtins.filter (
-              d: crosses meet d { formals = set (GT.writtenReads cnf d.context value); }
+              d:
+              crosses meet d {
+                formals = set (if written != null then written else GT.derivedReads cnf d.context value);
+              }
             ) meet.descendants;
             mints =
               if holdsAt t then

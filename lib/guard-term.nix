@@ -556,13 +556,6 @@ let
       ++ T.readCtxHeads g.body
       ++ builtins.concatMap (n: refReads cnf context n.id) (refsIn g.body)
     );
-  # The coordinates a nested function's own pattern reads, without those its enclosing one received.
-  writtenReads =
-    cnf: context: g:
-    let
-      d = decodeDoorId g.body.id;
-    in
-    if d ? nested && d.nested.reads != null then d.nested.reads else derivedReads cnf context g;
   # ONE RULE: an inner part fired under an instance reads only coordinates that instance takes (its
   # instance id's formals, `takes`); `readsNotTaken` answers the coordinates `inner` reads outside them.
   readsNotTaken =
@@ -639,44 +632,6 @@ let
       inherit (top) value;
       scope = below // top.scope;
     };
-
-  # Whether `pos`, a position of a door's output `v`, is an element of an `includes` list the relation
-  # walks: list positions of `includes`, through inline content and property wrappers. A nested key is no
-  # such position: nothing is delivered from it, and a function there fires in place.
-  listedAt =
-    v: pos:
-    let
-      go =
-        inList: listed: v: ps:
-        let
-          s = builtins.head ps;
-          deeper = go inList listed v.${s} (builtins.tail ps);
-        in
-        if ps == [ ] then
-          listed && !inList
-        else if builtins.isInt s then
-          (inList || v ? _type) && go false inList (builtins.elemAt v s) (builtins.tail ps)
-        else if builtins.isAttrs v && v ? _type then
-          if s == "contents" && inList then
-            builtins.length ps > 1
-            && go true listed (builtins.elemAt v.contents (builtins.elemAt ps 1)) (
-              builtins.tail (builtins.tail ps)
-            )
-          else
-            s == "content" && deeper
-        else
-          s == "includes" && !inList && go true listed v.includes (builtins.tail ps);
-    in
-    go false false v pos;
-  # Whether a nested guard reads a coordinate its instance does not take, decided from its terms alone, so
-  # one instance answers alike wherever it is reached. A guard that reads the whole context (reads
-  # `null`, no declared set) always does: `probe` is a coordinate only such a guard answers.
-  readsBeyond =
-    cnf: takes: context: inner:
-    let
-      probe = " whole context";
-    in
-    readsNotTaken cnf (context // { ${probe} = null; }) takes inner != [ ];
 
   # The read environment of one firing. `sources` is `null` where the caller holds none (`applyGuard`),
   # and a door node then refuses by name: the door keys its output on them.
@@ -855,7 +810,40 @@ let
               # does not take (den-hoag-m4ows): the entry is shared by every node of that instance's id,
               # so it holds nothing they differ in. The part stays unfired, with the scope that captures its
               # closure, and the relation fires it for each holder (lib/instance.nix `innerAt`).
-              listed = args ? instance && listedAt res.output pos;
+              # `listed`: whether `pos` is an element of an `includes` list the relation walks: list positions
+              # of `includes`, through inline content and property wrappers. A nested key is no such position:
+              # nothing is delivered from it, and a function there fires in place.
+              listed =
+                args ? instance
+                && (
+                  let
+                    go =
+                      inList: listed: v: ps:
+                      let
+                        s = builtins.head ps;
+                        deeper = go inList listed v.${s} (builtins.tail ps);
+                      in
+                      if ps == [ ] then
+                        listed && !inList
+                      else if builtins.isInt s then
+                        (inList || v ? _type) && go false inList (builtins.elemAt v s) (builtins.tail ps)
+                      else if builtins.isAttrs v && v ? _type then
+                        if s == "contents" && inList then
+                          builtins.length ps > 1
+                          && go true listed (builtins.elemAt v.contents (builtins.elemAt ps 1)) (
+                            builtins.tail (builtins.tail ps)
+                          )
+                        else
+                          s == "content" && deeper
+                      else
+                        s == "includes" && !inList && go true listed v.includes (builtins.tail ps);
+                  in
+                  go false false res.output pos
+                );
+              # Whether the part reads a coordinate its instance does not take, decided from its terms alone, so
+              # one instance answers alike wherever it is reached. A guard that reads the whole context (reads
+              # `null`, no declared set) always does: `probe` is a coordinate only such a guard answers.
+              probe = " whole context";
               r =
                 if lacks != [ ] then
                   throw (readsNotTakenRefusal at "a function" lacks)
@@ -866,7 +854,9 @@ let
                     (if onRootChain || listed then args else removeAttrs args [ "instance" ]) // { inherit scope; }
                   ) inner;
             in
-            if listed && readsBeyond cnf args.instance args.context inner then
+            if
+              listed && readsNotTaken cnf (args.context // { ${probe} = null; }) args.instance inner != [ ]
+            then
               {
                 value = x // {
                   __part = {
@@ -982,7 +972,6 @@ in
     checkGuardIn
     derivedReads
     readsNotTaken
-    writtenReads
     instanceTakes
     fire
     fireScopedTaking
