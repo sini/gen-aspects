@@ -856,6 +856,33 @@ in
         ];
       };
     };
+    # A node that looks an entity up reads its instance too, so it counts among the readers of it: `h` looks
+    # up the guest and has a value of its own. RED (a looked-up entity not counted): the two are taken to
+    # read alike, and one of them is served the other's value.
+    test-a-node-that-looks-an-entity-up-is-a-reader-of-it = {
+      expr = received {
+        fns.part = { guest, ... }: with' (text "on-${guest}") [ ({ env, ... }: text "env-${env}") ];
+        env = {
+          h = "H";
+          g = "G";
+        };
+        lookup.h.guest = "g";
+        at = [
+          "h"
+          "g"
+        ];
+      };
+      expected = {
+        h = [
+          "env-H"
+          "on-g"
+        ];
+        g = [
+          "env-G"
+          "on-g"
+        ];
+      };
+    };
     # One edge lists all the parts of an instance, wherever they are written, so its other places carry none
     # and the content beside them keeps its own. RED (an edge for each part, or for each list): `edges` is 4
     # or 3, and a delivery reads every part as often.
