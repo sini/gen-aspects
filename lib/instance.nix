@@ -106,7 +106,7 @@ let
   # The mint over a constructed `cnf`, unchecked (`instancesFor` calls it per instance); `instanceOf`
   # is it behind the doors.
   mint =
-    cnf:
+    cnf: supplied:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
       labelled = labelEntry cnf;
@@ -190,7 +190,9 @@ let
       refuse "was handed a source for formal(s) `${names notIdentity}` that is not an identity (`<kind>:<sha256>`); hand the identity of the entity or argument binding that supplied it, never its value."
     else
       let
-        fired = applyGuardScopedCore { inherit context sources scope; } value;
+        fired = applyGuardScopedCore (
+          { inherit context sources scope; } // (if supplied == null then { } else { inherit supplied; })
+        ) value;
       in
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
@@ -219,7 +221,31 @@ let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
-      mintAt = mint cnf;
+      # THE SUPPLIED SET, under the open world: every name some supplier supplies, read where a guard tests
+      # a coordinate its tuple lacks (lib/guard-term.nix). Reading it forces every entry to its names, and
+      # no value; `names` is a field, so that asking whether there is a set forces none. Under a declared set
+      # it is `null`: the framework stated the names.
+      suppliedNames =
+        if cnf.nodeKinds != null then
+          null
+        else
+          {
+            names = builtins.zipAttrsWith (_: _: null) (
+              map (
+                src:
+                let
+                  entry = suppliers.${src};
+                in
+                if builtins.isAttrs entry then
+                  entry
+                else
+                  throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
+              ) (builtins.attrNames suppliers)
+            );
+          };
+      holdsAt = GT.holds cnf suppliedNames;
+      decideAt = GT.decide cnf suppliedNames;
+      mintAt = mint cnf suppliedNames;
       rdoor = "gen-aspects.instancesFor";
       set =
         xs:
@@ -590,7 +616,7 @@ let
       termGuard = v: (v.__guard or false) == true && v ? condition;
       # Whether a tuple can mint the aspect at all: a first-order guard where its condition holds
       # (lib/guard-term.nix `holds`); a carrier's fragments fire at the tuple and decide themselves.
-      admits = t: a: !(termGuard nodeData.${a}) || GT.holds cnf t.context nodeData.${a};
+      admits = t: a: !(termGuard nodeData.${a}) || holdsAt t.context nodeData.${a};
       aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
 
       localsWith =
@@ -757,7 +783,7 @@ let
       defsOf = builtins.mapAttrs (
         _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) nodeData);
-      holdsIn = t: g: g == null || GT.holds cnf t.context g;
+      holdsIn = t: g: g == null || holdsAt t.context g;
       crossesFor =
         s: t: g:
         !(t ? levels)
@@ -1282,11 +1308,11 @@ let
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
       # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
       # One of several definitions is judged as a guard of its own, and all of them must be false.
-      falseAt = t: a: termGuard nodeData.${a} && GT.decide cnf t.context nodeData.${a} == false;
+      falseAt = t: a: termGuard nodeData.${a} && decideAt t.context nodeData.${a} == false;
       falseFor =
         s: g:
         g != null
-        && builtins.all (t: GT.decide cnf t.context g == false) (
+        && builtins.all (t: decideAt t.context g == false) (
           [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
         );
       declinedOf =
@@ -1376,7 +1402,7 @@ in
   instanceOf = cnfDoor prelude "gen-aspects.instanceOf" (
     cnf:
     let
-      mintAt = mint cnf;
+      mintAt = mint cnf null;
     in
     instanceOptions (
       o:
@@ -1462,13 +1488,15 @@ in
   # THE DECISION (den-hoag-n8wb5). The edges are the reaches whose condition was decided TRUE. A
   # walked first-order guard with no edge is DECLINED, listed in `declined.reaches.<node>` (or
   # `declined.nestedAt.<node>.<iid>`), iff its condition was decided FALSE at every tuple tried: the
-  # node's tuples for roots and each reaching meet's tuples for plain and nested exits. The third outcome is the evaluator's REFUSAL R (quf7g OQ1, design
-  # Section 2): under the open world `has` over a coordinate the scope lacks is refused by name, and
-  # `GT.decide` carries that refusal as `null`, which is neither TRUE nor FALSE, so the guard is in
-  # neither set and the consumer refuses the reach. Under a declared coordinate set the same absence
-  # is FALSE (Clark completion), and `eq` over an absent coordinate does not fire, FALSE in both
-  # worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope
-  # is
+  # node's tuples for roots and each reaching meet's tuples for plain and nested exits. The
+  # third outcome is the evaluator's REFUSAL R (quf7g OQ1, design Section 2): under the open world a
+  # condition testing a coordinate no supplier supplies is refused by name, and `GT.decide` carries that
+  # refusal as `null`, which is neither TRUE nor FALSE, so the guard is in neither set and the consumer
+  # refuses the reach. Under a declared coordinate set the absence is FALSE (Clark completion), and so it
+  # is under the open world where some supplier supplies the name (`suppliedNames`): the set is derived
+  # from the suppliers, so what they hold must be known before the relation, and a scope handed without a
+  # value bound on it reads that value as FALSE. `eq` over an absent coordinate does not fire, FALSE in
+  # both worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
   # entry reads only its own scope's or vertex's tuples, so the restriction property below holds.

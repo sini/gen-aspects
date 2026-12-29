@@ -98,7 +98,15 @@ let
       else
         { }
     );
-  treeOf = cnf: (mkSchemaEval (cnf // { modules = [ { config.aspects = defs; } ]; })).config.aspects;
+  # Placed in the open world only: a declared set refuses the name when the guard is checked.
+  unsuppliedDefs = {
+    innerQ = g (has "nobody") "innerQ" { };
+    outerQ = g (has "host") "outerQ" { includes = [ "innerQ" ]; };
+  };
+  treeWith =
+    more: cnf:
+    (mkSchemaEval (cnf // { modules = [ { config.aspects = defs // more; } ]; })).config.aspects;
+  treeOf = treeWith { };
   suppliers =
     builtins.listToAttrs (
       map
@@ -186,11 +194,12 @@ let
       at ? [ "n" ],
       declared ? true,
       cEdit ? (c: c),
+      more ? { },
     }:
     let
       cnf = cnfOf declared;
     in
-    aspects.instancesFor cnf (treeOf cnf)
+    aspects.instancesFor cnf (treeWith more cnf)
       {
         inherit suppliers;
         containment = cEdit containment;
@@ -375,8 +384,9 @@ in
       expected.innerN = [ "innerN@u1" ];
     };
     # T1, TWO. {host} ⊃ {user} ⊃ {dot} at the host: the dots are below the user level, which the
-    # {dot} aspect does not take, so each midU vertex declines innerD there (declared world), and lists
-    # it in neither set under the open world (`project` refuses). RED (`seed-own`): innerD@d1, innerD@d2
+    # {dot} aspect does not take, so each midU vertex declines innerD there, under a declared set and under
+    # the names the suppliers hold alike. A name nobody supplies is listed in neither set under the open
+    # world (`unsupplied`; `project` refuses). RED (`seed-own`): innerD@d1, innerD@d2
     # are vertices at n.
     test-two-levels-host-declines-dots = {
       expr = {
@@ -388,6 +398,11 @@ in
           members = [ "outer2" ];
           declared = false;
         }) "n" "midU@u1";
+        unsupplied = declinedOf (relOf {
+          members = [ "outerQ" ];
+          declared = false;
+          more = unsuppliedDefs;
+        }) "n" "outerQ@a";
         atUser = vertices (relOf {
           members = [ "outer2" ];
           at = [ "m" ];
@@ -400,7 +415,8 @@ in
           "outer2@a"
         ];
         declared = [ "innerD" ];
-        open = [ ];
+        open = [ "innerD" ];
+        unsupplied = [ ];
         atUser = [
           "innerD@d1"
           "midU@u1"

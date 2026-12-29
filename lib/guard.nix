@@ -62,7 +62,7 @@ let
       fireAt =
         args: loc: g:
         GT.fireScoped cnf (at loc) args (checked loc g);
-      fires = ctx: g: GT.holds cnf ctx (checked (g.meta.loc or [ "<guard>" ]) g);
+      fires = ctx: g: GT.holds cnf null ctx (checked (g.meta.loc or [ "<guard>" ]) g);
       # Multi-def guard carrier discharge (den-hoag-sezf Arm B): one fragment per definition. A record
       # fragment is a first-order guard, fired as one; an unconditional fragment always survives.
       dischargeFragment =

@@ -1185,12 +1185,13 @@ in
       };
     # n8wb5: the relation publishes its DECISION per handed scope. `declined.reaches.<node>` and
     # `declined.nestedAt.<node>.<iid>` list the walked first-order guards whose condition RESOLVED FALSE at every
-    # tuple tried. An edge is never declined; under the open world `has` over an absent coordinate is
-    # refused (R), so the guard is in neither. `n`: `d` (eq FALSE) and `u` (reached through static `st` inside `o`'s
+    # tuple tried. An edge is never declined; under the open world `has` over an absent coordinate some
+    # supplier supplies (`user`) is FALSE, and one nobody supplies (`v`, on `nobody`) is refused (R), so `v`
+    # is in neither. `n`: `d` (eq FALSE) and `u` (reached through static `st` inside `o`'s
     # body, declined both at the node and under `o` per vy2fy); `m` nested directly under `o`.
     # `nu`: `u` fans out to h2's user u1 (h contains
     # no user, so n's tuple and its meets have no descendant).
-    # RED (declined = walked minus edges, reading R as FALSE): `openN` = [ d u ], `openNested` = [ m u ].
+    # RED (declined = walked minus edges, reading R as FALSE): `openUnsupplied` = [ v ].
     test-declined-decision =
       let
         defs = {
@@ -1206,10 +1207,17 @@ in
           u = aspects.guard (aspects.pred.has "user") { description = "u"; };
           d = aspects.guard (aspects.pred.eq [ "host" ] "other") { description = "d"; };
         };
+        # Beside them, for the open world only: a declared set refuses the name when the guard is checked.
+        unsupplied.v = aspects.guard (aspects.pred.has "nobody") { description = "v"; };
         relOf =
           c:
+          let
+            open = !(c ? nodeKinds);
+          in
           aspects.instancesFor c
-            (mkSchemaEval ({ modules = [ { config.aspects = defs; } ]; } // c)).config.aspects
+            (mkSchemaEval (
+              { modules = [ { config.aspects = defs // (if open then unsupplied else { }); } ]; } // c
+            )).config.aspects
             {
               suppliers = {
                 ${entity "h"}.host = "h";
@@ -1235,7 +1243,7 @@ in
                 sources.host = entity "h2";
               };
               omit = {
-                members = [ ];
+                members = if open then [ "v" ] else [ ];
                 sources.host = entity "h";
               };
             };
@@ -1262,6 +1270,8 @@ in
           omit = rc.declined.reaches.omit;
           openN = ro.declined.reaches.n;
           openNested = ro.declined.nestedAt.n.${oAt ro};
+          openUnsupplied = ro.declined.reaches.omit;
+          openUnsuppliedEdge = ro.reaches.omit ? v;
           disjoint = disjoint rc && disjoint ro;
         };
         expected = {
@@ -1276,8 +1286,16 @@ in
           closedNu = [ ];
           nuReachesU = true;
           omit = [ ];
-          openN = [ "d" ];
-          openNested = [ ];
+          openN = [
+            "d"
+            "u"
+          ];
+          openNested = [
+            "m"
+            "u"
+          ];
+          openUnsupplied = [ ];
+          openUnsuppliedEdge = false;
           disjoint = true;
         };
       };

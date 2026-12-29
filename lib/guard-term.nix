@@ -633,6 +633,30 @@ let
       scope = below // top.scope;
     };
 
+  # THE SUPPLIED SET. Under the open world a guard is checked with no declared set, and the evaluator
+  # refuses a `has` over an absent coordinate. The instance relation holds every supplier, so it hands
+  # the names they supply (`supplied.names`, an attrset read for its names only), and that refusal is decided
+  # here: over a term whose tested names are all supplied, the absent one is FALSE (Clark completion,
+  # ADR-0020). A term testing a name no supplier supplies is ill-formed as a whole, wherever the name
+  # stands in it, and answers the refusal naming it. An `eq` over an absent coordinate does not fire in
+  # either world, so its head needs no supplier. `right`: `env` with the declared set `t` resolves under.
+  suppliedEnv =
+    supplied: env: t:
+    let
+      bad = builtins.filter (n: n.__bodyTerm == "Has" && !(supplied.names ? ${n.name})) (nodes t);
+    in
+    if bad != [ ] then
+      T.resolveTerm (env // { declared = builtins.attrNames supplied.names; }) (builtins.head bad)
+    else
+      {
+        right = env // {
+          declared = T.readCtxHeads t;
+        };
+      };
+  # A refusal the supplied set decides. `args` carries no `supplied` where no relation fires the guard, or
+  # a declared set does.
+  undecided = args: l: args ? supplied && l.code == "absent-coordinate";
+
   # The read environment of one firing. `sources` is `null` where the caller holds none (`applyGuard`),
   # and a door node then refuses by name: the door keys its output on them.
   envOf =
@@ -642,6 +666,7 @@ let
       sources,
       scope,
       nested ? { },
+      ...
     }:
     {
       inherit context;
@@ -732,7 +757,19 @@ let
         b = T.resolveTerm env g.body;
       in
       if isRefusal c then
-        throw (render at c.left)
+        let
+          e = suppliedEnv args.supplied env g.condition;
+          r = if isRefusal e then e else T.resolveTerm e.right g.condition;
+        in
+        if !(undecided args c.left) then
+          throw (render at c.left)
+        else if isRefusal r then
+          throw (render at r.left)
+        else
+          # Decided: fired again with the condition's value, the formals those of the guard as written.
+          fireScopedAt cnf at depth takes args (
+            g // { condition = if r.right then tm.always else tm.not tm.always; }
+          )
       else if !c.right then
         {
           value = null;
@@ -882,7 +919,22 @@ let
           # The door body above stays whole: its output is a sealed product the scope is defined over.
           value = judged (
             T.resolveFields env (
-              p: l: throw (render "${at}, field `${builtins.concatStringsSep "." (map toString p)}`" l)
+              p: l:
+              let
+                refuseAt =
+                  q: m: throw (render "${at}, field `${builtins.concatStringsSep "." (map toString q)}`" m);
+                e = suppliedEnv args.supplied env g.body;
+              in
+              if !(undecided args l) then
+                refuseAt p l
+              else if isRefusal e then
+                refuseAt p e.left
+              else
+                builtins.foldl' (v: s: if builtins.isInt s then builtins.elemAt v s else v.${s}) (T.resolveFields
+                  e.right
+                  refuseAt
+                  g.body
+                ) p
             ) g.body
           );
           inherit (args) scope;
@@ -895,22 +947,41 @@ let
   # the evaluator refuses it for an absent coordinate (R, under the open world; under a declared set
   # that absence is FALSE). Any other refusal throws. `holds` reads `null` as not-TRUE: the instance
   # relation's minting pre-filter, which mints nothing there and decides nothing.
+  # `supplied`: the relation's supplied set (above), `null` where the caller holds none. A condition
+  # testing a name no supplier supplies stays undecided.
   decide =
-    cnf: context: g:
+    cnf: supplied: context: g:
     let
-      c = T.resolveTerm (envOf cnf {
+      env = envOf cnf {
         inherit context;
         sources = null;
         scope = { };
-      }) g.condition;
+      };
+      c = T.resolveTerm env g.condition;
     in
-    if isRefusal c then
-      (if c.left.code == "absent-coordinate" then null else throw (render "condition" c.left))
+    if !(isRefusal c) then
+      c.right
+    else if c.left.code != "absent-coordinate" then
+      throw (render "condition" c.left)
+    else if supplied == null then
+      null
     else
-      c.right;
+      let
+        e = suppliedEnv supplied env g.condition;
+        r = T.resolveTerm e.right g.condition;
+      in
+      if isRefusal e then
+        null
+      else if isRefusal r then
+        throw (render "condition" r.left)
+      else
+        r.right;
   holds =
-    cnf: context: g:
-    decide cnf context g == true;
+    cnf: supplied:
+    let
+      decideAt = decide cnf supplied;
+    in
+    context: g: decideAt context g == true;
 in
 {
   inherit

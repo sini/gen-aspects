@@ -3284,4 +3284,66 @@ in
         exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."
       );
     };
+  # The set derived from the suppliers (ci/tests/supplied-names.nix): what each refusal names.
+  flake.testsError.supplied-names =
+    let
+      entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      t = (genAlgebra.term genIdentity.hashIdentity).term;
+      inherit (aspects) guard pred;
+      host = guard (pred.has "host") { description = "a"; };
+      relOf =
+        extra: defs:
+        aspects.instancesFor { }
+          (mkSchemaEval { modules = map (a: { config.aspects = { inherit a; }; }) defs; }).config.aspects
+          {
+            suppliers = {
+              ${entity "h"}.host = "h";
+              ${entity "u"}.greeting = "hi";
+            }
+            // extra;
+            containment = { };
+          }
+          {
+            n = {
+              members = [ "a" ];
+              sources.host = entity "h";
+            };
+          };
+      # `greeting` is supplied and absent at `n`, `hots` nobody supplies.
+      both = pred.all [
+        (pred.has "greeting")
+        (pred.has "hots")
+      ];
+      unsupplied =
+        at:
+        exactly "gen-aspects.guard: ${at}: undeclared-name: 'hots' is not a declared coordinate; did you mean one of: greeting, host";
+    in
+    {
+      # The name nobody supplies is named, not the supplied one that stands before it.
+      test-one-of-several-definitions-names-it =
+        let
+          r = relOf { } [
+            host
+            (guard both { classOne.q = 1; })
+          ];
+        in
+        thrown (map (i: r.vertices.${i}.entry.description) r.reaches.n.a) (unsupplied "aspect `a`");
+      test-a-field-of-a-body-names-it =
+        let
+          r = relOf { } [
+            (guard (pred.has "host") { description = t.ifThenElse both (t.lit "yes") (t.lit "no"); })
+          ];
+        in
+        thrown (map (i: r.vertices.${i}.entry.description) r.reaches.n.a) (
+          unsupplied "aspect `a`, field `description`"
+        );
+      # An entry that is not an attrset names nothing, and is refused where the names are read.
+      test-an-entry-that-is-no-attrset =
+        thrown
+          (relOf { "the kinds" = [ "user" ]; } [ (guard (pred.has "greeting") { description = "a"; }) ])
+          .reaches.n
+          (
+            exactly "gen-aspects.instancesFor: `suppliers.the kinds` must be an attrset `<key> = <value>` of what the source supplies, not a list."
+          );
+    };
 }
