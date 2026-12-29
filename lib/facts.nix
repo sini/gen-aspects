@@ -863,33 +863,50 @@ rec {
       # An inner part's sites: its whole fired `includes`, its declaration being the closure's.
       partSites = a: entry: sitesOf recAt false a true a [ ] (includesOfValue a entry);
       # The sites of an instance some node is served the parts of: a part names the declaration it is
-      # written in, whose further instances the holder's `nestedAt` lists. That one edge lists the parts of
-      # the whole list, so the first part of a list carries it and the others are content that is no node:
-      # an edge per part would list every part once for each. Elsewhere a part stays sealed.
+      # written in, whose further instances the holder's `nestedAt` lists. That one edge lists every part of
+      # the instance, at any depth of its inline content, so the first part carries it and the others are
+      # content that is no node: an edge per part would list every part once for each. Elsewhere a part
+      # stays sealed.
       partedSites =
-        a: elems: sites:
+        a:
         let
-          isPart = i: (builtins.elemAt sites i).kind == "sealed" && builtins.elemAt elems i ? __part;
-          parts = builtins.filter isPart (builtins.genList (i: i) (builtins.length sites));
+          isPart = e: s: s.kind == "sealed" && e ? __part;
+          insideOf = e: e.includes or includesDefault;
+          holds = e: s: isPart e s || (s.kind == "content" && holders (insideOf e) s.sites != [ ]);
+          holders =
+            elems: sites:
+            builtins.filter (i: holds (builtins.elemAt elems i) (builtins.elemAt sites i)) (
+              builtins.genList (i: i) (builtins.length sites)
+            );
+          # `carries`: whether the instance's first part is in this list.
+          go =
+            carries: elems: sites:
+            let
+              first = if carries then builtins.head (holders elems sites) else null;
+            in
+            prelude.imap0 (
+              i: s:
+              let
+                e = builtins.elemAt elems i;
+              in
+              if isPart e s then
+                if i == first then
+                  {
+                    kind = "local";
+                    target = a;
+                  }
+                else
+                  {
+                    kind = "content";
+                    sites = [ ];
+                  }
+              else if s.kind == "content" then
+                s // { sites = go (i == first) (insideOf e) s.sites; }
+              else
+                s
+            ) sites;
         in
-        prelude.imap0 (
-          i: s:
-          if isPart i then
-            if i == builtins.head parts then
-              {
-                kind = "local";
-                target = a;
-              }
-            else
-              {
-                kind = "content";
-                sites = [ ];
-              }
-          else if s.kind == "content" then
-            s // { sites = partedSites a ((builtins.elemAt elems i).includes or includesDefault) s.sites; }
-          else
-            s
-        ) sites;
+        go true;
 
       walkSitesOf = builtins.listToAttrs (
         map (
