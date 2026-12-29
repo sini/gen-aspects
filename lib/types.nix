@@ -38,17 +38,6 @@ let
       ;
   };
   canTake = import ./can-take.nix { inherit prelude; };
-  inherit
-    (import ./content-law.nix {
-      inherit
-        prelude
-        merge
-        classContentType
-        orEmpty
-        ;
-    })
-    plainLaw
-    ;
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
   # authority). `key` and `id_hash` are the type's computed values, and a write that differs from
@@ -935,87 +924,91 @@ let
       # definition that loses to another is not judged. `gated`: the closed-key gate holds at the position; `run`: the
       # undeclared keys above it.
       remainderOf =
-        defs: root:
-        let
-          inherit (guardVocab) recursiveClosed freeformKeys;
-          refused = text: merge.mkOverride 100 (throw text);
-          at = run: "aspect `${prelude.concatStringsSep "." (root ++ run)}`";
-          anchor = if nesting == null then root else nesting.anchor;
-          recursiveRefused = run: refused (recursiveGateRefusal (at (prelude.init run)) (prelude.last run));
-          # Whether a plain definition writes an attribute set at `run`: the recursive gate then admits the key,
-          # and a function beside the set is coerced.
-          namespaceAt =
-            run:
-            let
-              contents =
-                v:
-                if isContentV v then
-                  contents v.content
-                else if isMergeV v then
-                  builtins.concatMap contents v.contents
+        defs: root: plain:
+        # with declared keys alone there is nothing to judge
+        if removeAttrs plain guardVocab.declared == { } then
+          removeAttrs plain [ "includes" ]
+        else
+          let
+            inherit (guardVocab) recursiveClosed freeformKeys;
+            refused = text: merge.mkOverride 100 (throw text);
+            at = run: "aspect `${prelude.concatStringsSep "." (root ++ run)}`";
+            anchor = if nesting == null then root else nesting.anchor;
+            recursiveRefused = run: refused (recursiveGateRefusal (at (prelude.init run)) (prelude.last run));
+            # Whether a plain definition writes an attribute set at `run`: the recursive gate then admits the key,
+            # and a function beside the set is coerced.
+            namespaceAt =
+              run:
+              let
+                contents =
+                  v:
+                  if isContentV v then
+                    contents v.content
+                  else if isMergeV v then
+                    builtins.concatMap contents v.contents
+                  else
+                    [ v ];
+              in
+              builtins.any builtins.isAttrs (
+                builtins.foldl' (
+                  vs: k: builtins.concatMap (v: if builtins.isAttrs v && v ? ${k} then contents v.${k} else [ ]) vs
+                ) (builtins.concatMap (d: if isGuardRecordDef d then [ ] else contents d.value) defs) run
+              );
+            remVal =
+              gated: run: x:
+              if isContentV x then
+                x // { content = remVal gated run x.content; }
+              else if isMergeV x then
+                x // { contents = map (remVal gated run) x.contents; }
+              else if isCoercible x then
+                if gated && builtins.isFunction x && !(namespaceAt run) then
+                  recursiveRefused run
+                else if isFunctorModuleDef { value = x; } then
+                  refused (functorModuleRefusal (root ++ run))
+                else if isFunctorClosureDef { value = x; } then
+                  refused (functorClosureRefusal (root ++ run))
+                else if isClosureDef { value = x; } then
+                  refused (bareClosureRefusal (root ++ run))
                 else
-                  [ v ];
-            in
-            builtins.any builtins.isAttrs (
-              builtins.foldl' (
-                vs: k: builtins.concatMap (v: if builtins.isAttrs v && v ? ${k} then contents v.${k} else [ ]) vs
-              ) (builtins.concatMap (d: if isGuardRecordDef d then [ ] else contents d.value) defs) run
-            );
-          remVal =
-            gated: run: x:
-            if isContentV x then
-              x // { content = remVal gated run x.content; }
-            else if isMergeV x then
-              x // { contents = map (remVal gated run) x.contents; }
-            else if isCoercible x then
-              if gated && builtins.isFunction x && !(namespaceAt run) then
+                  # a module function is a position (`posVal`)
+                  { }
+              else if isPlainNode x then
+                remainderAt gated run x
+              else if builtins.isAttrs x then
+                if (x.__guard or false) == true && !(x ? fragments) then
+                  # a guard below an undeclared key: checked as the aspect type checks it at that position
+                  builtins.seq (GT.checkGuardIn (
+                    guardVocab
+                    // {
+                      closedKeys = gated;
+                      nesting = {
+                        inherit anchor;
+                        deep = nesting != null || builtins.length run > 1;
+                      };
+                    }
+                  ) (root ++ run) cnf (at run) x) x
+                else
+                  x
+              else if gated then
                 recursiveRefused run
-              else if isFunctorModuleDef { value = x; } then
-                refused (functorModuleRefusal (root ++ run))
-              else if isFunctorClosureDef { value = x; } then
-                refused (functorClosureRefusal (root ++ run))
-              else if isClosureDef { value = x; } then
-                refused (bareClosureRefusal (root ++ run))
-              else
-                # a module function is a position (`posVal`)
-                { }
-            else if isPlainNode x then
-              remainderAt gated run x
-            else if builtins.isAttrs x then
-              if (x.__guard or false) == true && !(x ? fragments) then
-                # a guard below an undeclared key: checked as the aspect type checks it at that position
-                builtins.seq (GT.checkGuardIn (
-                  guardVocab
-                  // {
-                    closedKeys = gated;
-                    nesting = {
-                      inherit anchor;
-                      deep = nesting != null || builtins.length run > 1;
-                    };
-                  }
-                ) (root ++ run) cnf (at run) x) x
-              else
+              else if x == null || (nesting == null && builtins.length run == 1) then
                 x
-            else if gated then
-              recursiveRefused run
-            else if x == null || (nesting == null && builtins.length run == 1) then
-              x
-            else
-              refused (orphanLeafText guardVocab anchor (root ++ run) x);
-          remainderAt =
-            gated: run: v:
-            prelude.mapAttrs (
-              k: x:
-              if !(isNestedKey k) then
-                x
-              else if gated && !recursiveClosed && !(builtins.elem k freeformKeys) then
-                # refused for its name, whatever defines it and at whatever priority
-                throw (closedGateRefusal (at run) k)
               else
-                remVal (gated && recursiveClosed) (run ++ [ k ]) x
-            ) (removeAttrs v [ "includes" ]);
-        in
-        remainderAt guardVocab.closedKeys [ ];
+                refused (orphanLeafText guardVocab anchor (root ++ run) x);
+            remainderAt =
+              gated: run: v:
+              prelude.mapAttrs (
+                k: x:
+                if !(isNestedKey k) then
+                  x
+                else if gated && !recursiveClosed && !(builtins.elem k freeformKeys) then
+                  # refused for its name, whatever defines it and at whatever priority
+                  throw (closedGateRefusal (at run) k)
+                else
+                  remVal (gated && recursiveClosed) (run ++ [ k ]) x
+              ) (removeAttrs v [ "includes" ]);
+          in
+          remainderAt guardVocab.closedKeys [ ] plain;
       # THE PLAIN DEFINITIONS OF A CARRIER, JUDGED AS THEY ARE ALONE. The tree walk forces every undeclared key of
       # an aspect, at every depth, and so meets what the freeform slot refuses; it enters no guard leaf, so it
       # meets the refusals `remainderOf` holds by forcing this value (lib/walk.nix). Null, or the refusal. Read
@@ -1024,82 +1017,96 @@ let
       judgePlain =
         loc: parts:
         let
-          declared = [
-            "_module"
-            "includes"
-          ]
-          ++ guardVocab.declared;
-          guardFields = [
-            "condition"
-            "body"
-            "fragments"
-          ];
-          # A derivation is carried whole beside a guard, and alone the freeform slot reads it as an aspect, whose
-          # `type` is no key of one: judged at that key, so its output is never read.
-          drvJudged =
-            run:
-            let
-              at = "aspect `${prelude.concatStringsSep "." (loc ++ run)}`";
-            in
-            if guardVocab.closedKeys && guardVocab.recursiveClosed then
-              throw (recursiveGateRefusal at "type")
-            else if run == [ ] && guardVocab.closedKeys && !(builtins.elem "type" guardVocab.freeformKeys) then
-              throw (closedGateRefusal at "type")
-            else if run != [ ] || nesting != null then
-              throw (
-                orphanLeafText guardVocab (if nesting == null then loc else nesting.anchor) (
-                  loc ++ run ++ [ "type" ]
-                ) "derivation"
-              )
-            else
-              false;
-          # Forces every undeclared key; whether a property stands among them. A typed aspect met again inside
-          # itself ends the descent, as it does in the walk, and any other value holding itself is refused as
-          # `positionsOf` refuses it.
-          enter =
-            run: seen: v:
-            if !(builtins.isAttrs v) || v ? __functor then
-              false
-            else if isDrv v then
-              drvJudged run
-            else if v ? _type then
-              true
-            else if builtins.length run > identityDepth then
-              throw (positionsDepthRefusal loc)
-            else if isTypedAspect v && builtins.elem v.id_hash seen then
-              false
-            else
-              builtins.foldl'
-                (
-                  acc: k: enter (run ++ [ k ]) (if isTypedAspect v then seen ++ [ v.id_hash ] else seen) v.${k} || acc
-                )
-                false
-                (
-                  if (v.__guard or false) == true then
-                    builtins.filter (k: !(prelude.hasPrefix "__" k)) (
-                      builtins.attrNames (removeAttrs v (declared ++ guardFields))
-                    )
-                  else
-                    builtins.attrNames (removeAttrs v declared)
-                );
           open = builtins.filter (
-            p: !(builtins.isAttrs p.f.body && removeAttrs p.f.body declared == { })
+            p: !(builtins.isAttrs p.f.body && removeAttrs p.f.body guardVocab.declared == { })
           ) parts;
         in
         if open == [ ] then
           null
-        # One definition with no property on the way holds its values as the fold would answer them.
-        else if builtins.length open == 1 && !(enter [ ] [ ] (builtins.head open).f.body) then
-          null
         else
-          builtins.seq (enter [ ] [ ] (
-            plainLaw guardVocab.classKeys guardVocab.declared loc (
-              map (p: {
-                file = if p.file == null then "<unknown>" else p.file;
-                value = p.f.body;
-              }) open
-            )
-          )) null;
+          let
+            # The carrier's own law with no guard among the definitions, except that values which are no attribute
+            # set merge as the aspect type merges them, so two it accepts are not refused here.
+            judgedLaw = import ./content-law.nix {
+              inherit
+                prelude
+                merge
+                classContentType
+                orEmpty
+                ;
+              leaf =
+                loc: defs:
+                if builtins.any (d: builtins.isAttrs d.value) defs then
+                  merge.types.anything.merge loc defs
+                else
+                  merge.mergeDefaultOption loc defs;
+            };
+            guardFields = [
+              "condition"
+              "body"
+              "fragments"
+            ];
+            # A derivation is carried whole beside a guard, and alone the freeform slot reads it as an aspect, whose
+            # `type` is no key of one: judged at that key, so its output is never read.
+            drvJudged =
+              run:
+              let
+                at = "aspect `${prelude.concatStringsSep "." (loc ++ run)}`";
+              in
+              if guardVocab.closedKeys && guardVocab.recursiveClosed then
+                throw (recursiveGateRefusal at "type")
+              else if run == [ ] && guardVocab.closedKeys && !(builtins.elem "type" guardVocab.freeformKeys) then
+                throw (closedGateRefusal at "type")
+              else if run != [ ] || nesting != null then
+                throw (
+                  orphanLeafText guardVocab (if nesting == null then loc else nesting.anchor) (
+                    loc ++ run ++ [ "type" ]
+                  ) "derivation"
+                )
+              else
+                false;
+            # Forces every undeclared key; whether a property stands among them. A typed aspect met again inside
+            # itself ends the descent, as it does in the walk, and any other value holding itself is refused as
+            # `positionsOf` refuses it.
+            enter =
+              run: seen: v:
+              if !(builtins.isAttrs v) || v ? __functor then
+                false
+              else if isDrv v then
+                drvJudged run
+              else if v ? _type then
+                true
+              else if builtins.length run > identityDepth then
+                throw (positionsDepthRefusal loc)
+              else if isTypedAspect v && builtins.elem v.id_hash seen then
+                false
+              else
+                builtins.foldl'
+                  (
+                    acc: k: enter (run ++ [ k ]) (if isTypedAspect v then seen ++ [ v.id_hash ] else seen) v.${k} || acc
+                  )
+                  false
+                  (
+                    if (v.__guard or false) == true then
+                      builtins.filter (k: !(prelude.hasPrefix "__" k)) (
+                        builtins.attrNames (removeAttrs v (guardVocab.declared ++ guardFields))
+                      )
+                    else
+                      builtins.attrNames (removeAttrs v guardVocab.declared)
+                  );
+          in
+          # One definition with no property on the way holds its values as the fold would answer them.
+          if builtins.length open == 1 && !(enter [ ] [ ] (builtins.head open).f.body) then
+            null
+          else
+            builtins.seq (enter [ ] [ ] (
+              judgedLaw guardVocab.classKeys guardVocab.declared loc (
+                map (p: {
+                  file = if p.file == null then "<unknown>" else p.file;
+                  value = p.f.body;
+                }) open
+              )
+            )) null;
       # The position its module functions are applied at declares `includes` alone, typed as every
       # aspect's is, and imports no aspect module, so the coerced definitions are the list's only
       # contributors and each adds exactly one element, in definition order (den-hoag-cgobz C1). A
@@ -1179,12 +1186,6 @@ let
         };
       carrierFragments =
         fold: loc: defs:
-        let
-          isPlainDef = d: !(isGuardRecordDef d) && builtins.isAttrs d.value && !(isDrv d.value);
-          hasTyped = builtins.any (
-            d: builtins.isFunction d.value || (isPlainDef d && positionsOf loc 0 loc d.value != { })
-          ) defs;
-        in
         builtins.foldl'
           (
             acc: d:
@@ -1217,7 +1218,7 @@ let
                     [
                       {
                         f =
-                          if isPlainDef d then
+                          if builtins.isAttrs d.value && !(isDrv d.value) then
                             {
                               kind = "unconditional";
                               body = remainderOf defs loc d.value;
@@ -1235,7 +1236,19 @@ let
                 fs =
                   acc.fs
                   ++ (
-                    if acc ? plain || !hasTyped then
+                    if
+                      acc ? plain
+                      || !(builtins.any (
+                        d:
+                        builtins.isFunction d.value
+                        || (
+                          !(isGuardRecordDef d)
+                          && builtins.isAttrs d.value
+                          && !(isDrv d.value)
+                          && positionsOf loc 0 loc d.value != { }
+                        )
+                      ) defs)
+                    then
                       [ ]
                     else
                       [
