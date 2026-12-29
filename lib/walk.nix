@@ -125,7 +125,9 @@ let
             };
           in
           if isGuardLeaf v then
-            [ node ]
+            # No guard leaf is entered. What the walk would refuse in a carrier's plain definitions, had no
+            # guard stood beside them, is met here (lib/types.nix `judgePlain`).
+            builtins.seq (v.__judged or null) [ node ]
           else if !(isNestedAspect v) then
             [ ]
           else
