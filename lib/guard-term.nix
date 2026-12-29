@@ -639,7 +639,8 @@ let
   # here: over a term whose tested names are all supplied, the absent one is FALSE (Clark completion,
   # ADR-0020). A term testing a name no supplier supplies is ill-formed as a whole, wherever the name
   # stands in it, and answers the refusal naming it. An `eq` over an absent coordinate does not fire in
-  # either world, so its head needs no supplier. `right`: `env` with the declared set `t` resolves under.
+  # either world, so its head needs no supplier. `right`: `env` with the declared set `t` resolves under. A
+  # firing's `args` carries no `supplied` where no relation fires the guard, or the framework declared a set.
   suppliedEnv =
     supplied: env: t:
     let
@@ -653,9 +654,6 @@ let
           declared = T.readCtxHeads t;
         };
       };
-  # A refusal the supplied set decides. `args` carries no `supplied` where no relation fires the guard, or
-  # a declared set does.
-  undecided = args: l: args ? supplied && l.code == "absent-coordinate";
 
   # The read environment of one firing. `sources` is `null` where the caller holds none (`applyGuard`),
   # and a door node then refuses by name: the door keys its output on them.
@@ -761,7 +759,7 @@ let
           e = suppliedEnv args.supplied env g.condition;
           r = if isRefusal e then e else T.resolveTerm e.right g.condition;
         in
-        if !(undecided args c.left) then
+        if !(args ? supplied && c.left.code == "absent-coordinate") then
           throw (render at c.left)
         else if isRefusal r then
           throw (render at r.left)
@@ -925,7 +923,7 @@ let
                   q: m: throw (render "${at}, field `${builtins.concatStringsSep "." (map toString q)}`" m);
                 e = suppliedEnv args.supplied env g.body;
               in
-              if !(undecided args l) then
+              if !(args ? supplied && l.code == "absent-coordinate") then
                 refuseAt p l
               else if isRefusal e then
                 refuseAt p e.left
@@ -945,8 +943,8 @@ let
 
   # A checked guard's condition decided at a context: `true` or `false` where it resolves, `null` where
   # the evaluator refuses it for an absent coordinate (R, under the open world; under a declared set
-  # that absence is FALSE). Any other refusal throws. `holds` reads `null` as not-TRUE: the instance
-  # relation's minting pre-filter, which mints nothing there and decides nothing.
+  # that absence is FALSE). Any other refusal throws. The instance
+  # relation's minting pre-filter (`holdsAt`) asks for `true`, so an undecided guard mints nothing.
   # `supplied`: the relation's supplied set (above), `null` where the caller holds none. A condition
   # testing a name no supplier supplies stays undecided.
   decide =
@@ -976,12 +974,6 @@ let
         throw (render "condition" r.left)
       else
         r.right;
-  holds =
-    cnf: supplied:
-    let
-      decideAt = decide cnf supplied;
-    in
-    context: g: decideAt context g == true;
 in
 {
   inherit
@@ -997,7 +989,6 @@ in
     fireScopedTaking
     fireScoped
     decide
-    holds
     isDoorId
     render
     maxLiftDepth

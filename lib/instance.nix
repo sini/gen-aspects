@@ -243,8 +243,8 @@ let
               ) (builtins.attrNames suppliers)
             );
           };
-      holdsAt = GT.holds cnf suppliedNames;
       decideAt = GT.decide cnf suppliedNames;
+      holdsAt = context: g: decideAt context g == true;
       mintAt = mint cnf suppliedNames;
       rdoor = "gen-aspects.instancesFor";
       set =
@@ -615,7 +615,7 @@ let
       mintable = v: (v.__guard or false) == true;
       termGuard = v: (v.__guard or false) == true && v ? condition;
       # Whether a tuple can mint the aspect at all: a first-order guard where its condition holds
-      # (lib/guard-term.nix `holds`); a carrier's fragments fire at the tuple and decide themselves.
+      # (`holdsAt`); a carrier's fragments fire at the tuple and decide themselves.
       admits = t: a: !(termGuard nodeData.${a}) || holdsAt t.context nodeData.${a};
       aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
 
@@ -1502,7 +1502,7 @@ in
   # entry reads only its own scope's or vertex's tuples, so the restriction property below holds.
   #
   # FAN-OUT (design §3; ruling 7, T1). `admits` decides whether a tuple can mint at all: a
-  # first-order guard where its condition holds at the tuple's context (`GT.holds`), and so each
+  # first-order guard where its condition holds at the tuple's context (`holdsAt`), and so each
   # definition of a carrier for itself (`partsAt`): one aspect can have instances at both.
   # At a tuple (a node's, or a meet): the tuple when it admits; otherwise each descendant of its
   # innermost held entities whose coordinate admits AND whose chain crosses, below the entities the
@@ -1530,7 +1530,7 @@ in
   # loop, and every other pass adds one of the two. A self-including aspect re-mints its own id.
   #
   # WHAT IS MINTED WHERE. A first-order guard is minted where its condition holds at the tuple's
-  # context (`GT.holds`), keyed on its derived reads (den-hoag-lwbb1). A sealed or foreign include site
+  # context (`holdsAt`), keyed on its derived reads (den-hoag-lwbb1). A sealed or foreign include site
   # is not walked.
   #
   # THE SOURCE DOOR (den-hoag-fkkzk, owner-ruled 2026-10-05, arm (d)). A source is refused iff it is

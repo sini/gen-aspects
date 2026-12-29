@@ -129,7 +129,7 @@ is bound once along a chain. A vertex's members are read through its edge: its d
 `includeSitesOf` (`graphCore`'s `instanceSites`), each `deferred` site classified at its own position of
 the fired `includes` (the whole field where the declaration is `whole`), so the members are classified
 once per declaration; a body's static targets resolve at node
-scope. A first-order guard mints where its condition holds at the tuple's context (`holds`; an
+scope. A first-order guard mints where its condition holds at the tuple's context (`holdsAt`; an
 absent coordinate mints nothing, decided or refused, as a missing required formal gives no edge).
 Reading any field forces every pass. Refused by
 name: the input not `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` not an

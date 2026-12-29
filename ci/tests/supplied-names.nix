@@ -24,6 +24,14 @@ let
     not
     ;
   t = (genAlgebra.term genIdentity.hashIdentity).term;
+  # A door registration that reads `user` alone.
+  registration =
+    ((genAlgebra.term genIdentity.hashIdentity).refId {
+      declared = {
+        site = "returns-a-guard";
+        reads = [ "user" ];
+      };
+    }).right;
   entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
   binding = n: genIdentity.hashIdentity "argument-binding" [ "name" ] (_: n);
   # The hand-declared set the derived one is compared with.
@@ -480,6 +488,29 @@ in
           absent = "undecided";
         };
       };
+    # A guard whose condition the supplied names decide takes the coordinates it was written with, so what its
+    # door returns may read `host`, which only the condition names. RED (the formals read off the decided
+    # condition): `returned-reads-not-taken`, so "undecided".
+    test-a-decided-guard-keeps-its-formals = {
+      expr =
+        (answers {
+          defs = [
+            {
+              a = guard (any [
+                (has "greeting")
+                (has "host")
+              ]) (t.ref registration);
+            }
+          ];
+          cnf.ref = _: {
+            right = {
+              output = guard (has "host") { description = "a"; };
+              scope = { };
+            };
+          };
+        }).pingu;
+      expected = [ "a" ];
+    };
     # The set does not depend on which scopes are handed: one handed scope answers as its slice of three.
     test-one-scope-answers-as-its-slice = {
       expr = builtins.mapAttrs (
