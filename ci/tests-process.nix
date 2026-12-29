@@ -801,7 +801,7 @@
           # <row>:<nrThunks>:<gc.totalBytes>:<nrFunctionCalls>:<nrPrimOpCalls>
           case "$rnFamily" in
             Nix) rnPins="direct:6674:399856:3640:2296 include:8221:503744:4918:3185 guard:6375:390256:3244:2423 ref:5826:356496:2890:1743 carry:12798:761616:8284:5325 inline:13613:803872:8844:5840" ;;
-            Determinate) rnPins="direct:6674:648944:3641:2296 include:8221:790272:4919:3185 guard:6375:652400:3245:2423 ref:5826:616784:2891:1743 carry:12798:1092432:8285:5325 inline:13613:1214800:8845:5840" ;;
+            Determinate) rnPins="direct:6674:648944:3641:2296 include:8221:790272:4919:3185 guard:6375:652416:3245:2423 ref:5826:616784:2891:1743 carry:12798:1092432:8285:5325 inline:13613:1214800:8845:5840" ;;
             Lix) rnPins="direct:6674:466864:3666:2309 include:8221:585312:4944:3198 guard:6375:434864:3270:2436 ref:5826:407344:2916:1756 carry:12798:881152:8310:5338 inline:13613:949184:8870:5853" ;;
           esac
           for pin in $rnPins; do
@@ -856,14 +856,46 @@
             plainPoint depth-diamond "$depth" 2 1
           done
 
+          namespaceRead() {
+            cellsFile=${./fixtures}/process-namespace.nix evalArm "$1" "$2"
+            [ "$rc" = 0 ] && [ "$val" = true ] || die namespace "$1 $2: exit $rc, value $val, $(cat "$TMPDIR/err")"
+          }
+          namespaceWarnings() {
+            namespaceRead "$1" "$2"
+            count=$(sed -n '/gen-aspects: namespace /p' "$TMPDIR/err" | wc -l)
+            [ "$count" = "$3" ] || die namespace "$1 $2: expected $3 warnings, got $count"
+          }
+          for key in sibling from nested exists; do namespaceRead "$key" 0; done
+          for key in gap-function gap-replaced gap-text; do namespaceWarnings "$key" 0 1; done
+          namespaceWarnings one three 0
+          namespaceWarnings first three 1
+          namespaceWarnings all three 3
+          namespaceWarnings all one 1
+          namespaceWarnings all none 0
+          # The same 48 nested pairs cross two more boundaries at each step.
+          for depth in 2 4 6; do
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            namespaceRead chain "$depth"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
+            echo "namespace: $depth re-exports, $thunks thunks"
+            case "$depth" in
+              2) first=$thunks; [ "$first" = 189153 ] || die namespace "expected 189153 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9374 ] || die namespace "expected 9374 more thunks" ;;
+              6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
+            esac
+          done
+
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
-          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`.
-          [ "$ran" = "180" ] || die runner "expected 180 evaluations, ran $ran"
-          echo "tests-process: 42 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare` and 15 namespace reads.
+          [ "$ran" = "195" ] || die runner "expected 195 evaluations, ran $ran"
+          echo "tests-process: 55 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

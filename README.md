@@ -183,20 +183,50 @@ schema = aspects.mkAspectSchema cnf;
 
 `mkAspectSchema cnf` returns:
 
-| Field                                | Description                                                                                                                                                                                                                 |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schemaOption`                       | gen-schema option wrapping `aspectType` as the custom entry type                                                                                                                                                            |
-| `mkAspectOption { providerPrefix? }` | Declares `options.aspects` with `lazyAttrsOf aspectType`                                                                                                                                                                    |
-| `mkAspectModule { providerPrefix? }` | NixOS module declaring both `options.aspects` and `options.schema`, lazily threading schema-declared options into every aspect instance                                                                                     |
-| `mkNamespaceType config`             | Submodule type for namespace composition — includes `schema`, `classes`, and freeform aspect content. `config` (positional) is the enclosing evaluation's config: a namespace's aspects read its `schema.aspect` extensions |
-| `aspectType`                         | Re-exported aspect type                                                                                                                                                                                                     |
-| `identity`                           | Bundled identity functions (`aspectPath`, `pathKey`, `aspectKey`, `isMeaningfulName`)                                                                                                                                       |
-| `canTake`                            | Re-exported function arg introspection                                                                                                                                                                                      |
-| `mkIsModuleFn`                       | Re-exported module function predicate                                                                                                                                                                                       |
+| Field                                             | Description                                                                                                                                                                                                                 |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaOption`                                    | gen-schema option wrapping `aspectType` as the custom entry type                                                                                                                                                            |
+| `mkAspectOption { providerPrefix? }`              | Declares `options.aspects` with `lazyAttrsOf aspectType`                                                                                                                                                                    |
+| `mkAspectModule { providerPrefix? }`              | NixOS module declaring both `options.aspects` and `options.schema`, lazily threading schema-declared options into every aspect instance                                                                                     |
+| `mkNamespace { name; from ? [ ]; fields ? { }; }` | Module declaring a flat namespace with separate writes for shared fields.                                                                                                                                                   |
+| `mkNamespaceType config`                          | Submodule type for namespace composition — includes `schema`, `classes`, and freeform aspect content. `config` (positional) is the enclosing evaluation's config: a namespace's aspects read its `schema.aspect` extensions |
+| `aspectType`                                      | Re-exported aspect type                                                                                                                                                                                                     |
+| `identity`                                        | Bundled identity functions (`aspectPath`, `pathKey`, `aspectKey`, `isMeaningfulName`)                                                                                                                                       |
+| `canTake`                                         | Re-exported function arg introspection                                                                                                                                                                                      |
+| `mkIsModuleFn`                                    | Re-exported module function predicate                                                                                                                                                                                       |
 
-The three constructors take a closed options set: a field outside the ones shown is refused by name, catchably, naming the constructor (`gen-aspects.mkAspectSchema.<name>`) and the accepted set.
+The constructors take a closed options set: a field outside the ones shown is refused by name, catchably, naming the constructor (`gen-aspects.mkAspectSchema.<name>`) and the accepted set.
 
 **Redeclaration.** The per-cnf types are built per construction, so a container declared twice (two `mkAspectModule` calls, or `mkAspectModule` beside `mkAspectOption`) meets two records of one name. They state their merge relation through gen-schema's `constructionRelation`, read off `lib/cnf.nix` `cnfConstruction`, by each key's regime in `cnfVocabulary`: one construction (one cnf, reached through one slot) merges, and two are refused by name. The module lists `aspectModules` and `metaModules` are not identity: as a nixpkgs submodule's `modules` do, two declarations' lists concatenate and the merged type is built over both, so each side's options reach the aspect. `ref`, the framework's door, is read by no type and distinguishes nothing. Stated limits: module content is outside the relation's `records` — a module in `collections`, or a facet entry's `module`, declaring an option typed by a per-call `mkOptionType` aborts when two constructions are compared in the order that interns `functor` first, and in every order when that type has a `description` back-edge; a function in a compared key reached by a selection written at each site is two slots, refused on Nix and Determinate and merged on Lix; and a module list is concatenated, so an anonymous module in both declarations is never deduplicated and is imported twice (a list option it defines holds its definition twice), while a keyed or path module is imported once, as in nixpkgs.
+
+### Sharing a namespace
+
+Import the constructor once. Write aspects directly under the chosen name and put
+the classes and kinds they share under `namespace.<name>`.
+
+```nix
+{ config, ... }:
+{
+  imports = [ (schema.mkNamespace { name = "tools"; }) ];
+  tools.web.nixos.services.nginx.enable = true;
+  namespace.tools.classes.box.description = "Box";
+  namespace.tools.schema.entity = { };
+}
+```
+
+Publish `config.tools` whole. It still has `web`, `classes` and `schema` side by side.
+A consumer imports `(schema.mkNamespace { name = "tools"; from = [ provider.tools ]; })`.
+For just the aspects, read `config.namespace.tools.aspects`. A framework can declare
+more shared options in `fields`. Their names, `classes`, `schema` and `_module` cannot
+also name aspects here. The older `mkNamespaceType` cannot distinguish those writes.
+
+An edit with `//` can replace class content or add a finished aspect. Write a fresh
+nested aspect in a module, or declare an option in `schema.aspect.options` before
+adding its data. The constructor refuses an ambiguous new entry. For an old publication
+or a hand copy with incomplete evidence, it warns when the entry is read. In the
+published aspect's `meta._module.args."gen-aspects finished"`, true identifies data,
+false identifies an aspect and null means the publisher could not tell. Leave this
+internal field intact. This constructor does not change nested `meta` handling.
 
 ### Schema extensions
 
@@ -464,7 +494,7 @@ nix develop ./ci --command ci
 and `nix flake check ./ci` are unguarded: they read a git-filtered copy of the tree, so an untracked
 cell is silently absent and the run stays green.
 
-995 cells on the value plane and 258 on the error plane (`nix develop ./ci --command ci` ⇒ `995/995 successful`, `ci --tests-error` ⇒ `258/258 successful`) — one file per suite under `ci/tests/`, which is the count's own source rather than a list restated here, since the last three restatements (`115/17`, `236/33`, then `247/34`) each went stale by the next landing. Coverage spans class content cleanliness, nested aspect identity, includes fixpoint, module vs guard function dispatch, first-order guards over gen-algebra's term algebra (`ci/tests/first-order-guards.nix`: the condition vocabulary, the declared set, identity, instance keys, the door and its totality, nested guards and the depth budget behind a cyclic body), lazy classification, parametric aspects, multi-def merging, reserved keys, nested aspects named like record markers, primitive passthrough, deep nesting, extensions, `meta` modules, `canTake` introspection, schema integration, and the flat registry.
+1171 cells on the value plane and 280 on the error plane (`nix develop ./ci --command ci` ⇒ `1171/1171 successful`, `ci --tests-error` ⇒ `280/280 successful`) — one file per suite under `ci/tests/`, which is the count's own source rather than a list restated here, since the last three restatements (`115/17`, `236/33`, then `247/34`) each went stale by the next landing. Coverage spans class content cleanliness, nested aspect identity, includes fixpoint, module vs guard function dispatch, first-order guards over gen-algebra's term algebra (`ci/tests/first-order-guards.nix`: the condition vocabulary, the declared set, identity, instance keys, the door and its totality, nested guards and the depth budget behind a cyclic body), lazy classification, parametric aspects, multi-def merging, reserved keys, nested aspects named like record markers, primitive passthrough, deep nesting, extensions, `meta` modules, `canTake` introspection, schema integration, and the flat registry.
 
 ## Theoretical Foundations
 

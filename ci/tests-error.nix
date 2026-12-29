@@ -83,6 +83,78 @@ let
   };
 in
 {
+  flake.testsError.namespace =
+    let
+      cnf = cnfInternals.cnfDefaults // {
+        keySemantics.nixos.category = "class";
+      };
+      schema = aspects.mkAspectSchema { inherit (cnf) keySemantics; };
+      legacy =
+        (genMerge.evalModuleTree { } [
+          ({ config, ... }: { options.tools = genMerge.mkOption { type = schema.mkNamespaceType config; }; })
+          { tools.web.nixos = { }; }
+        ]).config.tools;
+      edit = web: web // { extra.nixos = { }; };
+      withWarning = import ../lib/namespace.nix {
+        merge = genMerge;
+        inherit (aspects) aspectsRoot;
+        inherit (cnfInternals) extendCnf;
+        inherit (import ../lib/walk.nix) isGuardLeaf;
+        structuralKeys = cnfInternals.nativeStructuralKeys;
+        warn = msg: _: throw msg;
+      } cnf (_: null);
+      read =
+        opts: module:
+        (genMerge.evalModuleTree { } [
+          (withWarning ({ name = "tools"; } // opts))
+          module
+        ]).config.tools.web.extra;
+      publish =
+        from: module:
+        (genMerge.evalModuleTree { } [
+          (schema.mkNamespace {
+            name = "tools";
+            inherit from;
+          })
+          module
+        ]).config.tools;
+      published = publish [ ] { tools.web.nixos = { }; };
+      located = prefix: suffix: "^" + lib.escapeRegex prefix + ".+:[0-9]+" + lib.escapeRegex suffix + "$";
+    in
+    {
+      test-import-warning = {
+        expr = read { from = [ (legacy // { web = edit legacy.web; }) ]; } { };
+        expectedError.msg = located "gen-aspects: namespace `tools' (imported at " ") imports aspects from a flake that publishes in an older way: `web'. At least one of them has an entry that this namespace does not declare. It may be an option of that flake, or an aspect that nobody finished, and such an aspect is NOT part of the namespace. If it is an option, declare it: `schema.aspect.options.<entry> = mkOption { … };'. If it is an aspect, write it in a module, as a set and not as a function: `tools.<aspect>.<entry> = { … };'. Or update the flake.";
+      };
+      test-copy-warning = {
+        expr = read { } { tools.web = edit legacy.web; };
+        expectedError.msg = located "gen-aspects: namespace `tools': `web/extra' belongs to an aspect that was copied by hand from outside a namespace (copied at " "). It may be an option, or an aspect that nobody finished, and such an aspect is NOT part of the namespace. If it is an option, declare it: `schema.aspect.options.extra = mkOption { … };'. If it is an aspect, write it in a module, as a set and not as a function: `tools.web.extra = { … };'.";
+      };
+      test-edit = {
+        expr = (publish [ (published // { web = edit published.web; }) ] { }).web.extra;
+        expectedError.msg = exactly "gen-aspects: namespace `tools': `web/extra' was put into this aspect after its flake had finished it, for example with `//'. Gen can't tell whether it is an option or an aspect. If it is an aspect, write it in a module, as a set and not as a function: `tools.web.extra = { … };'. If it is an option, declare it: `schema.aspect.options.extra = mkOption { … };'.";
+      };
+      test-collision = {
+        expr = publish [ ] { tools.classes.nixos = { }; };
+        expectedError.msg = exactly "gen-aspects: namespace `tools': [\"classes\"] is written as an aspect. `classes', `schema' and a framework's own fields hold what a namespace shares, and `_module' belongs to the module engine. A class or a kind is written at `namespace.tools'; another flake's namespace is named in `from'; an aspect needs another name.";
+      };
+      test-missing = {
+        expr = publish [ (removeAttrs published [ "schema" ]) ] { };
+        expectedError.msg = exactly "gen-aspects: namespace `tools': a set in `from' has no [\"schema\"], so it is not a published namespace. Publish `config.tools' whole: `namespaces.tools = config.tools;'. A plain set of aspects is written as `tools = …;'.";
+      };
+      test-field = {
+        expr = publish [ (published // { classes = published.web; }) ] { };
+        expectedError.msg = exactly "gen-aspects: namespace `tools': [\"classes\"] in a set in `from' is an aspect, so it is not a published namespace. Publish `config.tools' whole: `namespaces.tools = config.tools;'.";
+      };
+      test-unfinished = {
+        expr = (publish [ (published // { extra.nixos = { }; }) ] { }).extra;
+        expectedError.msg = exactly "gen-aspects: namespace `tools': `extra' in a set in `from' is not a finished aspect. Publish `config.<namespace>'. An aspect you add is written in a module: `tools.extra = { … };'. A field of the publisher's framework is declared in `fields'.";
+      };
+      test-non-set = {
+        expr = publish [ ] { tools = _: { }; };
+        expectedError.msg = exactly "gen-aspects: namespace `tools' is a set of aspects by name, and a definition of it is a lambda. Write `tools.<aspect> = { … };'.";
+      };
+    };
   # An unknown root argument is refused by name before `forced` resolves anything, so the throwing
   # `src` is never reached.
   flake.testsError.root-entry.test-an-unknown-root-argument-is-refused-by-name-before-any-dependency = {

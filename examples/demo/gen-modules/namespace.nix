@@ -2,8 +2,6 @@
 # Demonstrates mkNamespaceType for aspect namespacing — declared PURELY in the gen tree
 # (value-injection); the resolved values cross to the reader as `genValues.namespaces`. The aspect-schema
 # `cnf` is shared with setup.nix via ./_aspect-schema.nix so the namespaced aspect grammar matches.
-# The `namespaces` option is declared with a gen-merge type (`genMerge.types.lazyAttrsOf`) so the whole
-# surface stays native to `evalModuleTree` — no nixpkgs `lib.types.attrsOf` wrapping a gen submodule.
 {
   config,
   lib,
@@ -15,13 +13,15 @@ let
   aspectSchema = import ./_aspect-schema.nix { inherit genAspects lib; };
 in
 {
+  imports = [ (aspectSchema.mkNamespace { name = "observability"; }) ];
   options.namespaces = genMerge.mkOption {
-    type = genMerge.types.lazyAttrsOf (aspectSchema.mkNamespaceType config);
-    default = { };
-    description = "Named aspect namespaces.";
+    type = genMerge.types.lazyAttrsOf genMerge.types.raw;
+    readOnly = true;
+    default.observability = config.observability;
+    description = "Published aspect namespaces.";
   };
 
-  config.namespaces.observability = {
+  config.observability = {
     prometheus = {
       includes = [ config.aspects.monitoring-base ];
       tags = [

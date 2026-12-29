@@ -284,6 +284,27 @@ in
           }
         );
 
+      # One constructor for a namespace (lib/namespace.nix): declares it, imports others, joins what is published.
+      mkNamespace =
+        prelude.door
+          {
+            name = "gen-aspects.mkAspectSchema.mkNamespace";
+            required = [ "name" ];
+            optional = [
+              "from"
+              "fields"
+            ];
+          }
+          (
+            import ./namespace.nix {
+              inherit merge aspectsRoot extendCnf;
+              inherit (import ./walk.nix) isGuardLeaf;
+              structuralKeys = (import ./cnf.nix).nativeStructuralKeys;
+              # `builtins.warn` where the evaluator has it, a trace otherwise, as in facts.nix
+              warn = builtins.warn or (msg: v: builtins.trace "evaluation warning: ${msg}" v);
+            } cnf schemaDefsOf
+          );
+
       # Re-exports for convenience
       inherit aspectType;
       inherit
