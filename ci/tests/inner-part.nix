@@ -722,6 +722,43 @@ in
           };
         };
       };
+    # So an entry is a function of its id within one relation only (README, `instancesFor`): the host has H in
+    # one relation and K in the other, over the same aspects, and one id holds each relation's own text.
+    # RED (`same` false): the id holds what the entry was read with, and the README's sentence is out of date.
+    test-one-id-in-two-relations-holds-two-contents =
+      let
+        read =
+          h:
+          let
+            inherit
+              (relationOf {
+                fns = onUser [ ({ env, ... }: text "env-${env}") ];
+                env = { inherit h; };
+                at = [ "ann" ];
+              })
+              relation
+              ;
+            id = builtins.head relation.reaches.ann.part;
+          in
+          {
+            inherit id;
+            content = map (e: e.description) relation.vertices.${id}.entry.includes;
+          };
+        one = read "H";
+        two = read "K";
+      in
+      {
+        expr = {
+          same = one.id == two.id;
+          one = one.content;
+          two = two.content;
+        };
+        expected = {
+          same = true;
+          one = [ "env-H" ];
+          two = [ "env-K" ];
+        };
+      };
     # The same for an entity: one user asks alone, so its part is content, and what the part includes by name
     # still finds the user. With bob asking too it is an instance for each. RED (no such reading): `alone.parts`
     # is 1.
