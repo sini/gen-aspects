@@ -806,9 +806,9 @@ let
                   builtins.genList (n: n) (builtins.length pos)
                 );
               lacks = if onRootChain then readsNotTaken cnf args.context takes inner else [ ];
-              # AN INNER PART IS AN INSTANCE OF ITS OWN where it reads a coordinate the instance around it
-              # does not take (den-hoag-m4ows): the entry is shared by every node of that instance's id,
-              # so it holds nothing they differ in. The part stays unfired, with the scope that captures its
+              # AN INNER PART IS AN INSTANCE OF ITS OWN where it reads a coordinate the nodes of the instance
+              # around it may differ in, one outside `args.instance` (den-hoag-m4ows): the entry is shared by
+              # every node of that instance's id, so it holds nothing they differ in. The part stays unfired, with the scope that captures its
               # closure, and the relation fires it for each holder (lib/instance.nix `innerAt`).
               # `listed`: whether `pos` is an element of an `includes` list the relation walks: list positions
               # of `includes`, through inline content and property wrappers. A nested key is no such position:

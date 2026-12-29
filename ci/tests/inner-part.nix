@@ -396,6 +396,152 @@ in
         "on-h"
       ];
     };
+    # A coordinate every reader of the instance binds to one source is no difference between them: the part is
+    # content of the shared entry, and no instance of its own. `apart` is the same part where the readers
+    # differ: ann re-declares it, so her instance has two; bob's has one reader. RED (no such reading):
+    # `alike.parts` is 2. RED (the nodes below the instance's entity not counted, or a node that lacks the
+    # coordinate): `below` or `missing` serves the host ann's value.
+    test-a-coordinate-all-readers-share-is-content =
+      let
+        envPart = { env, ... }: text "env-${env}";
+        partsOf =
+          program:
+          builtins.length (
+            builtins.filter (v: v.formals ? env) (builtins.attrValues (relationOf program).relation.vertices)
+          );
+        alike = {
+          fns = onUser [ envPart ];
+          env.h = "H";
+          at = [
+            "h"
+            "ann"
+          ];
+        };
+        apart = alike // {
+          env = both;
+        };
+        below = apart // {
+          fns = onHost [ envPart ];
+        };
+        # the host binds nothing: only ann's reading exists, and the host has none
+        missing = below // {
+          env.ann = "A";
+        };
+      in
+      {
+        expr = {
+          alike = received alike // {
+            parts = partsOf alike;
+          };
+          apart = received apart // {
+            parts = partsOf apart;
+          };
+          below = received below;
+          missing = received missing;
+        };
+        expected = {
+          alike = {
+            h = [
+              "env-H"
+              "env-H"
+              "on-ann"
+              "on-bob"
+            ];
+            ann = [
+              "env-H"
+              "on-ann"
+            ];
+            parts = 0;
+          };
+          apart = {
+            h = [
+              "env-H"
+              "env-H"
+              "on-ann"
+              "on-bob"
+            ];
+            ann = [
+              "env-A"
+              "on-ann"
+            ];
+            parts = 2;
+          };
+          below = {
+            h = [
+              "env-H"
+              "on-h"
+            ];
+            ann = [
+              "env-A"
+              "on-h"
+            ];
+          };
+          missing = {
+            h = [ "on-h" ];
+            ann = [
+              "env-A"
+              "on-h"
+            ];
+          };
+        };
+      };
+    # The same for an entity: one user asks alone, so its part is content, and what the part includes by name
+    # still finds the user. With bob asking too it is an instance for each. RED (no such reading): `alone.parts`
+    # is 1.
+    test-one-reader-needs-no-instance-of-its-own =
+      let
+        read =
+          at:
+          let
+            program = {
+              fns = onHost [ ({ user, ... }: with' (text "for-${user}") [ "low" ]) ] // {
+                low = { user, ... }: text "low-${user}";
+              };
+              inherit at;
+            };
+            inherit (relationOf program) relation;
+          in
+          received program
+          // {
+            parts = builtins.length (
+              builtins.filter (
+                id: relation.instantiates.${id} == [ "part" ] && relation.vertices.${id}.formals ? user
+              ) (builtins.attrNames relation.vertices)
+            );
+          };
+      in
+      {
+        expr = {
+          alone = read [ "ann" ];
+          both = read [
+            "ann"
+            "bob"
+          ];
+        };
+        expected = {
+          alone = {
+            ann = [
+              "for-ann"
+              "low-ann"
+              "on-h"
+            ];
+            parts = 0;
+          };
+          both = {
+            ann = [
+              "for-ann"
+              "low-ann"
+              "on-h"
+            ];
+            bob = [
+              "for-bob"
+              "low-bob"
+              "on-h"
+            ];
+            parts = 2;
+          };
+        };
+      };
     # With no declared coordinate set, "has `env`" is not decided where nobody binds it. One user that has it
     # does not decide it for the other. RED (a part with some mint is taken as decided): "ann-A".
     test-an-undecided-part-is-not-served-in-part = {
@@ -489,7 +635,10 @@ in
               ({ user, ... }: text "three-${user}")
               (with' { } [ ({ user, ... }: text "four-${user}") ])
             ];
-            at = [ "ann" ];
+            at = [
+              "ann"
+              "bob"
+            ];
           };
           id = builtins.head r.relation.reaches.ann.part;
           every = builtins.concatMap (s: [ s ] ++ every' s) (r.sites id);

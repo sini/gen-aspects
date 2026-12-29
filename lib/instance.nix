@@ -105,10 +105,12 @@ let
   kindOf = s: if builtins.isString s then builtins.match "([^:]+):[0-9a-f]{64}" s else null;
   # The mint over a constructed `cnf`, unchecked (`instancesFor` calls it per instance); `instanceOf`
   # is it behind the doors.
-  # `asInstance`: the relation's mint, which leaves an inner part that reads past the instance's formals
-  # to an instance of its own (`innerAt`); `instanceOf` fires the one context it is handed whole.
+  # `shared`: the relation's mint, which leaves an inner part that reads past the instance to an instance
+  # of its own (`innerAt`). It answers, for the instance's formals and the sources handed, the coordinates
+  # beside the formals that every node reaching the instance reads alike. `null` for `instanceOf`, which
+  # fires the one context it is handed whole.
   mint =
-    asInstance: cnf:
+    shared: cnf:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
       labelled = labelEntry cnf;
@@ -194,7 +196,7 @@ let
       let
         fired = applyGuardScopedCore {
           inherit context sources scope;
-          ${if asInstance then "instance" else null} = received;
+          ${if shared != null then "instance" else null} = received ++ shared formals sources;
         } value;
       in
       {
@@ -224,7 +226,7 @@ let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
-      mintAt = mint true cnf;
+      mintAt = mint alike cnf;
       rdoor = "gen-aspects.instancesFor";
       set =
         xs:
@@ -645,6 +647,61 @@ let
           builtins.mapAttrs scopeOf scopes;
       nodeNames = builtins.attrNames sc;
 
+      # THE COORDINATES EVERY READER OF AN INSTANCE READS ALIKE (den-hoag-m4ows). The entry of an instance is
+      # shared by the nodes that reach it, so it holds nothing they differ in. A coordinate each of them binds
+      # to one source is no difference: a part that reads past the instance by such coordinates alone is
+      # content of the entry. What it includes by name loses nothing by that, since each of those nodes binds
+      # the coordinate itself. So the entry is a function of the id within one relation, not across two.
+      # A node reaches an instance of entity x from an entity at, above or below x: `readersOf` counts every
+      # such node, whether or not it lists the aspect, so a coordinate it answers is alike for those that do.
+      nodesAt = builtins.groupBy (r: r.x) (
+        builtins.concatMap (
+          n:
+          map
+            (k: {
+              x = byIdentity.${sc.${n}.sources.${k}};
+              inherit n;
+            })
+            (
+              sc.${n}.inner
+              ++ builtins.filter (k: byIdentity ? ${sc.${n}.sources.${k}}) (sc.${n}.lookupOnly or [ ])
+            )
+        ) nodeNames
+      );
+      nodesBelow = builtins.groupBy (r: r.x) (
+        builtins.concatMap (
+          r:
+          map (x: {
+            inherit x;
+            inherit (r) n;
+          }) (builtins.tail chains.${r.x}.up)
+        ) (builtins.concatLists (builtins.attrValues nodesAt))
+      );
+      readersOf = builtins.mapAttrs (
+        x: _:
+        oneSource (
+          map (r: r.n) (builtins.concatMap (y: nodesAt.${y} or [ ]) chains.${x}.up ++ nodesBelow.${x} or [ ])
+        )
+      ) entities;
+      # per coordinate these nodes bind: whether each binds it, and all to one source
+      oneSource =
+        ns:
+        builtins.mapAttrs (
+          _: srcs:
+          builtins.length srcs == builtins.length ns && builtins.all (src: src == builtins.head srcs) srcs
+        ) (builtins.zipAttrsWith (_: srcs: srcs) (map (n: sc.${n}.sources) ns));
+      everyNode = oneSource nodeNames;
+      alike =
+        formals: sources:
+        let
+          of = map (src: readersOf.${byIdentity.${src}}) (
+            builtins.filter (src: byIdentity ? ${src}) (builtins.attrValues formals)
+          );
+        in
+        builtins.filter (
+          k: !(formals ? ${k}) && builtins.any (o: o.${k} or false) (if of == [ ] then [ everyNode ] else of)
+        ) (builtins.attrNames sources);
+
       # ── what a node is ──
       # A guard record or carrier: the shapes `instanceOf` mints.
       mintable = v: (v.__guard or false) == true;
@@ -760,7 +817,7 @@ let
               unplaced (paramsFrom plain);
         };
       # THE INNER PARTS (den-hoag-m4ows). An instance's entry is a function of its id, so an inner function
-      # that reads a coordinate the instance does not take is no content of it: it is an instance of its
+      # that reads a coordinate its readers differ in (`alike`) is no content of it: it is an instance of its
       # own, minted for each tuple the holder is reached at (`t`, the one it was fired in before) and an
       # edge of the holder at that node. It is one more instance of the declaration it is written in,
       # as one of several definitions is (`partsAt`), and its id names its place in the holder. What it
@@ -809,24 +866,11 @@ let
                 file = nodeData.${holder.aspect}.meta.file or "<unknown-file>";
               };
             };
-            # the closure was written under what its holder received, so the part is fired under the same
-            keeping =
-              d:
-              d
-              // {
-                sources = d.sources // holder.formals;
-                context = d.context // builtins.intersectAttrs holder.formals holder.fired.t.context;
-              };
-            # Handed on below the part: what the holder hands on, and the ENTITIES the part took.
-            handedOn =
-              i: t:
-              let
-                own = entitiesOf { sources = i.formals; };
-              in
-              {
-                sources = holder.tuple.sources // own;
-                context = holder.tuple.context // builtins.intersectAttrs own t.context;
-              };
+            # Handed on below the part: what the holder hands on, and what the part took.
+            handedOn = i: t: {
+              sources = holder.tuple.sources // i.formals;
+              context = holder.tuple.context // builtins.intersectAttrs i.formals t.context;
+            };
             made =
               t:
               let
@@ -851,7 +895,7 @@ let
               else if holdsAt meet then
                 [ (made meet) ]
               else
-                map made (builtins.filter holdsAt (map keeping tried));
+                map made (builtins.filter holdsAt tried);
           in
           {
             inherit id mints;
@@ -1414,10 +1458,7 @@ let
           prelude.genAttrs nodeNames (n: builtins.filter holds (at n))
         else
           { };
-      # The inner parts of the holders a node was reached by, in minting order: one mint per part and the
-      # ENTITIES it is for. An argument is read at the entity the node asks for, so tuples that hold the same
-      # entities at one node are one occurrence.
-      entitiesOf = t: prelude.filterAttrs (_: src: byIdentity ? ${src}) t.sources;
+      # The inner parts of the holders a node was reached by, in minting order: one mint per part and tuple.
       firstBy =
         held: keyOf: xs:
         map (x: x.x) (
@@ -1439,7 +1480,7 @@ let
             m:
             builtins.toJSON [
               m.id
-              (entitiesOf m.fired.t)
+              m.fired.t.sources
             ];
           now = map (
             m:
@@ -1468,7 +1509,7 @@ let
                 map (m: {
                   key = builtins.toJSON [
                     p.id
-                    (entitiesOf m.fired.t)
+                    m.fired.t.sources
                   ];
                   inherit (h) holder;
                   inherit m;
@@ -1700,7 +1741,7 @@ in
   instanceOf = cnfDoor prelude "gen-aspects.instanceOf" (
     cnf:
     let
-      mintAt = mint false cnf;
+      mintAt = mint null cnf;
     in
     instanceOptions (
       o:
