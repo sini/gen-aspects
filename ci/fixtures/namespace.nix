@@ -18,6 +18,138 @@ let
       if t.success then t.value else "REFUSED";
   };
   # The legacy arm uses mkNamespaceType from the same library.
+  metadata =
+    let
+      schema = aspects.mkAspectSchema g.cnf;
+      module = args: schema.mkNamespace ({ name = "tools"; } // args);
+      run =
+        modules:
+        (genMerge.evalModuleTree { } (
+          [
+            { options.schema = schema.schemaOption; }
+            (schema.mkAspectModule { })
+          ]
+          ++ modules
+        )).config;
+      web.nixos.data = [ "W" ];
+      bad = {
+        classes = throw "classes";
+        schema = throw "schema";
+      };
+      local =
+        (run [
+          (module { })
+          {
+            tools.web = web;
+            namespace.tools = bad;
+          }
+        ]).tools;
+      publish =
+        fields:
+        (run [
+          (module { inherit fields; })
+          { tools.web = web; }
+        ]).tools;
+      use =
+        fields: source:
+        run [
+          (module {
+            inherit fields;
+            from = [ source ];
+          })
+        ];
+      read = source: (use { } source).tools.web.name;
+      required.version = genMerge.mkOption { type = genMerge.types.str; };
+      fixed.version = genMerge.mkOption {
+        type = genMerge.types.str;
+        readOnly = true;
+        default = "1";
+      };
+      registry =
+        (run [
+          {
+            aspects = {
+              inherit web;
+              classes = web;
+              schema = web;
+            };
+          }
+        ]).aspects;
+      # The import and the metadata depend on each other only if a single read opens all fields.
+      loop = run [
+        (module { })
+        (schema.mkNamespace {
+          name = "more";
+          from = [ loop.tools ];
+        })
+        {
+          tools.web = web;
+          namespace.tools.classes = b.mapAttrs (_: _: { }) loop.more.web.nixos;
+        }
+      ];
+      own = { config, ... }: {
+        options.note = genMerge.mkOption {
+          type = genMerge.types.raw;
+          default = { };
+        };
+        config.note.enable = true;
+        config.nixos.data = [ "own" ];
+      };
+      written =
+        (run [
+          (module { })
+          {
+            tools."a/b" = own;
+            tools.web."a/b" = own;
+          }
+        ]).tools;
+      slash = tools: [
+        tools."a/b".note.enable
+        tools.web."a/b".note.enable
+      ];
+      rejected = v: is false (b.tryEval (b.deepSeq v true)).success;
+    in
+    {
+      local-lazy = is "web" local.web.name;
+      imported-lazy = is "web" (read ((publish { }) // bad));
+      unset = is "web" (use required (publish required)).tools.web.name;
+      readonly = is "1" (use fixed (publish fixed)).tools.version;
+      field-collision = rejected (
+        b.attrNames
+          (run [
+            (module { fields.policies = required.version; })
+            { tools.policies = web; }
+          ]).tools
+      );
+      reserved-aspects = rejected (
+        b.attrNames (publish {
+          aspects = required.version;
+        })
+      );
+      reserved-module = rejected (
+        b.attrNames (publish {
+          _module = required.version;
+        })
+      );
+      registry-view = rejected (b.attrNames (use { } registry).namespace.tools.aspects);
+      cycle = is "web" loop.more.web.name;
+      slash =
+        is
+          [
+            [
+              true
+              true
+            ]
+            [
+              true
+              true
+            ]
+          ]
+          [
+            (slash written)
+            (slash (use { } written).tools)
+          ];
+    };
   publication =
     let
       publisher = {
@@ -2257,6 +2389,7 @@ in
     demand
     evidence
     ;
+  inherit metadata;
   mounted = b.mapAttrs (name: expected: is expected actual.${name}) want;
   size = is [ 342 1368 2736 4116 ] (map (row: b.elemAt row 1) sizes);
 }

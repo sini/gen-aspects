@@ -143,7 +143,7 @@ in
         expectedError.msg = exactly "gen-aspects: namespace `tools': a set in `from' has no [\"schema\"], so it is not a published namespace. Publish `config.tools' whole: `namespaces.tools = config.tools;'. A plain set of aspects is written as `tools = …;'.";
       };
       test-field = {
-        expr = publish [ (published // { classes = published.web; }) ] { };
+        expr = (publish [ (published // { classes = published.web; }) ] { }).classes;
         expectedError.msg = exactly "gen-aspects: namespace `tools': [\"classes\"] in a set in `from' is an aspect, so it is not a published namespace. Publish `config.tools' whole: `namespaces.tools = config.tools;'.";
       };
       test-unfinished = {

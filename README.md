@@ -216,8 +216,8 @@ the classes and kinds they share under `namespace.<name>`.
 
 Publish `config.tools` whole. It still has `web`, `classes` and `schema` side by side.
 A consumer imports `(schema.mkNamespace { name = "tools"; from = [ provider.tools ]; })`.
-For just the aspects, read `config.namespace.tools.aspects`. A framework can declare
-more shared options in `fields`. Their names, `classes`, `schema` and `_module` cannot
+For just the aspects, read the read-only view at `config.namespace.tools.aspects`. A framework can declare
+more shared options in `fields`. The names `aspects` and `_module` are reserved there. A declaration at `fields.classes` replaces the built-in option. Their names, `classes`, `schema` and `_module` cannot
 also name aspects here. The older `mkNamespaceType` cannot distinguish those writes.
 
 An edit with `//` can replace class content or add a finished aspect. Write a fresh
@@ -494,7 +494,7 @@ nix develop ./ci --command ci
 and `nix flake check ./ci` are unguarded: they read a git-filtered copy of the tree, so an untracked
 cell is silently absent and the run stays green.
 
-1171 cells on the value plane and 280 on the error plane (`nix develop ./ci --command ci` ⇒ `1171/1171 successful`, `ci --tests-error` ⇒ `280/280 successful`) — one file per suite under `ci/tests/`, which is the count's own source rather than a list restated here, since the last three restatements (`115/17`, `236/33`, then `247/34`) each went stale by the next landing. Coverage spans class content cleanliness, nested aspect identity, includes fixpoint, module vs guard function dispatch, first-order guards over gen-algebra's term algebra (`ci/tests/first-order-guards.nix`: the condition vocabulary, the declared set, identity, instance keys, the door and its totality, nested guards and the depth budget behind a cyclic body), lazy classification, parametric aspects, multi-def merging, reserved keys, nested aspects named like record markers, primitive passthrough, deep nesting, extensions, `meta` modules, `canTake` introspection, schema integration, and the flat registry.
+1179 cells on the value plane and 280 on the error plane (`nix develop ./ci --command ci` ⇒ `1179/1179 successful`, `ci --tests-error` ⇒ `280/280 successful`) — one file per suite under `ci/tests/`, which is the count's own source rather than a list restated here, since the last three restatements (`115/17`, `236/33`, then `247/34`) each went stale by the next landing. Coverage spans class content cleanliness, nested aspect identity, includes fixpoint, module vs guard function dispatch, first-order guards over gen-algebra's term algebra (`ci/tests/first-order-guards.nix`: the condition vocabulary, the declared set, identity, instance keys, the door and its totality, nested guards and the depth budget behind a cyclic body), lazy classification, parametric aspects, multi-def merging, reserved keys, nested aspects named like record markers, primitive passthrough, deep nesting, extensions, `meta` modules, `canTake` introspection, schema integration, and the flat registry.
 
 ## Theoretical Foundations
 

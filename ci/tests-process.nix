@@ -865,8 +865,9 @@
             count=$(sed -n '/gen-aspects: namespace /p' "$TMPDIR/err" | wc -l)
             [ "$count" = "$3" ] || die namespace "$1 $2: expected $3 warnings, got $count"
           }
-          for key in sibling from nested exists; do namespaceRead "$key" 0; done
+          for key in sibling from nested exists cycle; do namespaceRead "$key" 0; done
           for key in gap-function gap-replaced gap-text; do namespaceWarnings "$key" 0 1; done
+          namespaceWarnings slash 0 0
           namespaceWarnings one three 0
           namespaceWarnings first three 1
           namespaceWarnings all three 3
@@ -882,8 +883,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 189153 ] || die namespace "expected 189153 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9374 ] || die namespace "expected 9374 more thunks" ;;
+              2) first=$thunks; [ "$first" = 189174 ] || die namespace "expected 189174 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9380 ] || die namespace "expected 9380 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -893,9 +894,9 @@
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
-          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare` and 15 namespace reads.
-          [ "$ran" = "195" ] || die runner "expected 195 evaluations, ran $ran"
-          echo "tests-process: 55 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare` and 17 namespace reads.
+          [ "$ran" = "197" ] || die runner "expected 197 evaluations, ran $ran"
+          echo "tests-process: 57 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

@@ -13,7 +13,18 @@ let
   # `opts` comes through the door in schema.nix, which refuses an unknown argument by name
   inherit (opts) name;
   from = opts.from or [ ];
-  fields = opts.fields or { };
+  fields =
+    let
+      f = opts.fields or { };
+      taken = b.filter (k: f ? ${k}) [
+        "_module"
+        "aspects"
+      ];
+    in
+    if taken == [ ] then
+      f
+    else
+      throw "gen-aspects: namespace `${name}': ${json taken} in `fields' is a name the constructor uses itself; the field needs another name.";
   b = builtins;
   t = merge.types;
   json = b.toJSON;
@@ -102,7 +113,11 @@ let
   finish =
     tell: path: ds: a:
     let
-      foreign = copied ds || dots (a.meta.loc or [ ]) != b.replaceStrings [ "/" ] [ "." ] path; # finished at another place, so copied: seen also where `ds` can't look, inside a function
+      foreign =
+        copied ds
+        ||
+          b.replaceStrings [ "/" ] [ "." ] (dots (a.meta.loc or [ ]))
+          != b.replaceStrings [ "/" ] [ "." ] path; # finished at another place, so copied: seen also where `ds` can't look, inside a function
       names = b.mapAttrs (
         k: x:
         if cnf.keySemantics ? ${k} then
@@ -181,16 +196,21 @@ let
     else
       throw "gen-aspects: namespace `${name}': ${json hit} is written as an aspect. `classes', `schema' and a framework's own fields hold what a namespace shares, and `_module' belongs to the module engine. A class or a kind is written at `${sharedName}'; another flake's namespace is named in `from'; an aspect needs another name.";
 
+  badField =
+    fields:
+    throw "gen-aspects: namespace `${name}': ${json fields} in a set in `from' is an aspect, so it is not a published namespace. Publish `config.${name}' whole: `namespaces.${name} = config.${name};'.";
+
+  # Only _module has no shared option at which to check its value.
   take =
     v:
     let
       missing = b.filter (f: !(v ? ${f})) writable;
-      bad = b.filter (f: v ? ${f} && aspect v.${f}) own;
+      bad = b.filter (f: v ? ${f} && aspect v.${f}) [ "_module" ];
     in
     if missing != [ ] then
       throw "gen-aspects: namespace `${name}': a set in `from' has no ${json missing}, so it is not a published namespace. Publish `config.${name}' whole: `namespaces.${name} = config.${name};'. A plain set of aspects is written as `${name} = …;'."
     else if bad != [ ] then
-      throw "gen-aspects: namespace `${name}': ${json bad} in a set in `from' is an aspect, so it is not a published namespace. Publish `config.${name}' whole: `namespaces.${name} = config.${name};'."
+      badField bad
     else
       v;
 
@@ -229,7 +249,12 @@ in
               aspects = merge.mkOption {
                 type = t.raw;
                 readOnly = true;
-                default = removeAttrs (get config) own;
+                default =
+                  let
+                    # The whole registry view must reject a raw registry masquerading as a publication.
+                    bad = b.filter (f: b.any (v: v ? ${f} && aspect v.${f}) from) writable;
+                  in
+                  if bad == [ ] then removeAttrs (get config) own else badField bad;
               };
             };
           }
@@ -244,7 +269,11 @@ in
         b.listToAttrs (
           map (f: {
             name = f;
-            value = (take v).${f};
+            value =
+              let
+                x = (take v).${f};
+              in
+              if aspect x then badField [ f ] else x;
           }) (b.filter (f: take v ? ${f}) writable)
         )
       ))

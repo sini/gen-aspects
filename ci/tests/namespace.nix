@@ -11,6 +11,12 @@ in
 {
   flake.tests.namespace =
     tests "publication" cases.publication
+    // tests "metadata" (
+      removeAttrs cases.metadata [
+        "cycle"
+        "slash"
+      ]
+    )
     // tests "edits" cases.edits
     # A regression in the recursive cases aborts the evaluator. Exercise those in tests-process.
     // tests "demand" (

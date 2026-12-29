@@ -51,7 +51,13 @@ let
     inherit aspects;
     genMerge = merge;
   };
-  test = if cases.evidence ? ${arm} then cases.evidence.${arm} else cases.demand.${arm};
+  test =
+    if cases.metadata ? ${arm} then
+      cases.metadata.${arm}
+    else if cases.evidence ? ${arm} then
+      cases.evidence.${arm}
+    else
+      cases.demand.${arm};
   shape =
     if n == "one" then
       "one"
