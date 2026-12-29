@@ -105,8 +105,10 @@ let
   kindOf = s: if builtins.isString s then builtins.match "([^:]+):[0-9a-f]{64}" s else null;
   # The mint over a constructed `cnf`, unchecked (`instancesFor` calls it per instance); `instanceOf`
   # is it behind the doors.
+  # `asInstance`: the relation's mint, which leaves an inner part that reads past the instance's formals
+  # to an instance of its own (`innerAt`); `instanceOf` fires the one context it is handed whole.
   mint =
-    cnf:
+    asInstance: cnf:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
       labelled = labelEntry cnf;
@@ -190,7 +192,10 @@ let
       refuse "was handed a source for formal(s) `${names notIdentity}` that is not an identity (`<kind>:<sha256>`); hand the identity of the entity or argument binding that supplied it, never its value."
     else
       let
-        fired = applyGuardScopedCore { inherit context sources scope; } value;
+        fired = applyGuardScopedCore {
+          inherit context sources scope;
+          ${if asInstance then "instance" else null} = received;
+        } value;
       in
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
@@ -219,7 +224,7 @@ let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
-      mintAt = mint cnf;
+      mintAt = mint true cnf;
       rdoor = "gen-aspects.instancesFor";
       set =
         xs:
@@ -651,7 +656,21 @@ let
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
           };
-          targets = localsWith false (core.instanceSites a i.entry);
+        in
+        vertexOf a i tuple (core.instanceSites a i.entry)
+          (value ? fragments || (builtins.isString (value.body.id or null) && GT.isDoorId value.body.id))
+          {
+            inherit t value;
+            loc = value.meta.loc or [ a ];
+          }
+        // {
+          ${if i ? ranks then "ranks" else null} = i.ranks;
+        };
+      # `i`: the minted instance; `tuple`: the bindings it hands on; `fired`: what it was fired from.
+      vertexOf =
+        a: i: tuple: sites: mayHold: fired:
+        let
+          targets = localsWith false sites;
           params = builtins.filter (r: mintable (nodeData.${r} or (missingTarget r))) targets;
         in
         {
@@ -661,8 +680,12 @@ let
             entry
             scope
             ;
-          inherit tuple params;
-          ${if i ? ranks then "ranks" else null} = i.ranks;
+          inherit
+            tuple
+            params
+            fired
+            ;
+          parts = if mayHold then partsOf [ ] sites (i.entry.includes or [ ]) else [ ];
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
@@ -680,6 +703,101 @@ let
             else
               unplaced (paramsFrom plain);
         };
+      # THE INNER PARTS (den-hoag-m4ows). An instance's entry is a function of its id, so an inner function
+      # that reads a coordinate the instance does not take is no content of it: it is an instance of its
+      # own, minted for each tuple the holder is reached at (`t`, the one it was fired in before) and an
+      # edge of the holder at that node. It is one more instance of the declaration it is written in,
+      # as one of several definitions is (`partsAt`), and its id names its place in the holder. What it
+      # includes is resolved at the holder's bindings (`tuple`), so a part binds nothing below it
+      # that the text written in place did not.
+      partsOf =
+        pos: sites: elems:
+        builtins.concatLists (
+          prelude.imap0 (
+            i: s:
+            let
+              at = pos ++ [ i ];
+              e = builtins.elemAt elems i;
+            in
+            if s.kind == "sealed" && e ? __part then
+              [
+                {
+                  inherit at;
+                  part = e.__part;
+                }
+              ]
+            else if s.kind != "content" then
+              [ ]
+            else
+              partsOf at s.sites (e.includes or [ ])
+          ) sites
+        );
+      # The part is read as its named spelling is: at the tuple the holder was reached at or at the meet,
+      # where it holds; else for each descendant of the meet it crosses to (`mintsAt`); else, decided FALSE
+      # everywhere, for nobody. `open`: some condition there has no decision, so the reader refuses.
+      innerAt =
+        holder: t: meet:
+        map (
+          s:
+          let
+            place = builtins.concatMap (i: [
+              "includes"
+              (toString i)
+            ]) s.at;
+            loc = holder.fired.loc ++ place;
+            id = "${holder.id}/${builtins.concatStringsSep "/" place}";
+            inherit (s.part) scope;
+            value = s.part.guard // {
+              meta = {
+                inherit loc;
+                file = nodeData.${holder.aspect}.meta.file or "<unknown-file>";
+              };
+            };
+            # the closure keeps what its holder received, whatever a descendant re-declares
+            keeping =
+              d:
+              d
+              // {
+                sources = d.sources // holder.formals;
+                context = d.context // builtins.intersectAttrs holder.formals holder.fired.t.context;
+              };
+            # Handed on below the part: what the holder hands on, and the ENTITIES the part took.
+            handedOn =
+              i: t:
+              let
+                own = entitiesOf { sources = i.formals; };
+              in
+              {
+                sources = holder.tuple.sources // own;
+                context = holder.tuple.context // builtins.intersectAttrs own t.context;
+              };
+            made =
+              t:
+              let
+                i = mintAt scope id t.context t.sources value;
+              in
+              vertexOf holder.aspect i (handedOn i t) (core.partSites holder.aspect i.entry) true {
+                inherit t value loc;
+              };
+            holdsAt = t: GT.holds cnf t.context value;
+            # reach follows the names the part itself writes, never those its holder took (T1)
+            tried = builtins.filter (
+              d: crosses meet d { formals = set (GT.writtenReads cnf d.context value); }
+            ) meet.descendants;
+            mints =
+              if holdsAt t then
+                [ (made t) ]
+              else if holdsAt meet then
+                [ (made meet) ]
+              else
+                map made (builtins.filter holdsAt (map keeping tried));
+          in
+          {
+            inherit id mints;
+            open =
+              mints == [ ] && !(builtins.all (d: GT.decide cnf d.context value == false) ([ meet ] ++ tried));
+          }
+        ) holder.parts;
       # The plain walk is structural. Only its exits depend on the holder's meet.
       unplaced = builtins.filter (r: !(placedGuards ? ${r}));
       exitsOf = builtins.mapAttrs (a: _: unplaced (paramsFrom [ a ])) nodeData;
@@ -1040,6 +1158,7 @@ let
             sources = builtins.intersectAttrs m.formals s.sources;
           };
           params = [ ];
+          parts = [ ];
           aspect = a;
           walked = [ ];
           statics = [ ];
@@ -1181,20 +1300,33 @@ let
                 }) holders
               );
               cs = builtins.concatMap (h: h.direct) holders;
+              inner = if st.holding == { } then [ ] else heldAt st n;
+              ps = builtins.concatMap (h: map (x: x.m) h.made) inner;
             in
             {
               inherit
                 ms
                 cs
+                ps
                 kids
                 handled
+                inner
                 ;
-              frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs));
+              frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs ++ ids ps));
             }
           ) st.frontier;
-          fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs)) (builtins.attrNames st.seen);
+          fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps)) (
+            builtins.attrNames st.seen
+          );
+          seen = st.seen // fresh;
           next = {
-            seen = st.seen // fresh;
+            inherit seen;
+            holding = holdingIn seen (n: perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps);
+            inner =
+              if st.holding == { } then
+                st.inner
+              else
+                builtins.mapAttrs (n: p: st.inner.${n} or [ ] ++ p.inner) perNode;
             fresh = builtins.attrNames fresh;
             frontier = builtins.mapAttrs (_: p: p.frontier) perNode;
             reached = builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
@@ -1203,7 +1335,90 @@ let
             kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
           };
         in
-        if builtins.all (n: next.frontier.${n} == [ ]) nodeNames then next else step next;
+        if next.holding == { } && builtins.all (n: next.frontier.${n} == [ ]) nodeNames then
+          next
+        else
+          step next;
+      # Per node, the mints of a pass whose instance holds inner parts, read off the one kept for the id;
+      # `{ }` where none does.
+      holdingIn =
+        seen: at:
+        let
+          holds = m: seen.${m.id}.parts != [ ];
+        in
+        if builtins.any (n: builtins.any holds (at n)) nodeNames then
+          prelude.genAttrs nodeNames (n: builtins.filter holds (at n))
+        else
+          { };
+      # The inner parts of the holders a node was reached by, in minting order: one mint per part and the
+      # ENTITIES it is for. Two tuples that hold the same entities and differ in an argument's binding are
+      # one occurrence, read at the first.
+      entitiesOf = t: prelude.filterAttrs (_: src: byIdentity ? ${src}) t.sources;
+      firstBy =
+        held: keyOf: xs:
+        map (x: x.x) (
+          builtins.filter (x: !(held ? ${x.key})) (
+            builtins.genericClosure {
+              startSet = map (x: {
+                key = keyOf x;
+                inherit x;
+              }) xs;
+              operator = _: [ ];
+            }
+          )
+        );
+      heldAt =
+        st: n:
+        let
+          before = st.inner.${n} or [ ];
+          keyOf =
+            m:
+            builtins.toJSON [
+              m.id
+              (entitiesOf m.fired.t)
+            ];
+          now = map (
+            m:
+            let
+              holder = st.seen.${m.id};
+            in
+            {
+              key = keyOf m;
+              holder = m.id;
+              parts = innerAt holder m.fired.t (
+                meetAt n {
+                  inherit (holder) aspect;
+                  tuple = {
+                    sources = holder.formals;
+                    context = builtins.intersectAttrs holder.formals holder.fired.t.context;
+                  };
+                }
+              );
+            }
+          ) (firstBy (set (map (h: h.key) before)) keyOf st.holding.${n});
+          made = firstBy (set (builtins.concatMap (h: map (x: x.key) h.made) before)) (x: x.key) (
+            builtins.concatMap (
+              h:
+              builtins.concatMap (
+                p:
+                map (m: {
+                  key = builtins.toJSON [
+                    p.id
+                    (entitiesOf m.fired.t)
+                  ];
+                  inherit (h) holder;
+                  inherit m;
+                }) p.mints
+              ) h.parts
+            ) now
+          );
+          byHolder = builtins.groupBy (x: x.holder) made;
+        in
+        map (h: {
+          inherit (h) key holder;
+          made = byHolder.${h.holder} or [ ];
+          open = builtins.any (p: p.open) h.parts;
+        }) now;
 
       start =
         let
@@ -1220,6 +1435,8 @@ let
           reached = builtins.mapAttrs (_: set) f0;
           handled = builtins.mapAttrs (_: builtins.listToAttrs) roots;
           edges = m0;
+          holding = holdingIn seen (n: m0.${n});
+          inner = { };
           kids = builtins.mapAttrs (_: _: { }) m0;
         };
       final =
@@ -1265,7 +1482,39 @@ let
           );
       reaches = builtins.mapAttrs (_: groupIds) final.edges;
       # per reading node: the nested edges of every vertex it reaches, built at the meet
-      nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: k: groupIds k.children)) final.kids;
+      nestedAt = builtins.mapAttrs (
+        n: ks:
+        let
+          inner = builtins.groupBy (h: h.holder) final.inner.${n};
+        in
+        if final.inner == { } then
+          builtins.mapAttrs (_: k: groupIds k.children) ks
+        else
+          builtins.mapAttrs (
+            id: k:
+            if !(inner ? ${id}) then
+              groupIds k.children
+            else
+              let
+                es = groupIds (k.children ++ builtins.concatMap (h: map (x: x.m) h.made) inner.${id});
+              in
+              if openAt.${n} ? ${id} then removeAttrs es [ final.seen.${id}.aspect ] else es
+          ) ks
+      ) final.kids;
+      # The holders with a part no condition decides at a node: the node refuses their parts, all of them, as
+      # it refuses a function left in a body.
+      openAt = builtins.mapAttrs (
+        _: hs:
+        prelude.filterAttrs (_: open: open) (
+          builtins.mapAttrs (_: builtins.any (h: h.open)) (builtins.groupBy (h: h.holder) hs)
+        )
+      ) final.inner;
+      # The holders whose parts are decided at some node.
+      servedParts = set (
+        builtins.concatMap (
+          n: builtins.filter (id: !(openAt.${n} ? ${id})) (map (h: h.holder) final.inner.${n})
+        ) (builtins.attrNames final.inner)
+      );
       # decided over the stored meet, never a rebuilt one
       declinedNestedAt = builtins.mapAttrs (
         n:
@@ -1274,9 +1523,19 @@ let
           let
             v = final.seen.${id};
           in
-          declinedOf e final.kids.${n}.${id}.meet (
-            if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
-          )
+          let
+            of = declinedOf e final.kids.${n}.${id}.meet (
+              if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
+            );
+          in
+          if v.parts == [ ] then
+            of
+          else
+            # its own declaration names its parts: an empty reach is no edge where they are decided
+            builtins.sort builtins.lessThan (
+              builtins.filter (a: a != v.aspect) of
+              ++ prelude.optional (!(openAt.${n} ? ${id}) && !(e ? ${v.aspect})) v.aspect
+            )
         )
       ) nestedAt;
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
@@ -1311,12 +1570,13 @@ let
       );
     in
     builtins.seq containmentChecked {
-      vertices = builtins.mapAttrs (_: m: {
+      vertices = builtins.mapAttrs (id: m: {
         inherit (m)
           formals
           entry
           scope
           ;
+        ${if m.parts != [ ] && servedParts ? ${id} then "parts" else null} = true;
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
       inherit reaches nestedAt containment;
@@ -1376,7 +1636,7 @@ in
   instanceOf = cnfDoor prelude "gen-aspects.instanceOf" (
     cnf:
     let
-      mintAt = mint cnf;
+      mintAt = mint false cnf;
     in
     instanceOptions (
       o:
@@ -1392,6 +1652,8 @@ in
   #   scopes      = { <node> = { members; sources; lookup ? {}; }; }
   #   containment = { <identifier> = { parent; key; identity; marked; bindings; }; }
   #   ⇒ { vertices.<iid> = { formals; entry; scope; };          one content cell per instance id
+  #                                                            (`parts = true` where a node is served
+  #                                                            its inner parts, below)
   #       instantiates.<iid> = [ <aspect> ];               instance → declaration, exactly one
   #       reaches.<node>.<aspect> = [ <iid> … ];           scope → instance edges
   #       nestedAt.<node>.<iid>.<aspect> = [ <iid> … ];    reaching edges FROM vertices, per reading node
@@ -1500,6 +1762,14 @@ in
   # this finite tree, and its formals are a sub-map of a node's tuple, a meet or a containment
   # coordinate, so the id space is finite. A pass that mints no new id and reaches no new (node, vertex) pair ends the
   # loop, and every other pass adds one of the two. A self-including aspect re-mints its own id.
+  #
+  # THE INNER PARTS (den-hoag-m4ows). A function written in an instance's `includes` that reads a
+  # coordinate the instance does not take is no content of the shared entry: it is one more instance of
+  # the declaration, an edge `nestedAt.<node>.<iid>.<aspect>` of its holder, minted where its named spelling
+  # is: for each entity the holder is reached with at that node, else for each descendant it crosses to,
+  # else for nobody. A holder with an undecided part lists none and declines none, so the reader refuses
+  # it. A function that reads only what the instance takes stays content. At a NESTED KEY, which no reader delivers, a function still fires in place, so there the
+  # published `entry` holds what the least reaching node was handed.
   #
   # WHAT IS MINTED WHERE. A first-order guard is minted where its condition holds at the tuple's
   # context (`GT.holds`), keyed on its derived reads (den-hoag-lwbb1). A sealed or foreign include site
