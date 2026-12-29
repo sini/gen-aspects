@@ -911,8 +911,15 @@ let
                 null
               else
                 let
-                  everywhere = GT.absentFrom (map (d: d.context) ([ meet ] ++ tried)) value;
-                  absent = if everywhere != [ ] then everywhere else GT.absentFrom [ meet.context ] value;
+                  # what the condition alone asks for that none of these tuples holds: a name the body reads
+                  # under a default is no demand
+                  absentAt =
+                    ds:
+                    GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) ds) (
+                      value // { body = value.condition; }
+                    );
+                  everywhere = absentAt ([ meet ] ++ tried);
+                  absent = if everywhere != [ ] then everywhere else absentAt [ meet ];
                 in
                 if value ? writtenAtClassKey && absent != [ ] then
                   {
