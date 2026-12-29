@@ -909,27 +909,31 @@ let
             open =
               if mints != [ ] then
                 null
-              else
+              # what the condition alone asks for that a tuple lacks: a name the body reads under a default is
+              # no demand. Asked of a marked part only.
+              else if
+                value ? writtenAtClassKey
+                &&
+                  GT.readsNotTaken cnf { } (builtins.attrNames meet.context) (value // { body = value.condition; })
+                  != [ ]
+              then
                 let
-                  # what the condition alone asks for that none of these tuples holds: a name the body reads
-                  # under a default is no demand
                   absentAt =
                     ds:
                     GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) ds) (
                       value // { body = value.condition; }
                     );
                   everywhere = absentAt ([ meet ] ++ tried);
-                  absent = if everywhere != [ ] then everywhere else absentAt [ meet ];
                 in
-                if value ? writtenAtClassKey && absent != [ ] then
-                  {
-                    inherit loc absent;
-                    classKey = value.writtenAtClassKey;
-                  }
-                else if builtins.all (d: GT.decide cnf d.context value == false) ([ meet ] ++ tried) then
-                  null
-                else
-                  { };
+                {
+                  inherit loc;
+                  classKey = value.writtenAtClassKey;
+                  absent = if everywhere != [ ] then everywhere else absentAt [ meet ];
+                }
+              else if builtins.all (d: GT.decide cnf d.context value == false) ([ meet ] ++ tried) then
+                null
+              else
+                { };
           }
         ) holder.parts;
       # The plain walk is structural. Only its exits depend on the holder's meet.
@@ -1658,20 +1662,6 @@ let
           ) (builtins.groupBy (h: h.holder) hs)
         )
       ) final.inner;
-      # What `declined` holds for such a holder: nothing for a part no condition decides, which the reader
-      # refuses as found in neither place; a throw for a function written at a class key, naming the class
-      # key, the arguments, the aspect and the node. It stands there and never in `nestedAt`: a reader lists
-      # the edges of every node at once, and asks what was declined only at the node it reads.
-      refusalsAt =
-        n: aspect: open:
-        let
-          written = builtins.filter (o: o ? classKey) open;
-          o = builtins.head written;
-          absent = names (map (k: "`${k}`") o.absent);
-        in
-        prelude.optional (written != [ ]) (
-          throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${aspect}` writes a function at class key `${o.classKey}` that takes ${absent}, which nothing supplies there. Supply ${absent} at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
-        );
       # The holders some node asks for the parts of: decided there, or refused by name.
       servedParts = set (
         builtins.concatMap (
@@ -1696,15 +1686,25 @@ let
           in
           if v.parts == [ ] then
             of
-          else
+          else if openAt.${n} ? ${id} then
+            # Nothing for a part no condition decides, which the reader refuses as found in neither place; a
+            # throw for a function written at a class key, naming the class key, the arguments, the aspect and
+            # the node. It stands here and never in `nestedAt`: a reader lists the edges of every node at once,
+            # and asks what was declined only at the node it reads.
             let
-              others = builtins.filter (a: a != v.aspect) of;
+              written = builtins.filter (o: o ? classKey) openAt.${n}.${id};
+              o = builtins.head written;
+              absent = names (map (k: "`${k}`") o.absent);
             in
-            if openAt.${n} ? ${id} then
-              others ++ refusalsAt n v.aspect openAt.${n}.${id}
-            else
-              # its own declaration names its parts: an empty reach is no edge where they are decided
-              builtins.sort builtins.lessThan (others ++ prelude.optional (!(e ? ${v.aspect})) v.aspect)
+            builtins.filter (a: a != v.aspect) of
+            ++ prelude.optional (written != [ ]) (
+              throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${v.aspect}` writes a function at class key `${o.classKey}` that takes ${absent}, which nothing supplies there. Supply ${absent} at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+            )
+          else
+            # its own declaration names its parts: an empty reach is no edge where they are decided
+            builtins.sort builtins.lessThan (
+              builtins.filter (a: a != v.aspect) of ++ prelude.optional (!(e ? ${v.aspect})) v.aspect
+            )
         )
       ) nestedAt;
       # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
