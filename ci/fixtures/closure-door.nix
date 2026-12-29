@@ -5,7 +5,8 @@
 # registration, the sources the outer received, its position and the names its pattern writes; its
 # condition asks for the first names and those of the second without a default, as the real door's does.
 # The closures go back in `scope`. An element `{ writtenAtClassKey = <class>; fn = <function>; }` stands for a
-# function written at that class key, which the real door moves into `includes` under that mark.
+# function written at that class key, which the real door moves into `includes` under that mark: a function
+# of its coordinates (every formal but `config`) that returns the class value, a module over the rest.
 {
   aspects,
   T,
@@ -14,9 +15,25 @@ closures:
 let
   t = T.term;
   names = builtins.attrNames;
-  patternOf = f: names (builtins.functionArgs f);
-  requiredOf =
-    f: builtins.filter (n: !(builtins.functionArgs f).${n}) (names (builtins.functionArgs f));
+  argsOf = f: f.__functionArgs or (builtins.functionArgs f);
+  patternOf = f: names (argsOf f);
+  requiredOf = f: builtins.filter (n: !(argsOf f).${n}) (names (argsOf f));
+  moved =
+    class: fn:
+    let
+      coordinates = removeAttrs (builtins.functionArgs fn) [ "config" ];
+    in
+    {
+      __functionArgs = coordinates;
+      __functor = _: ctx: {
+        ${class}.imports = [
+          {
+            __functionArgs = removeAttrs (builtins.functionArgs fn) (names coordinates);
+            __functor = _: m: fn (m // builtins.intersectAttrs coordinates ctx);
+          }
+        ];
+      };
+    };
   hasAll = ks: aspects.pred.all (map aspects.pred.has ks);
   unique =
     xs:
@@ -41,7 +58,7 @@ let
     id: received: position: out:
     if out ? writtenAtClassKey && out ? fn then
       let
-        l = lower id received position out.fn;
+        l = lower id received position (moved out.writtenAtClassKey out.fn);
       in
       l
       // {
@@ -49,7 +66,7 @@ let
           inherit (out) writtenAtClassKey;
         };
       }
-    else if builtins.isFunction out then
+    else if builtins.isFunction out || out ? __functor then
       let
         reads = patternOf out;
         nested =
@@ -119,7 +136,7 @@ let
           captured
         else
           outer.right.scope.${id};
-      takes = builtins.functionArgs fn;
+      takes = argsOf fn;
       lowered = lower id (builtins.intersectAttrs takes sources) [ ] (
         fn (builtins.intersectAttrs takes context)
       );

@@ -1101,78 +1101,57 @@ in
           );
     };
 
-  # A function written at a class key, inside an instance, whose argument nothing supplies: the refusal names
-  # the class key, the arguments, the aspect and the node (den-hoag-m4ows; its table of answers is
-  # `ci/tests/inner-part.nix`). `both` lacks one argument at every entity and has the other below the
-  # node, so it names the first alone. RED (the mark not read): `declined` lists the aspect.
-  flake.testsError.class-module-in-an-instance =
+  # A function written at a class key, inside an instance, that reads an argument nothing supplies: the refusal
+  # names the argument read, the class key, the aspect and the node (den-hoag-m4ows; the answers are
+  # `ci/tests/class-module-argument.nix`). `the-argument-read` lacks two and reads the second. RED (one identity
+  # for a host's and a user's absent argument): `at-a-user` names the node 'h'.
+  flake.testsError.class-module-argument =
     let
-      src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      fixture = import ./fixtures/class-content.nix {
+        inherit
+          aspects
+          genAlgebra
+          genIdentity
+          genMerge
+          mkSchemaEval
+          ;
+      };
       refusal =
-        fn: text:
-        let
-          door =
-            import ./fixtures/closure-door.nix
-              {
-                inherit aspects;
-                T = genAlgebra.term genIdentity.hashIdentity;
-              }
-              {
-                part =
-                  { host, ... }:
-                  {
-                    includes = [
-                      {
-                        writtenAtClassKey = "classOne";
-                        inherit fn;
-                      }
-                    ];
-                  };
-              };
-          cnf = wcnf // {
-            inherit (door) ref;
-            nodeKinds = {
-              host = true;
-              user = true;
-              guest = true;
-              env = false;
-            };
-          };
-          tree = (mkSchemaEval (cnf // { modules = [ { config.aspects = door.nodes; } ]; })).config.aspects;
-          entity = parent: key: n: {
-            inherit parent key;
-            identity = src n;
-            marked = false;
-            bindings = { };
-          };
-          relation =
-            aspects.instancesFor cnf tree
-              {
-                containment = {
-                  h = entity null "host" "h";
-                  ann = entity "h" "user" "ann";
-                };
-                suppliers = {
-                  ${src "h"}.host = "h";
-                  ${src "ann"}.user = "ann";
-                };
-              }
-              {
-                h = {
-                  members = [ "part" ];
-                  sources.host = src "h";
-                };
-              };
-        in
-        thrown (builtins.elem "part" relation.declined.nestedAt.h.${builtins.head relation.reaches.h.part})
+        n: k: fn:
+        thrown
+          (fixture.run {
+            fns.part = { host, ... }: { includes = [ (fixture.atClass fn) ]; };
+          }).content.${n}.marks
           (
-            exactly "gen-aspects.instancesFor (node 'h'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes ${text}, which nothing supplies there. Supply ${text} at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+            exactly "gen-aspects.instancesFor (node '${n}'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
           );
+      readsEnv = { env, config, ... }: { marks = [ env ]; };
     in
     {
-      test-one-argument = refusal ({ env, ... }: { }) "`env`";
-      test-two-arguments = refusal ({ env, guest, ... }: { }) "`env`, `guest`";
-      test-both-one-held-below = refusal ({ env, user, ... }: { }) "`env`";
+      test-at-the-host = refusal "h" "env" readsEnv;
+      test-at-a-user = refusal "ann" "env" readsEnv;
+      test-the-argument-read = refusal "h" "guest" (
+        {
+          env,
+          guest,
+          config,
+          ...
+        }:
+        {
+          marks = [ guest ];
+        }
+      );
+      test-beside-an-entity-held-below = refusal "h" "env" (
+        {
+          user,
+          env,
+          config,
+          ...
+        }:
+        {
+          marks = [ env ];
+        }
+      );
     };
 
   # The instance relation's doors (lib/instance.nix `instancesFor`; den-hoag-0cmbt spec §2.6, the C1

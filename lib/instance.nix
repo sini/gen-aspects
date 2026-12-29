@@ -850,11 +850,11 @@ let
         );
       # The part is read as its named spelling is: at the tuple the holder was reached at or at the meet,
       # where it holds; else for each descendant of the meet it crosses to (`mintsAt`); else, decided FALSE
-      # everywhere, for nobody. `open`: why the reader refuses a part with no instance here, null where it
-      # does not: some condition has no decision (`{ }`), or the part is a function written at a class key
-      # (`writtenAtClassKey`, the mark the door's lowering sets) and nothing supplies the arguments it names.
-      # Such a function is content of the class it was written for, so leaving it out would lose content in
-      # silence; the same function written in `includes` is a part that gives nothing there.
+      # everywhere, for nobody. `open`: null, or why the part has no instance here though something is owed:
+      # some condition has no decision (`{ }`), so the reader refuses; or the part is a function written at a
+      # class key (`writtenAtClassKey`, the mark the door's lowering sets) and nothing supplies an argument it
+      # names. That one is content of its class and is delivered: `unsupplied n` are its instances at node n
+      # (`withUnsupplied`). The same function written in `includes` is a part that gives nothing there.
       innerAt =
         holder: t: meet:
         map (
@@ -909,26 +909,116 @@ let
             open =
               if mints != [ ] then
                 null
-              # what the condition alone asks for that a tuple lacks: a name the body reads under a default is
-              # no demand. Asked of a marked part only.
               else if
                 value ? writtenAtClassKey
                 &&
                   GT.readsNotTaken cnf { } (builtins.attrNames meet.context) (value // { body = value.condition; })
                   != [ ]
               then
-                let
-                  absentAt =
-                    ds:
-                    GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) ds) (
-                      value // { body = value.condition; }
-                    );
-                  everywhere = absentAt ([ meet ] ++ tried);
-                in
                 {
                   inherit loc;
-                  classKey = value.writtenAtClassKey;
-                  absent = if everywhere != [ ] then everywhere else absentAt [ meet ];
+                  # AN ARGUMENT NOTHING SUPPLIES (den-hoag-m4ows). A class module that names one is delivered, and
+                  # the argument is a refusal by name: a module that never reads it is served, one that does is
+                  # refused where it reads it.
+                  unsupplied =
+                    n:
+                    let
+                      # the coordinates the condition asks for that none of these tuples holds; a name the body
+                      # reads under a default is no demand
+                      lacking =
+                        ts:
+                        GT.readsNotTaken cnf { } (builtins.concatMap (t: builtins.attrNames t.context) ts) (
+                          value // { body = value.condition; }
+                        );
+                      # The tuple with those arguments bound. The source of one is an identity of its own, minted
+                      # over the argument's name, the declared position of the function that names it and the node
+                      # that asks. The refusal names all three, so two instances that differ in one share no id,
+                      # nor does one with an instance that is supplied.
+                      withAbsent = absent: t: {
+                        sources =
+                          t.sources
+                          // prelude.genAttrs absent (
+                            argument:
+                            hashIdentity "absent-argument" [ "argument" "node" "position" ] (
+                              l:
+                              {
+                                inherit argument;
+                                node = n;
+                                position = builtins.toJSON loc;
+                              }
+                              .${l}
+                            )
+                          );
+                        context =
+                          t.context
+                          // prelude.genAttrs absent (
+                            k:
+                            throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${holder.aspect}` writes a function at class key `${value.writtenAtClassKey}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+                          );
+                      };
+                      # A class value as a module that takes the absent arguments from the module system it is
+                      # evaluated in, where that has them (`specialArgs`, then `_module.args`), else the refusal:
+                      # the function is applied there. Whether one is there is asked where the argument is read.
+                      servedByModules =
+                        absent: t: k: v:
+                        if v == null then
+                          null
+                        else
+                          {
+                            imports = [
+                              {
+                                __functionArgs.config = false;
+                                __functor =
+                                  _: args:
+                                  (mintAt scope id (
+                                    t.context
+                                    // prelude.genAttrs absent (a: args.${a} or (args.config._module.args.${a} or t.context.${a}))
+                                  ) t.sources value).entry.${k};
+                              }
+                            ];
+                            ${if builtins.isAttrs v && v ? _file then "_file" else null} = v._file;
+                          };
+                      at =
+                        absent: t:
+                        let
+                          filled = withAbsent absent t;
+                          i = mintAt scope id filled.context filled.sources value;
+                          entry =
+                            i.entry
+                            // builtins.mapAttrs (servedByModules absent filled) (
+                              builtins.intersectAttrs (set classKeysHere) i.entry
+                            );
+                        in
+                        {
+                          inherit loc absent;
+                          m =
+                            vertexOf holder.aspect (i // { inherit entry; })
+                              (handedOn (i // { formals = removeAttrs i.formals absent; }) t)
+                              (core.partSites holder.aspect entry)
+                              true
+                              {
+                                t = filled;
+                                inherit value loc;
+                              };
+                        };
+                      everywhere = lacking (
+                        [
+                          t
+                          meet
+                        ]
+                        ++ tried
+                      );
+                      serves = t: holdsAt (withAbsent everywhere t);
+                      # one for each entity it crosses to, as it is where the argument is supplied
+                      ways =
+                        if serves t then
+                          [ t ]
+                        else if serves meet then
+                          [ meet ]
+                        else
+                          builtins.filter serves tried;
+                    in
+                    if ways == [ ] then [ (at (lacking [ meet ]) meet) ] else map (at everywhere) ways;
                 }
               else if builtins.all (d: GT.decide cnf d.context value == false) ([ meet ] ++ tried) then
                 null
@@ -1555,7 +1645,7 @@ let
         map (h: {
           inherit (h) key holder;
           made = byHolder.${h.holder} or [ ];
-          # the reasons are listed only where there is one
+          # what is owed is listed only where something is
           open =
             if builtins.any (p: p.open != null) h.parts then
               builtins.filter (o: o != null) (map (p: p.open) h.parts)
@@ -1582,9 +1672,89 @@ let
           inner = { };
           kids = builtins.mapAttrs (_: _: { }) m0;
         };
+      # The holders with a part that has no instance at a node though something is owed, and why (`innerAt`). A
+      # function written at a class key that one of the node's ways to its holder serves is served.
+      owedIn = builtins.mapAttrs (
+        _: hs:
+        prelude.filterAttrs (_: open: open != [ ]) (
+          builtins.mapAttrs (
+            _: hs:
+            if builtins.any (h: h.open != [ ]) hs then
+              let
+                made = builtins.concatMap (h: map (x: x.m.fired.loc) h.made) hs;
+              in
+              builtins.filter (o: !(o ? unsupplied && builtins.elem o.loc made)) (
+                builtins.concatMap (h: h.open) hs
+              )
+            else
+              [ ]
+          ) (builtins.groupBy (h: h.holder) hs)
+        )
+      );
+      # The holders with a part no condition decides at a node: the node refuses their parts, all of them, as it
+      # refuses a function left in a body.
+      openAt = owedIn final.inner;
+      # The parts nothing supplies, minted once the fixpoint is reached: only there is it known that no way to
+      # the holder serves one. Of several ways, those that lack the fewest arguments are taken.
+      withUnsupplied =
+        st:
+        # asked before anything is grouped: a relation that owes nothing pays for the question alone
+        if builtins.all (builtins.all (h: h.open == [ ])) (builtins.attrValues st.inner) then
+          st
+        else
+          let
+            owed = owedIn st.inner;
+            at = builtins.mapAttrs (
+              n: hs:
+              builtins.concatMap (
+                holder:
+                let
+                  late = builtins.concatMap (o: o.unsupplied n) (builtins.filter (o: o ? unsupplied) hs.${holder});
+                  lacks = x: builtins.length x.absent;
+                  fewest = x: builtins.all (y: y.loc != x.loc || lacks x <= lacks y) late;
+                in
+                map (x: {
+                  inherit holder;
+                  inherit (x) m;
+                }) (builtins.filter fewest late)
+              ) (builtins.attrNames hs)
+            ) owed;
+            msAt = n: map (x: x.m) (at.${n} or [ ]);
+            fresh = removeAttrs (index msAt) (builtins.attrNames st.seen);
+            seen = st.seen // fresh;
+            frontier = prelude.genAttrs nodeNames (
+              n: builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
+            );
+          in
+          step (
+            st
+            // {
+              inherit seen frontier;
+              fresh = builtins.attrNames fresh;
+              reached = builtins.mapAttrs (n: r: r // set frontier.${n}) st.reached;
+              holding = holdingIn seen msAt;
+              inner = builtins.mapAttrs (
+                n: hs:
+                map (
+                  h: if h.open == [ ] then h else h // { open = builtins.filter (o: !(o ? unsupplied)) h.open; }
+                ) hs
+                ++ map (x: {
+                  key = "unsupplied";
+                  inherit (x) holder;
+                  made = [
+                    {
+                      key = x.m.id;
+                      inherit (x) holder m;
+                    }
+                  ];
+                  open = [ ];
+                }) at.${n}
+              ) st.inner;
+            }
+          );
       final =
         let
-          f = step start;
+          f = withUnsupplied (step start);
           own = set (builtins.attrValues aspectIdOf);
           # `aspectId` mints under the one kind `aspect`, so a source minted under any other kind is
           # no node id, and `own`, which forces every node's id, is read only for an `aspect` source.
@@ -1644,31 +1814,10 @@ let
               if openAt.${n} ? ${id} then removeAttrs es [ final.seen.${id}.aspect ] else es
           ) ks
       ) final.kids;
-      # The holders with a part a node refuses, and why (`innerAt`): the node refuses their parts, all of
-      # them, as it refuses a function left in a body. A function written at a class key that one of the
-      # node's ways to its holder serves is served.
-      openAt = builtins.mapAttrs (
-        _: hs:
-        prelude.filterAttrs (_: open: open != [ ]) (
-          builtins.mapAttrs (
-            _: hs:
-            if builtins.any (h: h.open != [ ]) hs then
-              let
-                made = builtins.concatMap (h: map (x: x.m.fired.loc) h.made) hs;
-              in
-              builtins.filter (o: !(o ? classKey && builtins.elem o.loc made)) (builtins.concatMap (h: h.open) hs)
-            else
-              [ ]
-          ) (builtins.groupBy (h: h.holder) hs)
-        )
-      ) final.inner;
-      # The holders some node asks for the parts of: decided there, or refused by name.
+      # The holders whose parts are decided at some node.
       servedParts = set (
         builtins.concatMap (
-          n:
-          builtins.filter (id: !(openAt.${n} ? ${id}) || builtins.any (o: o ? classKey) openAt.${n}.${id}) (
-            map (h: h.holder) final.inner.${n}
-          )
+          n: builtins.filter (id: !(openAt.${n} ? ${id})) (map (h: h.holder) final.inner.${n})
         ) (builtins.attrNames final.inner)
       );
       # decided over the stored meet, never a rebuilt one
@@ -1686,24 +1835,11 @@ let
           in
           if v.parts == [ ] then
             of
-          else if openAt.${n} ? ${id} then
-            # Nothing for a part no condition decides, which the reader refuses as found in neither place; a
-            # throw for a function written at a class key, naming the class key, the arguments, the aspect and
-            # the node. It stands here and never in `nestedAt`: a reader lists the edges of every node at once,
-            # and asks what was declined only at the node it reads.
-            let
-              written = builtins.filter (o: o ? classKey) openAt.${n}.${id};
-              o = builtins.head written;
-              absent = names (map (k: "`${k}`") o.absent);
-            in
-            builtins.filter (a: a != v.aspect) of
-            ++ prelude.optional (written != [ ]) (
-              throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${v.aspect}` writes a function at class key `${o.classKey}` that takes ${absent}, which nothing supplies there. Supply ${absent} at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
-            )
           else
             # its own declaration names its parts: an empty reach is no edge where they are decided
             builtins.sort builtins.lessThan (
-              builtins.filter (a: a != v.aspect) of ++ prelude.optional (!(e ? ${v.aspect})) v.aspect
+              builtins.filter (a: a != v.aspect) of
+              ++ prelude.optional (!(openAt.${n} ? ${id}) && !(e ? ${v.aspect})) v.aspect
             )
         )
       ) nestedAt;
