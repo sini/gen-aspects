@@ -862,25 +862,34 @@ rec {
 
       # An inner part's sites: its whole fired `includes`, its declaration being the closure's.
       partSites = a: entry: sitesOf recAt false a true a [ ] (includesOfValue a entry);
-      # The sites of an instance some node is served the parts of: each part names the declaration it is
-      # written in, whose further instances the holder's `nestedAt` lists. Elsewhere a part stays sealed.
+      # The sites of an instance some node is served the parts of: a part names the declaration it is
+      # written in, whose further instances the holder's `nestedAt` lists. That one edge lists the parts of
+      # the whole list, so the first part of a list carries it and the others are content that is no node:
+      # an edge per part would list every part once for each. Elsewhere a part stays sealed.
       partedSites =
-        a: elems:
+        a: elems: sites:
+        let
+          isPart = i: (builtins.elemAt sites i).kind == "sealed" && builtins.elemAt elems i ? __part;
+          parts = builtins.filter isPart (builtins.genList (i: i) (builtins.length sites));
+        in
         prelude.imap0 (
           i: s:
-          let
-            e = builtins.elemAt elems i;
-          in
-          if s.kind == "sealed" && e ? __part then
-            {
-              kind = "local";
-              target = a;
-            }
+          if isPart i then
+            if i == builtins.head parts then
+              {
+                kind = "local";
+                target = a;
+              }
+            else
+              {
+                kind = "content";
+                sites = [ ];
+              }
           else if s.kind == "content" then
-            s // { sites = partedSites a (e.includes or includesDefault) s.sites; }
+            s // { sites = partedSites a ((builtins.elemAt elems i).includes or includesDefault) s.sites; }
           else
             s
-        );
+        ) sites;
 
       walkSitesOf = builtins.listToAttrs (
         map (
