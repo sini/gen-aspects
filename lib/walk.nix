@@ -126,8 +126,9 @@ let
           in
           if isGuardLeaf v then
             # No guard leaf is entered. What the walk would refuse in a carrier's plain definitions, had no
-            # guard stood beside them, is met here (lib/types.nix `judgePlain`).
-            builtins.seq (v.__judged or null) [ node ]
+            # guard stood beside them, is met here: `__judged` is null or throws (lib/types.nix `judgePlain`).
+            assert (v.__judged or null) == null;
+            [ node ]
           else if !(isNestedAspect v) then
             [ ]
           else
