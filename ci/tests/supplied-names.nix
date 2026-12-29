@@ -366,7 +366,7 @@ in
           stated = "declined";
         };
       };
-    # The caller's obligation, first half unmet at ONE scope. Every name is in `suppliers`, and `tux`'s
+    # What the caller owes, its second half unmet at ONE scope. Every name is in `suppliers`, and `tux`'s
     # handed `sources` leave out what its own containment record binds: the value reads FALSE there, and a
     # negated guard turns on. The relation cannot tell this from a scope without the value.
     test-a-scope-handed-without-its-binding-reads-false =
