@@ -2879,6 +2879,60 @@ in
         };
       } (g (t.ref rid))) (gate "hm");
     };
+  # A plain definition beside a guard is refused with the text it is refused with alone: each row pins the
+  # node list of the same definition, with no guard and beside one that does not fire, to ONE message.
+  flake.testsError.guard-plain-part =
+    let
+      nodesOf =
+        extra: defs:
+        let
+          cnf = {
+            keySemantics.nixos.category = "class";
+          }
+          // extra;
+        in
+        (aspects.graphFacts cnf
+          (mkSchemaEval (
+            cnf
+            // {
+              fixtureKeySemantics = { };
+              modules = map (d: { config.aspects.x = d; }) defs;
+            }
+          )).config.aspects
+        ).nodes;
+      never = aspects.guard (aspects.pred.has "user") { nixos.m = [ "g" ]; };
+      rows = name: extra: def: msg: {
+        "test-${name}-alone" = thrown (nodesOf extra [ def ]) (exactly msg);
+        "test-${name}-beside-a-guard" = thrown (nodesOf extra [
+          def
+          never
+        ]) (exactly msg);
+      };
+      closed.closedKeys = true;
+      recursive = closed // {
+        recursiveClosed = true;
+      };
+      gateText = "gen-aspects: aspect `x`: undeclared aspect key 'typo' (closed-key gate on; declare it in keySemantics or list it in freeformKeys)";
+      recursiveText =
+        at:
+        "gen-aspects: aspect `${at}`: undeclared aspect key 'typo' (value is not a nested aspect — a closed "
+        + "aspect vocabulary admits an undeclared key only as a namespace attrset that recurses to a "
+        + "declared class/channel/facet; a primitive/function/list value here is a typo or misplaced "
+        + "content). Declare it in keySemantics, or nest it under a declared key.";
+      orphanText =
+        "gen-aspects: aspect `x`: orphan leaf at `x.deep.typo` (a value of type string below "
+        + "the undeclared key path `deep` is neither class content nor an aspect). Declare the key — "
+        + "a keySemantics class/channel/facet, or a schema extension `schema.aspect.options.<key>` — or "
+        + "correct its spelling. Declared class keys: nixos.";
+    in
+    rows "closed-key" closed { typo = "v"; } gateText
+    // rows "closed-function" closed { typo = { config, ... }: { }; } gateText
+    // rows "recursive-leaf" recursive { deep.typo = "v"; } (recursiveText "x.deep")
+    // rows "recursive-function" recursive { typo = { config, ... }: { }; } (recursiveText "x")
+    // rows "orphan-leaf" { } { deep.typo = "v"; } orphanText
+    // rows "guard-below-an-undeclared-key" { } {
+      deep = aspects.guard (aspects.pred.has "host") { typo = "v"; };
+    } orphanText;
   # lib/children.nix: an absent parent is refused by name, never read as a childless one, and a claimed
   # origin or coordinate the parent was not built at is refused by name.
   flake.testsError.children-refusal = {
