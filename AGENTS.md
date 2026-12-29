@@ -116,8 +116,9 @@ otherwise at each descendant's coordinate where it holds and whose crossed level
 reading node binds, the instance takes (`admits`, `crosses`; ruling 7, T1); a nested include fans out the
 same way at the MEET of its vertex's tuple and the reading node's (S3c), and a pair no tuple supplies has no
 edge. Descendants are derived from `containment`: an entity's coordinate is its key and bindings and every
-ancestor's, an argument binding re-declared below SHADOWS the ancestor's (a new binding id), and an entity key
-is bound once along a chain. A vertex's members are read through its edge: its declaration's
+ancestor's, an argument binding re-declared below SHADOWS the ancestor's there and below (a new binding id),
+and an entity key is bound once along a chain. A descendant hands over its entity keys alone: the arguments
+are read at the entity the part was asked for (`askedAt`), plus what the node itself binds or looks up. A vertex's members are read through its edge: its declaration's
 `includeSitesOf` (`graphCore`'s `instanceSites`), each `deferred` site classified at its own position of
 the fired `includes` (the whole field where the declaration is `whole`), so the members are classified
 once per declaration; a body's static targets resolve at node
