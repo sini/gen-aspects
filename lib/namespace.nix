@@ -192,7 +192,15 @@ let
       hit = b.filter (f: aspects ? ${f}) own;
     in
     if hit == [ ] then
-      settled aspects // b.mapAttrs (f: _: parts.${f}) shared
+      settled aspects
+      // b.mapAttrs (
+        f: o:
+        # A read-only field is not written from `from', so its value is checked here.
+        if o.readOnly or false && b.any (v: v ? ${f} && aspect v.${f}) from then
+          badField [ f ]
+        else
+          parts.${f}
+      ) shared
     else
       throw "gen-aspects: namespace `${name}': ${json hit} is written as an aspect. `classes', `schema' and a framework's own fields hold what a namespace shares, and `_module' belongs to the module engine. A class or a kind is written at `${sharedName}'; another flake's namespace is named in `from'; an aspect needs another name.";
 
@@ -252,7 +260,7 @@ in
                 default =
                   let
                     # The whole registry view must reject a raw registry masquerading as a publication.
-                    bad = b.filter (f: b.any (v: v ? ${f} && aspect v.${f}) from) writable;
+                    bad = b.filter (f: b.any (v: v ? ${f} && aspect v.${f}) from) (b.attrNames shared);
                   in
                   if bad == [ ] then removeAttrs (get config) own else badField bad;
               };

@@ -114,6 +114,23 @@ let
       imported-lazy = is "web" (read ((publish { }) // bad));
       unset = is "web" (use required (publish required)).tools.web.name;
       readonly = is "1" (use fixed (publish fixed)).tools.version;
+      readonly-collision =
+        let
+          source =
+            (run [
+              (module { })
+              { tools.version = web; }
+            ]).tools;
+          imported = use fixed source;
+          succeeds = v: (b.tryEval (b.deepSeq v true)).success;
+        in
+        is
+          [ "version" false false ]
+          [
+            source.version.name
+            (succeeds imported.tools.version)
+            (succeeds (b.attrNames imported.namespace.tools.aspects))
+          ];
       field-collision = rejected (
         b.attrNames
           (run [
