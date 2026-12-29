@@ -5,6 +5,8 @@
   merge,
   classContentType,
   orEmpty,
+  # merges survivors that are not all plain attrsets: `anything` where they are served
+  leaf,
 }:
 let
   # A guard carrier's content law over its survivors: the position's DECLARED law (ADR-0039, T4 the
@@ -17,14 +19,13 @@ let
   #   payload is not an aspect position, whatever key names it holds;
   # - an undeclared key is a nested aspect position (the freeform slot) and folds by this same law.
   # Survivors that are not all plain attrsets (a scalar or list body, a construction carrying
-  # `__mint`, a mix) take `anything` whole.
+  # `__mint`, a mix) take `leaf` whole.
   # Order matches T4 at DEPTH-0 class keys only. Known gaps, unmoved from main: class keys at a
   # nested position, `includes` across fragments, typed channel/facet lists and `mkBefore`/`mkAfter`
   # on a typed fragment's `includes` reach their fold in an order T4 does not use.
   includesType = merge.types.listOf merge.types.raw;
-  # `leaf` merges survivors that are not all plain attrsets.
-  contentLawWith =
-    leaf: classKeys: declared:
+  contentLaw =
+    classKeys: declared:
     let
       law =
         loc: defs:
@@ -106,18 +107,5 @@ let
       };
     in
     law;
-  contentLaw = contentLawWith merge.types.anything.merge;
-  # A carrier's plain definitions merged by the same law with no guard among them, to be judged, never served
-  # (lib/types.nix `judgePlain`): values that are no attribute set merge as the aspect type merges them there
-  # (`mergeDefaultOption`), so two it accepts are not refused here.
-  plainLaw = contentLawWith (
-    loc: defs:
-    if builtins.any (d: builtins.isAttrs d.value) defs then
-      merge.types.anything.merge loc defs
-    else
-      merge.mergeDefaultOption loc defs
-  );
 in
-{
-  inherit contentLaw plainLaw;
-}
+contentLaw

@@ -315,7 +315,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:13993:47976 nrFunctionCalls:10766:36912 nrPrimOpCalls:12145:41640" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:13951:47832 nrFunctionCalls:10675:36600 nrPrimOpCalls:12124:41568" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -596,17 +596,18 @@
           # what one more nested aspect key costs an ordinary carrier, which holds no residual property, over
           # 16 / 64 / 256 keys, on three counters, pinned EXACTLY per evaluator family, as gen-merge's
           # redeclaration-cost pins are: any growth reds, and so does a fall, which re-anchors the pin. Each pin is
-          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 121 per
-          # key on all three. Nix and Determinate: 139 calls and 75 primop calls per key. Lix: its call figures grow
+          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 112 per
+          # key on all three. Nix and Determinate: 125 calls and 70 primop calls per key. Lix: its call figures grow
           # by about 1% over the range (main's do too), so the later slope is also held within 2% of the first.
           # At the original gate, Nix read 119 / 137 / 74 per key. The receiver added 3 / 3 / 2, under the 5 / 11 / 5 admitted
           # for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the push-down, rather than testing
-          # for a marker first, reads 126 / 143 / 77 and reds.
+          # for a marker first, read 126 / 143 / 77 then, and reds. A definition's undeclared keys were filtered
+          # by a function per key; they are now taken with one `removeAttrs`: 9 / 14 / 5 fewer per key.
           nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$nestedFamily" in
-            Lix) nestedPins="nrThunks:5808:23232 nrFunctionCalls:6988:28356 nrPrimOpCalls:3758:15234" ;;
-            *) nestedPins="nrThunks:5808:23232 nrFunctionCalls:6672:26688 nrPrimOpCalls:3600:14400" ;;
+            Lix) nestedPins="nrThunks:5376:21504 nrFunctionCalls:6316:25668 nrPrimOpCalls:3518:14274" ;;
+            *) nestedPins="nrThunks:5376:21504 nrFunctionCalls:6000:24000 nrPrimOpCalls:3360:13440" ;;
           esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
@@ -889,14 +890,36 @@
             esac
           done
 
+          # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
+          # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
+          # four shapes read what they read before the judgement existed, or less; the last read 11584.
+          for pin in no-guard:28640 one-guard:9336 two-guards:17696 beside:11296 beside-nested:11864; do
+            shape=''${pin%:*} p=''${pin#*:}
+            for k in 8 16 32; do
+              rm -f "$TMPDIR/stats"
+              export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+              cellsFile=${./fixtures}/process-guard-plain.nix evalArm "$shape" "$k"
+              unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+              [ "$rc" = 0 ] && [ "$val" = true ] || die guard-plain "$shape $k: exit $rc, value $val, $(cat "$TMPDIR/err")"
+              v=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+              [ -n "$v" ] || die guard-plain "$shape $k: could not measure, no nrThunks in the statistics"
+              eval "gp_$k=$v"
+            done
+            d1=$((gp_16 - gp_8)) d2=$((gp_32 - gp_16))
+            [ "$d1" -gt 0 ] || die guard-plain "$shape: could not measure, an aspect costs nothing"
+            [ "$d2" = $((2 * d1)) ] || die guard-plain "$shape: not linear, $d1 thunks over 8 aspects, then $d2 over 16"
+            echo "guard-plain: $shape: $d1 thunks over 8 aspects (pin $p)"
+            [ "$d1" = "$p" ] || die guard-plain "$shape: moved: $d1 thunks over 8 aspects, pinned at $p"
+          done
+
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
-          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare` and 17 namespace reads.
-          [ "$ran" = "197" ] || die runner "expected 197 evaluations, ran $ran"
-          echo "tests-process: 57 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads and 15 for `guard-plain`.
+          [ "$ran" = "212" ] || die runner "expected 212 evaluations, ran $ran"
+          echo "tests-process: 58 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

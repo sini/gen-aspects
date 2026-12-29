@@ -52,17 +52,15 @@ let
     open = true;
   };
 
-  inherit
-    (import ./content-law.nix {
-      inherit
-        prelude
-        merge
-        classContentType
-        orEmpty
-        ;
-    })
-    contentLaw
-    ;
+  contentLaw = import ./content-law.nix {
+    inherit
+      prelude
+      merge
+      classContentType
+      orEmpty
+      ;
+    leaf = merge.types.anything.merge;
+  };
 
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
   # and `instanceOf` reads its core from it directly.
