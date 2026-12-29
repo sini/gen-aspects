@@ -3,7 +3,9 @@
 # the door node an aspect writes for it. A function in an `includes` list of what one returns, at any
 # depth of inline content, is lowered to a nested door node: its identifier names the outer
 # registration, the sources the outer received, its position and the names its pattern writes; its
-# condition asks for both sets of names, as the real door's does. The closures go back in `scope`.
+# condition asks for the first names and those of the second without a default, as the real door's does.
+# The closures go back in `scope`. An element `{ writtenAtClassKey = <class>; fn = <function>; }` stands for a
+# function written at that class key, which the real door moves into `includes` under that mark.
 {
   aspects,
   T,
@@ -13,6 +15,8 @@ let
   t = T.term;
   names = builtins.attrNames;
   patternOf = f: names (builtins.functionArgs f);
+  requiredOf =
+    f: builtins.filter (n: !(builtins.functionArgs f).${n}) (names (builtins.functionArgs f));
   hasAll = ks: aspects.pred.all (map aspects.pred.has ks);
   unique =
     xs:
@@ -35,7 +39,17 @@ let
   # `out`, the value at `position` of what registration `id` returned.
   lower =
     id: received: position: out:
-    if builtins.isFunction out then
+    if out ? writtenAtClassKey && out ? fn then
+      let
+        l = lower id received position out.fn;
+      in
+      l
+      // {
+        output = l.output // {
+          inherit (out) writtenAtClassKey;
+        };
+      }
+    else if builtins.isFunction out then
       let
         reads = patternOf out;
         nested =
@@ -48,7 +62,7 @@ let
           }).right;
       in
       {
-        output = aspects.guard (hasAll (unique (names received ++ reads))) (t.ref nested);
+        output = aspects.guard (hasAll (unique (names received ++ requiredOf out))) (t.ref nested);
         captured = [
           {
             name = nested;
@@ -128,6 +142,6 @@ in
 {
   inherit ref;
   nodes = builtins.mapAttrs (
-    site: f: aspects.guard (hasAll (patternOf f)) (t.ref (declaredId site))
+    site: f: aspects.guard (hasAll (requiredOf f)) (t.ref (declaredId site))
   ) closures;
 }

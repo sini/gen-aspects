@@ -556,6 +556,10 @@ let
       ++ T.readCtxHeads g.body
       ++ builtins.concatMap (n: refReads cnf context n.id) (refsIn g.body)
     );
+  # The coordinates a guard's condition asks for that none of `contexts` holds.
+  absentFrom =
+    contexts: g:
+    builtins.filter (k: !(builtins.any (c: c ? ${k}) contexts)) (unique (T.readCtxHeads g.condition));
   # ONE RULE: an inner part fired under an instance reads only coordinates that instance takes (its
   # instance id's formals, `takes`); `readsNotTaken` answers the coordinates `inner` reads outside them.
   readsNotTaken =
@@ -978,6 +982,7 @@ in
     checkGuard
     checkGuardIn
     derivedReads
+    absentFrom
     readsNotTaken
     instanceTakes
     fire

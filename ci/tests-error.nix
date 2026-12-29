@@ -1101,6 +1101,80 @@ in
           );
     };
 
+  # A function written at a class key, inside an instance, whose argument nothing supplies: the refusal names
+  # the class key, the arguments, the aspect and the node (den-hoag-m4ows; its table of answers is
+  # `ci/tests/inner-part.nix`). `both` lacks one argument at every entity and has the other below the
+  # node, so it names the first alone. RED (the mark not read): `declined` lists the aspect.
+  flake.testsError.class-module-in-an-instance =
+    let
+      src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      refusal =
+        fn: text:
+        let
+          door =
+            import ./fixtures/closure-door.nix
+              {
+                inherit aspects;
+                T = genAlgebra.term genIdentity.hashIdentity;
+              }
+              {
+                part =
+                  { host, ... }:
+                  {
+                    includes = [
+                      {
+                        writtenAtClassKey = "classOne";
+                        inherit fn;
+                      }
+                    ];
+                  };
+              };
+          cnf = wcnf // {
+            inherit (door) ref;
+            nodeKinds = {
+              host = true;
+              user = true;
+              guest = true;
+              env = false;
+            };
+          };
+          tree = (mkSchemaEval (cnf // { modules = [ { config.aspects = door.nodes; } ]; })).config.aspects;
+          entity = parent: key: n: {
+            inherit parent key;
+            identity = src n;
+            marked = false;
+            bindings = { };
+          };
+          relation =
+            aspects.instancesFor cnf tree
+              {
+                containment = {
+                  h = entity null "host" "h";
+                  ann = entity "h" "user" "ann";
+                };
+                suppliers = {
+                  ${src "h"}.host = "h";
+                  ${src "ann"}.user = "ann";
+                };
+              }
+              {
+                h = {
+                  members = [ "part" ];
+                  sources.host = src "h";
+                };
+              };
+        in
+        thrown (builtins.elem "part" relation.declined.nestedAt.h.${builtins.head relation.reaches.h.part})
+          (
+            exactly "gen-aspects.instancesFor (node 'h'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes ${text}, which nothing supplies there. Supply ${text} at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+          );
+    in
+    {
+      test-one-argument = refusal ({ env, ... }: { }) "`env`";
+      test-two-arguments = refusal ({ env, guest, ... }: { }) "`env`, `guest`";
+      test-both-one-held-below = refusal ({ env, user, ... }: { }) "`env`";
+    };
+
   # The instance relation's doors (lib/instance.nix `instancesFor`; den-hoag-0cmbt spec §2.6, the C1
   # revision gate's C-B, and R-10). Each is a catchable throw naming `instancesFor`, and the node.
   flake.testsError.instance-relation-doors =
