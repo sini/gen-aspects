@@ -554,7 +554,7 @@ let
       # reached further down still reads the arguments there. The arguments the tuple holds and `asked` does
       # not, bound at the node or handed in by a call, hold below too. Two innermost entities share no
       # descendant (containment is a forest), so the head stands for all of them.
-      handedOn =
+      asAsked =
         asked: t: held: inner: below:
         let
           innermost = byIdentity.${t.sources.${builtins.head inner}};
@@ -591,7 +591,7 @@ let
           below = builtins.foldl' (acc: m: builtins.intersectAttrs m acc) (builtins.head maps) (
             builtins.tail maps
           );
-          cands = if below == { } then [ ] else handedOn asked t held inner below;
+          cands = if below == { } then [ ] else asAsked asked t held inner below;
           # The keys the tuple binds that the descendant binds to another source, in name order. Only
           # entity keys can be rebound (a shadowing argument binding is the descendant's own), and the
           # level test, linear in depth, runs last, on a key already found rebound.
