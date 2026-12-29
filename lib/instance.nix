@@ -196,7 +196,10 @@ let
       let
         fired = applyGuardScopedCore {
           inherit context sources scope;
-          ${if shared != null then "instance" else null} = received ++ shared formals sources;
+          ${if shared != null then "instance" else null} = {
+            takes = received;
+            alike = shared formals sources;
+          };
         } value;
       in
       {

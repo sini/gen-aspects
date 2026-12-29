@@ -854,8 +854,15 @@ let
                     (if onRootChain || listed then args else removeAttrs args [ "instance" ]) // { inherit scope; }
                   ) inner;
             in
+            # what every node reads alike is asked only of a part that reads past what the instance takes
             if
-              listed && readsNotTaken cnf (args.context // { ${probe} = null; }) args.instance inner != [ ]
+              listed
+              && (
+                let
+                  past = readsNotTaken cnf (args.context // { ${probe} = null; }) args.instance.takes inner;
+                in
+                past != [ ] && !(builtins.all (k: builtins.elem k args.instance.alike) past)
+              )
             then
               {
                 value = x // {
