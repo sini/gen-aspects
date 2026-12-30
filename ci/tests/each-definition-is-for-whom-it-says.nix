@@ -384,11 +384,11 @@ in
       };
     };
     # AN AUTHORED EMPTY LIST IS A DEFINITION (den-hoag-7z9yc (d), the paired-head gate's direct.nix).
-    # The users' definition writes `includes = [ ]`: at `h1`, which holds users, it outranks the
-    # `mkDefault` list, and at `h0`, which holds nobody, nothing does. Where the users' definition
+    # The users' definition writes `includes = [ ]`: for a user it outranks the `mkDefault` list, and
+    # the hosts keep theirs, since it is no definition of theirs. Where the users' definition
     # writes no `includes`, the list stands at both. (A property-wrapped list in a guard body, such as
     # `mkForce [ ]`, is refused by the raw read of a lone body before ranking; that is not this cell's.)
-    # RED before (`ranks` read an empty list as no definition): `plain.h1` was `[ "y" ]`.
+    # RED before: `plain.h1` was `[ ]`, the host's own list removed by its users' definition.
     test-an-authored-empty-list-outranks-a-default-list =
       let
         listed =
@@ -414,13 +414,241 @@ in
         expected = {
           plain = {
             h0 = [ "y" ];
-            h1 = [ ];
+            h1 = [ "y" ];
           };
           unwritten = {
             h0 = [ "y" ];
             h1 = [ "y" ];
           };
         };
+      };
+    # A LIST'S PRIORITY RANKS AT ITS OWN RECEIVER. Each row is what `main` lists at `h1`, by whom it is
+    # for. `users`: ann's plain list leaves the host's `mkDefault` one alone; `host`: the host's
+    # `mkForce` holds for its users too, so theirs yield. RED before: `users.host` was `[ ]`.
+    test-a-list-ranks-at-its-own-receiver =
+      let
+        by =
+          defs:
+          let
+            r = relationOf (
+              [
+                {
+                  y = mark "Y";
+                  w = mark "W";
+                }
+              ]
+              ++ map (d: { main = d; }) defs
+            );
+          in
+          builtins.listToAttrs (
+            map (
+              i:
+              let
+                v = r.vertices.${i};
+              in
+              {
+                name = if v.formals ? user then nameOf.${v.formals.user} else "host";
+                value = v.entry.includes or [ ];
+              }
+            ) r.reaches.h1.main
+          );
+      in
+      {
+        expr = {
+          users = by [
+            { includes = genMerge.mkDefault [ "w" ]; }
+            (guard (pred.eq [ "user" ] "ann") { includes = [ "y" ]; })
+            (guard (pred.eq [ "user" ] "bob") (mark "b"))
+          ];
+          host = by [
+            { includes = genMerge.mkForce [ "w" ]; }
+            (has [ "user" ] { includes = [ "y" ]; })
+          ];
+        };
+        expected = {
+          users = {
+            host = [ "w" ];
+            ann = [ "y" ];
+            bob = [ ];
+          };
+          host = {
+            host = [ "w" ];
+            ann = [ ];
+            bob = [ ];
+          };
+        };
+      };
+    test-list-origins =
+      let
+        at =
+          child:
+          let
+            r = relationOf [
+              {
+                main.includes = [ "w" ];
+                w = mark "W";
+                y = mark "Y";
+                z = mark "Z";
+              }
+              { main = guard (pred.eq [ "user" ] "ann") { includes = genMerge.mkForce child; }; }
+              { main = guard (pred.eq [ "user" ] "bob") { includes = [ "z" ]; }; }
+            ];
+          in
+          builtins.listToAttrs (
+            map (
+              i:
+              let
+                v = r.vertices.${i};
+              in
+              {
+                name = if v.formals ? user then nameOf.${v.formals.user} else "host";
+                value = v.entry.includes or [ ];
+              }
+            ) r.reaches.h1.main
+          );
+      in
+      {
+        expr = map at [
+          [ "y" ]
+          [ ]
+        ];
+        expected = [
+          {
+            host = [ "w" ];
+            ann = [ "y" ];
+            bob = [ "z" ];
+          }
+          {
+            host = [ "w" ];
+            ann = [ ];
+            bob = [ "z" ];
+          }
+        ];
+      };
+    test-priority-at-an-intermediate-receiver =
+      let
+        read =
+          applies:
+          let
+            r = relationOf [
+              {
+                main.includes = genMerge.mkDefault [ "w" ];
+                w = mark "W";
+                y = mark "Y";
+                z = mark "Z";
+              }
+              {
+                main =
+                  guard
+                    (pred.all [
+                      (pred.has "user")
+                      applies
+                    ])
+                    {
+                      includes = t.ifThenElse (t.eq [ "user" ] "ann") (t.lit (genMerge.mkForce [ "y" ])) (t.lit [ ]);
+                    };
+              }
+              { main = has [ "user" "dot" ] { includes = [ "z" ]; }; }
+            ];
+          in
+          sorted (builtins.concatMap (i: r.vertices.${i}.entry.includes or [ ]) r.reaches.h1.main);
+      in
+      {
+        expr = [
+          (read pred.always)
+          (read (pred.not (pred.has "dot")))
+        ];
+        expected = [
+          [
+            "w"
+            "y"
+          ]
+          [
+            "w"
+            "y"
+            "z"
+          ]
+        ];
+      };
+    # Fire a term so the force reaches the receiver instead of the static list reader.
+    test-module-list-without-a-local-definition =
+      let
+        read =
+          enabled: child:
+          let
+            r =
+              relationWith
+                [ ({ name, ... }: { includes = genMerge.mkIf (enabled && name == "main") [ "w" ]; }) ]
+                [
+                  {
+                    main = has [ "user" ] {
+                      includes = t.ifThenElse (t.eq [ "user" ] "ann") (t.lit child) (t.lit child);
+                    };
+                    w = mark "W";
+                    y = mark "Y";
+                  }
+                  { main = has [ "user" ] (mark "second"); }
+                ];
+          in
+          (builtins.tryEval (
+            builtins.deepSeq (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.h1.main) true
+          )).success;
+      in
+      {
+        expr =
+          map
+            (
+              enabled:
+              map (read enabled) [
+                [ "y" ]
+                (genMerge.mkForce [ "y" ])
+                (genMerge.mkForce [ ])
+              ]
+            )
+            [
+              true
+              false
+            ];
+        expected = [
+          [
+            false
+            false
+            false
+          ]
+          [
+            true
+            true
+            true
+          ]
+        ];
+      };
+    test-a-list-read-does-not-open-a-module-class =
+      let
+        r =
+          relationWith
+            [
+              ({ name, ... }: { nixos = genMerge.mkIf (name == "main" && throw "cold class") (mark "M").nixos; })
+            ]
+            [
+              {
+                main = has [ "user" ] {
+                  includes = t.ifThenElse (t.eq [ "user" ] "ann") (t.lit (genMerge.mkForce [ ])) (t.lit [ "w" ]);
+                };
+                w = mark "W";
+              }
+              { main = has [ "user" ] (mark "k"); }
+            ];
+        at = key: map (i: r.vertices.${i}.entry.${key} or [ ]) r.reaches.h1.main;
+      in
+      {
+        expr = [
+          (builtins.concatLists (at "includes"))
+          (builtins.tryEval (builtins.deepSeq (at "nixos") true)).success
+        ];
+        expected = [
+          [ "w" ]
+          false
+        ];
       };
     # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
     # throw, and both definitions write nixos: reading nixos of the reach asks the module about nixos

@@ -1262,7 +1262,7 @@ let
         if nodeData.${a} ? fragments then
           let
             p = partsAt n s a;
-            ms = rivals a p.parts;
+            ms = rivals a p;
           in
           ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
         else if nodeData.${a} ? writtenAtClassKey then
@@ -1372,6 +1372,22 @@ let
         let
           defs = defsOf.${a};
           v = nodeData.${a};
+          # the aspect with the definitions `is` alone: a definition left out says nothing in its place
+          onlyThese =
+            is: v:
+            v
+            // {
+              fragments = prelude.imap0 (
+                i: f:
+                if builtins.elem i is then
+                  f
+                else
+                  {
+                    kind = "unconditional";
+                    body = null;
+                  }
+              ) v.fragments;
+            };
           whole = {
             id = aspectIdOf.${a};
             value = v;
@@ -1425,18 +1441,7 @@ let
                     {
                       # it names the definitions it holds: the whole aspect says more there
                       id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
-                      value = v // {
-                        fragments = prelude.imap0 (
-                          i: f:
-                          if builtins.elem i is then
-                            f
-                          else
-                            {
-                              kind = "unconditional";
-                              body = null;
-                            }
-                        ) v.fragments;
-                      };
+                      value = onlyThese is v;
                       inherit t;
                     }
                   else
@@ -1453,6 +1458,8 @@ let
               [ whole ]
             else
               prelude.optional (builtins.length away != builtins.length all) whole ++ further ++ owed;
+          inherit onlyThese all;
+          inherit (s) bound;
           heldByNone = builtins.length away == builtins.length all;
         };
       # WHAT AN ASPECT MODULE WRITES INTO AN ASPECT NO DEFINITION HOLDS AT THE SCOPE. A carrier is no
@@ -1465,11 +1472,8 @@ let
       # THERE MAKE IT (`seen`: every instance's entry at the scope, as definitions of the one aspect, as
       # the module system has them), so a module that writes because of what a definition says
       # (`mkIf (config.description == ..)`) is seen with what it says. A class read of the reach
-      # refuses by name where some of the modules' content would survive: that class, or an
-      # `includes` list, that no instance there defines under a stronger priority (its `ranks`), as
-      # the module system ranks a module's definition against the aspect's own; with no instance
-      # there, all of it survives. A module's definition a stronger one outranks is dropped by the
-      # module system too, and does not refuse.
+      # refuses where the module has a surviving class contribution or a list of its own.
+      # A descendant can outrank a class here, but its list ranks only at that descendant.
       # THE QUESTION IS ASKED PER CLASS, WHERE THE CLASS IS READ. Whether to ask is structural: every
       # such reach, wherever there are aspect modules at all, carries one more instance of an id of
       # its own, which reaches nothing, lists nothing, and whose class `k` is `null` unless the
@@ -1521,18 +1525,12 @@ let
           let
             e = mergedWith a (
               (if sayNothing ms then [ ] else seen ms)
-              ++ (
-                if k == "includes" then
-                  [ { includes = overriding priority [ ]; } ]
-                else
-                  builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
-              )
+              ++ builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
             );
           in
-          if k == "includes" then e.includes != [ ] else builtins.length (e.${k}.imports or [ ]) != n + 1
+          builtins.length (e.${k}.imports or [ ]) != n + 1
         );
-      # Every instance at the scope is a definition of the one aspect, so the modules' definition
-      # stands against the strongest of them, as `rivals` ranks them against each other.
+      # Only classes rank across the whole scope.
       strongestOf =
         ms: k:
         builtins.foldl' (
@@ -1624,9 +1622,19 @@ let
               n = fromModules e k;
             in
             n > 0 && survives a ms k n (strongestOf ms k);
-          list = dropped "includes";
+          # None of the descendants receives the module's own list here.
+          list = fromModules e "includes" > 0;
         in
-        k: dropped k || list;
+        k:
+        if dropped k then
+          true
+        else if list then
+          throw (
+            unheldRefusal (nodeData.${a}.meta.loc or [ a ])
+            + " For `includes`, write the list in a definition at this scope or in an aspect listed by the descendant."
+          )
+        else
+          false;
       unheldPart =
         s: a: ms: qs:
         let
@@ -1686,44 +1694,99 @@ let
         + "mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's "
         + "definitions module) writes content into the aspect itself. That content reaches no "
         + "definition's instance and would be dropped; write it as a definition of the aspect instead.";
-      # The instances of one aspect in one scope are the definitions of ONE aspect, so a priority on
-      # a whole key ranks between them as between definitions that stand together. On `includes` it
-      # is settled here, where the lists are read: one that is outranked is not listed, and the id
-      # says so. On a class key it is settled where the class is read (`outranked`).
+      # Classes share a receiving module evaluation. Lists compete only along
+      # the receiver's own chain. A class copy with absent arguments has no list.
       rivals =
-        a: qs:
+        a: ps:
         let
+          qs = ps.parts;
           mint = as: q: if q ? absent then classMint a as q else mintPart a as q.id q.value q.t;
-          minted = map (q: {
-            inherit q;
-            m = mint { } q;
-          }) qs;
-          strongest =
-            k:
-            builtins.foldl' (
-              acc: x:
-              let
-                p = x.m.ranks k;
-              in
-              if acc == null || p != null && p < acc then p else acc
-            ) null minted;
-          lists = strongest "includes";
-          against = prelude.genAttrs classKeysHere strongest;
         in
         if qs == [ ] || builtins.tail qs == [ ] then
-          map (x: x.m) minted
+          map (q: mint { } q) qs
         else
+          let
+            minted = map (
+              q:
+              let
+                m = mint { } q;
+              in
+              {
+                inherit q m;
+                # Check only guards contributing at the origin. Unconditional
+                # definitions cannot stop applying farther down the chain.
+                guards = builtins.filter (
+                  i:
+                  let
+                    f = builtins.elemAt q.value.fragments i;
+                  in
+                  f.kind == "record" && holdsIn q.t f.guard
+                ) ps.all;
+                p = m.ranks "includes";
+              }
+            ) qs;
+            strongest =
+              k:
+              builtins.foldl' (
+                acc: x:
+                let
+                  p = x.m.ranks k;
+                in
+                if acc == null || p != null && p < acc then p else acc
+              ) null minted;
+            against = prelude.genAttrs classKeysHere strongest;
+            # partsAt places the scope first when it holds a definition.
+            here = builtins.head minted;
+            placed = builtins.listToAttrs (
+              map (x: {
+                name = x.q.t.sources.${builtins.head x.q.t.levels};
+                value = x;
+              }) (builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted)
+            );
+            # whether a definition of `x` that holds at `t` too gives the list a priority before `p`
+            ranksBefore =
+              t: p: x:
+              x.p != null
+              && x.p < p
+              && (
+                let
+                  defs = defsOf.${a};
+                  at = i: holdsIn t (builtins.elemAt defs i);
+                  r =
+                    if builtins.all at x.guards then
+                      x.p
+                    else
+                      (mintAt { } x.q.id x.q.t.context x.q.t.sources (ps.onlyThese (builtins.filter at ps.all) x.q.value))
+                      .ranks
+                        "includes";
+                in
+                r != null && r < p
+              );
+            unlisted =
+              {
+                q,
+                m,
+                p,
+                ...
+              }:
+              !(q ? absent)
+              && q.t ? levels
+              && p != null
+              && (
+                (!ps.heldByNone && ranksBefore q.t p here)
+                || builtins.any (
+                  k:
+                  let
+                    y = q.t.sources.${k};
+                  in
+                  !(ps.bound ? ${k}) && placed ? ${y} && ranksBefore q.t p placed.${y}
+                ) (builtins.tail q.t.levels)
+              )
+              && m.entry.includes != [ ];
+          in
           map (
-            { q, m }:
-            let
-              p = m.ranks "includes";
-            in
-            (
-              if p != null && p > lists && m.entry.includes != [ ] then
-                mint { unlisted = true; } (q // { id = "${q.id}/unlisted"; })
-              else
-                m
-            )
+            x:
+            (if unlisted x then mint { unlisted = true; } (x.q // { id = "${x.q.id}/unlisted"; }) else x.m)
             // {
               inherit against;
             }
