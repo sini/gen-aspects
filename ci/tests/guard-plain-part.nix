@@ -272,9 +272,172 @@ let
       sites = map (s: s.kind) (a.graphFacts lcnf tree).includeSitesOf.v;
       minted = builtins.attrNames (instancesOf tree "v").vertices;
     };
+  # ── a carrier taken by value keeps its judgement ──
+  # `x` holds `leaf` beside a guard, and `mods` make other aspects out of `x`'s value.
+  taking =
+    when: leaf: mods:
+    (mkSchemaEval (
+      lcnf
+      // {
+        fixtureKeySemantics = { };
+        modules = [
+          { config.aspects.z.nixos.m = [ "healthy" ]; }
+          { config.aspects.x = a.guard when { nixos.m = [ "g" ]; }; }
+          {
+            config.aspects.x = {
+              nixos.m = [ "p" ];
+            }
+            // leaf;
+          }
+        ]
+        ++ mods;
+      }
+    )).config.aspects;
+  guarded = name: { config.aspects.${name} = a.guard has { nixos.m = [ "again" ]; }; };
+  from =
+    name: source: f:
+    (
+      { config, ... }:
+      {
+        config.aspects.${name} = f config.aspects.${source};
+      }
+    );
+  # what reads the aspect `name`
+  read' =
+    name: tree:
+    let
+      direct = applied tree.${name};
+    in
+    {
+      selected = verdict (map (v: v.entry.nixos) (builtins.attrValues (instancesOf tree name).vertices));
+      good = verdict direct.nixos;
+      bad = verdict (direct.q or null);
+    };
+  judged = {
+    selected = "refused";
+    good = "served";
+    bad = "refused";
+  };
+  kept = builtins.mapAttrs (_: _: "served") judged;
+  misplaced.q.next = "v";
 in
 {
   flake.tests.guard-plain-part = {
+    test-an-alias-beside-a-guard-is-judged = {
+      expr = both (
+        when:
+        read' "b" (
+          taking when misplaced [
+            (from "b" "x" (v: v))
+            (guarded "b")
+          ]
+        )
+      );
+      expected = twice judged;
+    };
+    test-a-copy-beside-a-guard-is-judged = {
+      expr = both (
+        when:
+        read' "b" (
+          taking when misplaced [
+            (from "b" "x" (v: v // { }))
+            (guarded "b")
+          ]
+        )
+      );
+      expected = twice judged;
+    };
+    test-another-tree-s-aspect-beside-a-guard-is-judged = {
+      expr = both (
+        when:
+        let
+          other = (taking when misplaced [ ]).x;
+        in
+        read' "b" (
+          taking when { } [
+            { config.aspects.b = other; }
+            (guarded "b")
+          ]
+        )
+      );
+      expected = twice judged;
+    };
+    test-a-chain-of-two-aliases-is-judged = {
+      expr = both (
+        when:
+        read' "c" (
+          taking when misplaced [
+            (from "b" "x" (v: v))
+            (guarded "b")
+            (from "c" "b" (v: v))
+            (guarded "c")
+          ]
+        )
+      );
+      expected = twice judged;
+    };
+    test-a-carried-leaf-that-lost-is-not-judged = {
+      expr = both (
+        when:
+        read' "b" (
+          taking when misplaced [
+            (from "b" "x" (v: v))
+            { config.aspects.b.q = genMerge.mkForce { nixos.m = [ "w" ]; }; }
+          ]
+        )
+      );
+      expected = twice kept;
+    };
+    test-a-carried-switched-off-leaf-is-not-judged = {
+      expr = both (
+        when:
+        read' "b" (
+          taking when { q = genMerge.mkIf false { next = "v"; }; } [
+            (from "b" "x" (v: v))
+            (guarded "b")
+          ]
+        )
+      );
+      expected = twice kept;
+    };
+    # parity, no wrong build: the merge drops the definition before the carrier is built
+    test-an-alias-that-lost-is-not-judged = {
+      expr = both (
+        when:
+        read' "b" (
+          taking when misplaced [
+            (from "b" "x" genMerge.mkDefault)
+            (guarded "b")
+          ]
+        )
+      );
+      expected = twice kept;
+    };
+    test-an-unselected-alias-is-listed = {
+      expr = both (
+        when:
+        let
+          tree = taking when { q.next = fault; } [
+            (from "b" "x" (v: v))
+            (guarded "b")
+          ];
+          facts = a.graphFacts lcnf tree;
+        in
+        {
+          flatKeys = verdict (builtins.attrNames (a.flatten tree));
+          nodes = verdict facts.nodes;
+          sites = verdict facts.includeSitesOf.b;
+          minted = verdict (instancesOf tree "z").vertices;
+        }
+      );
+      # `includeSitesOf.b` reads `b`'s content, and refuses a leaf that throws
+      expected = twice {
+        flatKeys = "served";
+        nodes = "served";
+        sites = "refused";
+        minted = "served";
+      };
+    };
     # ── a fault stops only what asks for it ──
     test-unselected-raw-leaf-is-listed = {
       expr = both (when: discovered when { q = fault; });
