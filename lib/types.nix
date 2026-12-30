@@ -1425,8 +1425,9 @@ let
                         if
                           checked.__served.flat or false
                           &&
-                            builtins.intersectAttrs (builtins.removeAttrs (declaredKeys // keyLaws) guardVocab.classKeys) body
-                            == { }
+                            builtins.removeAttrs (
+                              builtins.intersectAttrs body declaredKeys // builtins.intersectAttrs body keyLaws
+                            ) guardVocab.classKeys == { }
                         then
                           body
                         else
