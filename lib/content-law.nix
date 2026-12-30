@@ -82,11 +82,11 @@ let
                           (import ./path.nix).render loc
                         else
                           mintAspectId (meta.origin or [ ]) { meta.loc = loc; };
-                      agrees = builtins.all (d: d.value == stamped);
+                      isStamped = d: d.value == stamped;
                     in
                     # a definition under a property is judged after discharge, with the stamped value
                     # standing as the option's default stands on an unguarded aspect
-                    if agrees ds then
+                    if builtins.all isStamped ds then
                       stamped
                     else
                       merge.mergeDefs at
@@ -94,7 +94,7 @@ let
                           name = "aspectWritten";
                           mergeDefs =
                             _: winners:
-                            if agrees winners then
+                            if builtins.all isStamped winners then
                               stamped
                             else
                               throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition.";
