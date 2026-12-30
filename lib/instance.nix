@@ -2190,7 +2190,11 @@ let
             if openAt.${n} ? ${id} then builtins.filter (x: x.aspect != final.seen.${id}.aspect) all else all
         ) ks
       ) final.kids;
-      nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: groupIds)) childrenAt;
+      nestedAt =
+        if final.inner == { } then
+          builtins.mapAttrs (_: ks: builtins.mapAttrs (_: k: groupIds k.children) ks) final.kids
+        else
+          builtins.mapAttrs (_: builtins.mapAttrs (_: groupIds)) childrenAt;
       arrivals = builtins.groupBy (m: m.id) (
         builtins.concatMap (
           n:
@@ -2208,6 +2212,7 @@ let
           roots ++ builtins.concatMap (x: children x.key) expanded
         ) nodeNames
       );
+      projected = builtins.mapAttrs public final.seen;
       public =
         id: m:
         let
@@ -2224,13 +2229,10 @@ let
           } exposed.value;
           listed = if i.unlisted or false then placed // { includes = [ ]; } else placed;
         in
-        if !(i.fired.keyed or false) then
-          m
-        else
-          {
-            entry = (m.finishClass or (i.finishClass or (x: x))) listed;
-            inherit (exposed) scope;
-          };
+        {
+          entry = (m.finishClass or (i.finishClass or (x: x))) listed;
+          inherit (exposed) scope;
+        };
       # The holders whose parts are decided at some node.
       servedParts = set (
         builtins.concatMap (
@@ -2299,7 +2301,8 @@ let
     builtins.seq containmentChecked {
       vertices = builtins.mapAttrs (id: m: {
         inherit (m) formals;
-        inherit (public id m) entry scope;
+        entry = if m.minted.fired.keyed or false then projected.${id}.entry else m.entry;
+        scope = if m.minted.fired.keyed or false then projected.${id}.scope else m.scope;
         ${if m.parts != [ ] && servedParts ? ${id} then "parts" else null} = true;
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;

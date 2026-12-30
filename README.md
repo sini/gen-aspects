@@ -444,6 +444,8 @@ aspects = gen-aspects.lib;
 
   A nested function such as `{ host, ... }: { sub = { user, ... }: { description = user.name; }; }` has one field on the shared host entry. Readers reaching that entry must supply the same source for each argument the function reads. Identical display names do not establish agreement. An optional argument can be omitted by every reader. Missing required arguments and disagreements are reported when the field is read. Removing a reader can change that answer without changing the host's id.
 
+  A generated nested guard for an open pattern may carry `__openDomain`. This records the names admitted by the door's `declared` and `nodeKinds` restrictions, beside the placement information supplied by `writtenAtClassKey`. Without it the reader assumes the whole context is visible. The domain is used for the agreement check only. It is absent from the id and from the published field.
+
   For delivery to each user, put the function in `includes`. If each user needs a separate field, declare a separate aspect taking `user` and list it at the user.
 
   An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves the parent's own list and its siblings' lists intact. An independently listed route still reaches its target. Use a positional exclude to cut that route. Classes still resolve in the receiving module evaluation.
