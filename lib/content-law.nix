@@ -6,6 +6,7 @@
   classContentType,
   kindOf,
   orEmpty,
+  mintAspectId,
   # merges survivors that are not all plain attrsets: `anything` where they are served
   leaf,
 }:
@@ -76,12 +77,37 @@ let
                     merge.mergeDefs at merge.types.str ds
                   else if kd == "written" then
                     let
-                      stamped = (import ./path.nix).render loc;
+                      stamped =
+                        if k == "key" then
+                          (import ./path.nix).render loc
+                        else
+                          mintAspectId (meta.origin or [ ]) { meta.loc = loc; };
+                      agrees = builtins.all (d: d.value == stamped);
                     in
-                    if k == "key" && builtins.all (d: d.value == stamped) ds then
+                    # a definition under a property is judged after discharge, with the stamped value
+                    # standing as the option's default stands on an unguarded aspect
+                    if agrees ds then
                       stamped
                     else
-                      throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition."
+                      merge.mergeDefs at
+                        (merge.types.defineType {
+                          name = "aspectWritten";
+                          mergeDefs =
+                            _: winners:
+                            if agrees winners then
+                              stamped
+                            else
+                              throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition.";
+                        })
+                        (
+                          ds
+                          ++ [
+                            {
+                              file = "<gen-aspects>";
+                              value = merge.mkOptionDefault stamped;
+                            }
+                          ]
+                        )
                   else if kd == "module" then
                     {
                       imports = map (d: {

@@ -1040,6 +1040,7 @@ let
                 classContentType
                 kindOf
                 orEmpty
+                mintAspectId
                 ;
               leaf =
                 loc: defs:
@@ -1111,6 +1112,7 @@ let
                 {
                   inherit (guardVocab) classKeys declared;
                   inherit keyLaws;
+                  ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
                 }
                 loc
                 (
@@ -1198,6 +1200,8 @@ let
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
             inherit (guardVocab) classKeys declared;
             inherit keyLaws;
+            # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
+            ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built;
           };
@@ -2643,6 +2647,7 @@ in
     classContentType
     kindOf
     oneAt
+    mintAspectId
     ;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from

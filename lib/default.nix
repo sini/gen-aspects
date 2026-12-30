@@ -83,6 +83,7 @@ let
       orEmpty
       kindOf
       oneAt
+      mintAspectId
       ;
   };
   instanceModule = import ./instance.nix {

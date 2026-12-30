@@ -13,6 +13,7 @@
   kindOf,
   oneAt,
   orEmpty,
+  mintAspectId,
 }:
 let
   tm = T.term;
@@ -61,6 +62,7 @@ let
       classContentType
       kindOf
       orEmpty
+      mintAspectId
       ;
     leaf = merge.types.anything.merge;
   };
