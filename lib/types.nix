@@ -1193,29 +1193,33 @@ let
           (
             acc: d:
             if isGuardRecordDef d then
-              let
-                spliced =
-                  if isCarrierValue d.value then
-                    prelude.genList (i: {
-                      f = builtins.elemAt d.value.fragments i;
-                      file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
-                    }) (builtins.length d.value.fragments)
-                  else
-                    [
-                      {
-                        f = toFragment loc d;
-                        file = d.file or null;
-                      }
-                    ];
-              in
               acc
               // {
-                fs = acc.fs ++ spliced;
+                fs =
+                  acc.fs
+                  ++ (
+                    if isCarrierValue d.value then
+                      prelude.genList (i: {
+                        f = builtins.elemAt d.value.fragments i;
+                        file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
+                      }) (builtins.length d.value.fragments)
+                    else
+                      [
+                        {
+                          f = toFragment loc d;
+                          file = d.file or null;
+                        }
+                      ]
+                  );
                 # A carrier carried by value that holds something to judge brings its plain definitions with it,
                 # to be judged among these under one priority. Its guard records and typed positions are no
                 # plain definition.
-                ${if acc ? carried || isCarrierValue d.value && d.value ? __judged then "carried" else null} =
-                  acc.carried or [ ] ++ builtins.filter (p: p.f.kind != "record" && !(p.f ? coerced)) spliced;
+                ${if acc ? carried || d.value ? __judged then "carried" else null} =
+                  acc.carried or [ ]
+                  ++ map (f: {
+                    inherit f;
+                    file = d.file or null;
+                  }) (builtins.filter (f: f.kind != "record" && !(f ? coerced)) (d.value.fragments or [ ]));
               }
             else
               let
