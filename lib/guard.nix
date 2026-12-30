@@ -144,6 +144,29 @@ let
                   )
                 );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
+            ${if args ? instance then "project" else null} =
+              state:
+              let
+                selected = map (
+                  x:
+                  x
+                  // {
+                    r = if x.r.keyed or false then x.r.project state else x.r;
+                  }
+                ) kept;
+              in
+              {
+                value = contentLaw (g.meta or { }) loc (
+                  prelude.reverseList (
+                    map (x: {
+                      file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                      value = x.r.value;
+                    }) selected
+                  )
+                );
+                scope = builtins.foldl' (acc: x: acc // x.r.scope) args.scope selected;
+              };
+            ${if args ? instance then "keyed" else null} = builtins.any (r: r.keyed or false) survivors;
             # The priority under which this instance defines `k`, null where it does not: the other
             # definitions of the aspect, which stand in instances of their own, are ranked against
             # it (lib/instance.nix `rivals`).
@@ -188,6 +211,12 @@ let
             r
             // {
               value = g.__served.placed or (oneAt g.meta r.value);
+              ${if r ? project then "project" else null} =
+                state:
+                let
+                  x = r.project state;
+                in
+                x // { value = g.__served.placed or (oneAt g.meta x.value); };
             }
           else
             r
