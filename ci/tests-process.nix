@@ -436,13 +436,14 @@
           }
           # A reader on a single chain must see the deepest binding. Count a
           # difference so loading the library cannot hide per-reader growth.
+          # Reading innermost checks coordinates without opening the member lists.
           appliedAt node-door-chain 1
           [ "$val" = 1 ] || die node-door-chain "expected the one child, got $val"
           door1=$thunks
           appliedAt node-door-chain 65
           [ "$val" = 65 ] || die node-door-chain "expected 65 children, got $val"
           echo "node-door-chain: $((thunks - door1)) thunks over 64 additional readers"
-          [ $((thunks - door1)) -eq $((88 * 64)) ] || die node-door-chain "expected 88 thunks per additional reader"
+          [ $((thunks - door1)) -eq $((85 * 64)) ] || die node-door-chain "expected 85 thunks per additional reader"
           appliedAt applied-factory 100; f1=$thunks
           appliedAt applied-factory 200; f2=$thunks
           appliedAt applied-factory 400; f3=$thunks
@@ -919,7 +920,7 @@
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
           # four shapes read what they read before the judgement existed, or less; the last read 11664.
-          for pin in no-guard:28600 one-guard:9488 two-guards:17824 beside:11384 beside-nested:12048; do
+          for pin in no-guard:28312 one-guard:9424 two-guards:17712 beside:11272 beside-nested:11936; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
