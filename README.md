@@ -444,7 +444,7 @@ aspects = gen-aspects.lib;
 
   An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves the parent's own list and its siblings' lists intact. An independently listed route still reaches its target. Use a positional exclude to cut that route. Classes still resolve in the receiving module evaluation.
 
-  When all definitions need a descendant, a list added by a mounted aspect module has no instance at the listing scope. Reading a class there refuses even if a descendant forces its list. Put the list in a plain definition of the aspect at the listing scope, or in an aspect listed directly by the descendant.
+  When all definitions need a descendant, a list added by a mounted aspect module has no instance at the listing scope. Reading a class there refuses if the module's ordinary or stronger list would be lost, even when a descendant forces an empty list. A weaker list such as `mkDefault` or `mkOptionDefault` may still be outranked by a stronger descendant list. In that case the read succeeds and the listing scope loses the default. Put the list in a plain definition of the aspect at the listing scope, or in an aspect listed directly by the descendant.
 
   A vertex's `entry` depends on its id within one relation only: two relations over one tree can hold the same id with different content, so never join the vertices of two relations by id.
 

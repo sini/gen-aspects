@@ -1479,7 +1479,7 @@ let
       # THERE MAKE IT (`seen`: every instance's entry at the scope, as definitions of the one aspect, as
       # the module system has them), so a module that writes because of what a definition says
       # (`mkIf (config.description == ..)`) is seen with what it says. A class read of the reach
-      # refuses where the module has a surviving class contribution or a list of its own.
+      # refuses for a surviving class or a lost list, except an outranked default.
       # A descendant can outrank a class here, but its list ranks only at that descendant.
       # THE QUESTION IS ASKED PER CLASS, WHERE THE CLASS IS READ. Whether to ask is structural: every
       # such reach, wherever there are aspect modules at all, carries one more instance of an id of
@@ -1532,12 +1532,17 @@ let
           let
             e = mergedWith a (
               (if sayNothing ms then [ ] else seen ms)
-              ++ builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
+              ++ (
+                if k == "includes" then
+                  [ { includes = overriding priority [ ]; } ]
+                else
+                  builtins.genList (_: { ${k} = overriding priority { }; }) (n + 1)
+              )
             );
           in
-          builtins.length (e.${k}.imports or [ ]) != n + 1
+          if k == "includes" then e.includes != [ ] else builtins.length (e.${k}.imports or [ ]) != n + 1
         );
-      # Only classes rank across the whole scope.
+      # The strongest descendant list matters only to the unheld default check.
       strongestOf =
         ms: k:
         builtins.foldl' (
@@ -1630,7 +1635,13 @@ let
             in
             n > 0 && survives a ms k n (strongestOf ms k);
           # None of the descendants receives the module's own list here.
-          list = fromModules e "includes" > 0;
+          list =
+            let
+              n = fromModules e "includes";
+              p = strongestOf ms "includes";
+            in
+            # a list no weaker than an ordinary one is lost whatever a descendant forces
+            n > 0 && survives a ms "includes" n (if p != null && p < 100 then 100 else p);
         in
         k:
         if dropped k then

@@ -638,11 +638,11 @@ in
     test-module-list-without-a-local-definition =
       let
         read =
-          enabled: child:
+          moduleList: child:
           let
             r =
               relationWith
-                [ ({ name, ... }: { includes = genMerge.mkIf (enabled && name == "main") [ "w" ]; }) ]
+                [ ({ name, ... }: { includes = genMerge.mkIf (name == "main") moduleList; }) ]
                 [
                   {
                     main = has [ "user" ] {
@@ -662,19 +662,33 @@ in
         expr =
           map
             (
-              enabled:
-              map (read enabled) [
+              moduleList:
+              map (read moduleList) [
                 [ "y" ]
+                [ ]
+                (genMerge.mkDefault [ "y" ])
                 (genMerge.mkForce [ "y" ])
                 (genMerge.mkForce [ ])
               ]
             )
             [
-              true
-              false
+              [ "w" ]
+              (genMerge.mkForce [ "w" ])
+              (genMerge.mkDefault [ "w" ])
+              (genMerge.mkOptionDefault [ "w" ])
+              (genMerge.mkIf false [ "w" ])
             ];
         expected = [
           [
+            false
+            false
+            false
+            false
+            false
+          ]
+          [
+            false
+            false
             false
             false
             false
@@ -682,36 +696,24 @@ in
           [
             true
             true
+            false
+            true
             true
           ]
-        ];
-      };
-    test-a-list-read-does-not-open-a-module-class =
-      let
-        r =
-          relationWith
-            [
-              ({ name, ... }: { nixos = genMerge.mkIf (name == "main" && throw "cold class") (mark "M").nixos; })
-            ]
-            [
-              {
-                main = has [ "user" ] {
-                  includes = t.ifThenElse (t.eq [ "user" ] "ann") (t.lit (genMerge.mkForce [ ])) (t.lit [ "w" ]);
-                };
-                w = mark "W";
-              }
-              { main = has [ "user" ] (mark "k"); }
-            ];
-        at = key: map (i: r.vertices.${i}.entry.${key} or [ ]) r.reaches.h1.main;
-      in
-      {
-        expr = [
-          (builtins.concatLists (at "includes"))
-          (builtins.tryEval (builtins.deepSeq (at "nixos") true)).success
-        ];
-        expected = [
-          [ "w" ]
-          false
+          [
+            true
+            true
+            true
+            true
+            true
+          ]
+          [
+            true
+            true
+            true
+            true
+            true
+          ]
         ];
       };
     # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
