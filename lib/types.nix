@@ -1170,8 +1170,11 @@ let
         in
         {
           __guard = true;
-          # only where a plain definition that holds an undeclared key stands beside the guards
-          ${if split ? open then "__judged" else null} = judgePlain loc split.plain;
+          # only where a plain definition that holds an undeclared key stands beside the guards, here or in a
+          # carrier carried by value
+          ${if split ? open || split ? carried then "__judged" else null} = judgePlain loc (
+            split.carried or [ ] ++ split.plain or [ ]
+          );
           fragments = map (p: p.f) built;
           meta = {
             inherit loc;
@@ -1190,24 +1193,29 @@ let
           (
             acc: d:
             if isGuardRecordDef d then
+              let
+                spliced =
+                  if isCarrierValue d.value then
+                    prelude.genList (i: {
+                      f = builtins.elemAt d.value.fragments i;
+                      file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
+                    }) (builtins.length d.value.fragments)
+                  else
+                    [
+                      {
+                        f = toFragment loc d;
+                        file = d.file or null;
+                      }
+                    ];
+              in
               acc
               // {
-                fs =
-                  acc.fs
-                  ++ (
-                    if isCarrierValue d.value then
-                      prelude.genList (i: {
-                        f = builtins.elemAt d.value.fragments i;
-                        file = builtins.elemAt (d.value.meta.files or (map (_: d.file or null) d.value.fragments)) i;
-                      }) (builtins.length d.value.fragments)
-                    else
-                      [
-                        {
-                          f = toFragment loc d;
-                          file = d.file or null;
-                        }
-                      ]
-                  );
+                fs = acc.fs ++ spliced;
+                # A carrier carried by value that holds something to judge brings its plain definitions with it,
+                # to be judged among these under one priority. Its guard records and typed positions are no
+                # plain definition.
+                ${if acc ? carried || isCarrierValue d.value && d.value ? __judged then "carried" else null} =
+                  acc.carried or [ ] ++ builtins.filter (p: p.f.kind != "record" && !(p.f ? coerced)) spliced;
               }
             else
               let
@@ -1230,7 +1238,8 @@ let
                       }
                     ];
               in
-              {
+              acc
+              // {
                 # the definitions that are no guard, as `judgePlain` reads them; absent until there is one
                 plain = acc.plain or [ ] ++ part;
                 # one of them holds an undeclared key, so there is something to judge
