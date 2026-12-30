@@ -75,7 +75,13 @@ let
                   else if kd == "str" then
                     merge.mergeDefs at merge.types.str ds
                   else if kd == "written" then
-                    throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition."
+                    let
+                      stamped = (import ./path.nix).render loc;
+                    in
+                    if k == "key" && builtins.all (d: d.value == stamped) ds then
+                      stamped
+                    else
+                      throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition."
                   else if kd == "module" then
                     {
                       imports = map (d: {
