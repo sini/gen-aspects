@@ -2366,6 +2366,31 @@ in
   # The type is the one writer of `key`, `id_hash` and `meta.loc` (den-hoag-gywcg). A write that wins
   # by priority refuses where it is read, and a NAMED include element's write refuses by name before the
   # element is read as a module (where its `key` would be the module key, dropped silently).
+  # A write under a property that is not the stamped value: the refusal of a guarded aspect names the option.
+  flake.testsError.guard-written-refusal =
+    let
+      read =
+        field:
+        let
+          v = aspects.mkGuardVocab { };
+        in
+        (v.applyGuard { }
+          (mkSchemaEval {
+            modules = [
+              { config.aspects.x = v.vocab.always { ${field} = genMerge.mkForce "other"; }; }
+              { config.aspects.x = v.vocab.always { ${field} = "other"; }; }
+            ];
+          }).config.aspects.x
+        ).${field};
+      written =
+        field:
+        exactly "gen-aspects: the option `x.${field}' is written by the aspect type; remove the definition.";
+    in
+    {
+      test-key = thrown (read "key") (written "key");
+      test-id-hash = thrown (read "id_hash") (written "id_hash");
+    };
+
   flake.testsError.structured-key-writes =
     let
       at =
