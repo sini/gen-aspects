@@ -843,7 +843,6 @@ let
       # value stays its raw fragment (`remainderOf`).
       declaredKeys = sub.getSubOptions [ ];
       # the vocabulary a guard placed at this position is judged under
-      otherKeys = builtins.removeAttrs (declaredKeys // cnf.keyLaws) guardVocab.classKeys;
       guardVocab = keyVocab cnf (builtins.attrNames declaredKeys) // {
         inherit nesting;
       };
@@ -1417,7 +1416,13 @@ let
                     checked.__served
                     // {
                       placed =
-                        if checked.__served.flat or false && builtins.intersectAttrs otherKeys body == { } then
+                        if
+                          checked.__served.flat or false
+                          &&
+                            builtins.intersectAttrs (builtins.removeAttrs (
+                              declaredKeys // cnf.keyLaws
+                            ) guardVocab.classKeys) body == { }
+                        then
                           body
                         else
                           oneAt meta body;
