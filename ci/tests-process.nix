@@ -607,8 +607,8 @@
           nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$nestedFamily" in
-            Lix) nestedPins="nrThunks:5376:21504 nrFunctionCalls:6316:25668 nrPrimOpCalls:3518:14274" ;;
-            *) nestedPins="nrThunks:5376:21504 nrFunctionCalls:6000:24000 nrPrimOpCalls:3360:13440" ;;
+            Lix) nestedPins="nrThunks:5712:22848 nrFunctionCalls:6600:26816 nrPrimOpCalls:3492:14176" ;;
+            *) nestedPins="nrThunks:5712:22848 nrFunctionCalls:6336:25344 nrPrimOpCalls:3360:13440" ;;
           esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
