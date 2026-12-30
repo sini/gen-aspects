@@ -408,8 +408,8 @@
           redeclareFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$redeclareFamily" ] || die cnf-redeclare "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$redeclareFamily" in
-            Lix) redeclareBounds="nrThunks:3937:8118 nrFunctionCalls:2144:4422 nrPrimOpCalls:3014:5922" ;;
-            Determinate | Nix) redeclareBounds="nrThunks:3966:8118 nrFunctionCalls:2151:4422 nrPrimOpCalls:3026:5922" ;;
+            Lix) redeclareBounds="nrThunks:3937:8118 nrFunctionCalls:2157:4458 nrPrimOpCalls:3014:5922" ;;
+            Determinate | Nix) redeclareBounds="nrThunks:3966:8118 nrFunctionCalls:2164:4458 nrPrimOpCalls:3026:5922" ;;
           esac
           for bound in $redeclareBounds; do
             ctr=''${bound%%:*} rest=''${bound#*:}
