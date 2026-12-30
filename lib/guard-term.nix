@@ -1051,6 +1051,20 @@ let
                 value = x;
                 scope = { };
               }
+            else if listed && r ? project then
+              # A part fired in place has no separate vertex to supply its path.
+              r
+              // {
+                project =
+                  state:
+                  r.project (
+                    state
+                    // {
+                      path = state.path ++ (describePosition res.output pos).names;
+                      carrier = false;
+                    }
+                  );
+              }
             else
               r;
         in

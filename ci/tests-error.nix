@@ -3594,6 +3594,11 @@ in
       test-before-body = error f.guarded.e.sub "g.sub needs user from different suppliers";
       test-deep = error f.deep.e.sub.deep "g.sub.deep needs user from different suppliers";
       test-absent = error f.absent.e.sub "g.sub needs user, which no reader supplies";
+      test-inside-listed-function =
+        let
+          nested = f.run { body.includes = [ ({ host, ... }: { sub = f.user; }) ]; };
+        in
+        error (builtins.head nested.e.includes).sub "g.includes.0.sub needs user from different suppliers";
       test-inside-inline = error (builtins.head f.inline.e.includes).sub "g.includes.0.sub needs user from different suppliers";
       test-local-list = error (builtins.head f.list.e.sub.includes) "g.sub.includes.0 needs user from different suppliers";
       test-optional = error (f.optional { bob = "cotton"; }) "g.sub needs env from different suppliers";
