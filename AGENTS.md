@@ -98,8 +98,16 @@ aspect outranks there; the instance's `entry` still holds it. Cells `each-defini
 are id lists grouped by aspect (`id → aspect → [ids]`), a fan-out's siblings in the descendants' identifier order
 (ruling 13: canonical, never an id's). `declined.reaches.<node>` and `declined.nestedAt.<node>.<iid>` list, ascending and per handed scope or (node, vertex),
 the walked first-order guards with no edge whose condition was decided FALSE at every tuple tried (`GT.decide`);
-a condition the evaluator refuses (R: `has` over an absent coordinate under the open world) and a never-walked
-guard are in neither set (den-hoag-n8wb5). A reader uses `declined` only to choose "no edge" over "refuse". `entry` resolves each field where it
+an absent coordinate is FALSE under a declared set and, under `nodeKinds = null`, when some entry of `suppliers` holds
+the name (the declared set is then DERIVED from the suppliers); a condition testing a name no entry holds is refused
+as a whole, wherever the name stands (R), and it and a never-walked
+guard are in neither set (den-hoag-n8wb5). What the caller owes under `null`, unchecked: (1) every name is in
+`suppliers` (one left out is refused; a name no scope supplies is stated in an entry nobody uses as a source, its value
+never read); (2) every handed scope's `sources` hold everything bound on it when the relation is built, its containment
+record's bindings and its ancestors' included: one left out reads FALSE there, and a negated guard turns ON. The names of
+EVERY entry are read when a tested coordinate is absent (no value is), so they are known before the relation: an entry
+whose names depend on this relation's answer is an uncatchable `infinite recursion`, and a later stage's names go to the
+later relation. An entry that is no attrset refuses by name where the names are read. Cells `supplied-names`. A reader uses `declined` only to choose "no edge" over "refuse". `entry` resolves each field where it
 is read (gen-algebra `resolveFields`): a refusing member refuses at its own read, named by aspect and
 field, and its siblings and the relation's edges still answer. A body that is the lift's image of plain data (no term its author wrote,
 nothing nested but module slots) has no field that can refuse, and fires to itself as written; an authored
@@ -122,8 +130,8 @@ are read at the entity the part was asked for (`askedAt`), plus what the node it
 `includeSitesOf` (`graphCore`'s `instanceSites`), each `deferred` site classified at its own position of
 the fired `includes` (the whole field where the declaration is `whole`), so the members are classified
 once per declaration; a body's static targets resolve at node
-scope. A first-order guard mints where its condition holds at the tuple's context (`holds`; an
-absent coordinate under the open world reads FALSE, as a missing required formal gives no edge).
+scope. A first-order guard mints where its condition holds at the tuple's context (`holdsAt`; an
+absent coordinate mints nothing, decided or refused, as a missing required formal gives no edge).
 Reading any field forces every pass. Refused by
 name: the input not `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` not an
 attrset; a scope not `{ members; sources; }` (a retired `context` or `descendants` is an unknown field); a
@@ -250,7 +258,8 @@ names only, no entry forced; `den-hoag-erq8j`, `den-hoag-jbddy`, tests
 `providerPrefix : [string]`, `collections`, and three booleans — `closedKeys`, `recursiveClosed`,
 `rejectBareModuleInclude`, plus `freeformKeys : [string]` (two grammars: an attribute NAME exempts that key from the `closedKeys` gate; a node ID, the rendered origin-qualified walk key a `/` joins, declares that dead nested node intended and silences `graphFacts`' warning for it alone; it carries the `providerPrefix` of the `cnf` the facts are read with, and it opens no gate for an ordinary attribute name, since it holds a `/`) and
 `nodeKinds : null | [string] | { <name> = bool; }` (the DECLARED COORDINATE SET, with the node
-kinds a marked subset; den-hoag-lwbb1, design Q5: `null` is the open world, a list declares its names
+kinds a marked subset; den-hoag-lwbb1, design Q5: `null` states no set, and `instancesFor` then derives it from its `suppliers`, while `instanceOf` and the
+guard vocabulary refuse an absent coordinate; a list declares its names
 as coordinates that are all node kinds, `[ ]` included, an attrset declares its names and marks an
 node kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). A guard is
 checked and fired under one set, `D ++ [ "class" "tags" ]` when `D` is not `null`: a read of an

@@ -45,7 +45,7 @@ let
       members ? [ "part" ],
       env ? { },
       lookup ? { },
-      # no declared coordinate set: whether a coordinate is absent is then undecided
+      # derive the coordinate set from the suppliers
       open ? false,
     }:
     let
@@ -579,23 +579,16 @@ in
           };
         };
       };
-    # With no declared coordinate set, "has `env`" is not decided where nobody binds it. One user that has it
-    # does not decide it for the other. RED (a part with some mint is taken as decided): "ann-A".
-    test-an-undecided-part-is-not-served-in-part = {
+    test-an-argument-supplied-below-is-absent-at-the-host = {
       expr = received {
         fns = onHost [ userEnv ];
         env.ann = "A";
         at = [ "h" ];
         open = true;
       };
-      expected.h = [
-        "on-h"
-        "undecided"
-      ];
+      expected.h = [ "on-h" ];
     };
-    # Undecided at one node says nothing of another. RED (the undecided holders read over all nodes): `ann`
-    # reads "undecided".
-    test-undecided-at-the-host-and-decided-at-the-user = {
+    test-an-argument-is-present-only-at-its-supplier = {
       expr = received {
         fns = onHost [ ({ env, ... }: text "env-${env}") ];
         env.ann = "A";
@@ -607,18 +600,12 @@ in
         open = true;
       };
       expected = {
-        h = [
-          "on-h"
-          "undecided"
-        ];
+        h = [ "on-h" ];
         ann = [
           "env-A"
           "on-h"
         ];
-        bob = [
-          "on-h"
-          "undecided"
-        ];
+        bob = [ "on-h" ];
       };
     };
     # What a node looks up is no level it was reached through: a part still crosses to every user beside

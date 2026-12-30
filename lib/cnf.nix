@@ -71,7 +71,8 @@ let
     # The framework's node kinds, as the context keys that carry them (ADR-0027: node kinds are
     # the framework's to declare).
     # The DECLARED COORDINATE SET, with the node kinds a marked subset (design Q5 (A): one set,
-    # widening the kinds field this key renames). `null` is the open world. A list declares its
+    # widening the kinds field this key renames). `null` states no set: the instance relation derives it
+    # from its suppliers, and a firing outside a relation refuses an absent coordinate. A list declares its
     # names as coordinates that are all node kinds; an attrset `{ <name> = <bool>; }` declares its
     # names, marking a node kind `true`. `[ ]` and `{ }` are the closed world with no coordinates.
     nodeKinds = {
