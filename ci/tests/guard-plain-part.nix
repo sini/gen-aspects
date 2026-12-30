@@ -1,9 +1,10 @@
-# A plain definition beside a guard is judged as it is alone (lib/types.nix `remainderOf`, `judgePlain`).
-# Each row reads the same definitions three ways: with no guard, beside a guard that fires, and beside one
-# that does not. The readers of the whole aspect (`nodes`, `includeSitesOf`, `flatten`, `instancesFor`)
-# refuse what they refuse with no guard there; a direct read refuses the bad key and serves the good one.
-# The row's three columns are one expected record, so no column can pass by itself. The messages are pinned
-# on the error plane (`ci/tests-error.nix`, `guard-plain-part`).
+# A plain definition beside a guard is judged as it is alone, where it is read (lib/types.nix `remainderOf`,
+# `judgePlain`). Each row reads the same definitions three ways: with no guard, beside a guard that fires, and
+# beside one that does not. What reads the content of the aspect (`instancesFor`, a direct read) refuses what
+# it refuses with no guard there, and a direct read serves a good key. What only lists the parts (`nodes`,
+# `includeSitesOf`, `flatten`'s keys) judges nothing beside a guard. The row's three columns are one expected
+# record, so no column can pass by itself. The messages are pinned on the error plane (`ci/tests-error.nix`,
+# `guard-plain-part`).
 {
   aspects,
   mkSchemaEval,
@@ -101,7 +102,20 @@ let
     fires = r;
     never = r;
   };
-  refused = same (all "refused" "refused");
+  # beside a guard, what lists the parts judges none
+  beside =
+    whole: bad:
+    all whole bad
+    // {
+      nodes = "served";
+      sites = "served";
+      flat = "served";
+    };
+  refused = {
+    alone = all "refused" "refused";
+    fires = beside "refused" "refused";
+    never = beside "refused" "refused";
+  };
   served = same (all "served" "served");
 
   closed.closedKeys = true;
@@ -118,9 +132,192 @@ let
     "deep"
     "typo"
   ];
+  # ── a fault stops only what asks for it ──
+  # `x` holds `leaf` in a plain definition beside a guard on `when`, and `z` beside it is healthy.
+  lcnf = {
+    nodeKinds = [
+      "host"
+      "user"
+    ];
+    keySemantics.nixos.category = "class";
+  };
+  fault = throw "SIBLING";
+  unheld = a.pred.has "user";
+  lazyTree =
+    when: defs:
+    (mkSchemaEval (
+      lcnf
+      // {
+        fixtureKeySemantics = { };
+        modules = [
+          { config.aspects.z.nixos.m = [ "healthy" ]; }
+          { config.aspects.x = a.guard when { nixos.m = [ "g" ]; }; }
+        ]
+        ++ map (d: {
+          config.aspects.x = {
+            nixos.m = [ "p" ];
+          }
+          // d;
+        }) defs;
+      }
+    )).config.aspects;
+  instancesOf =
+    tree: member:
+    a.instancesFor lcnf tree
+      {
+        suppliers.${src}.host = "h";
+        containment = { };
+      }
+      {
+        n = {
+          members = [ member ];
+          sources.host = src;
+        };
+      };
+  applied =
+    value:
+    (a.instanceOf lcnf { } {
+      aspect = "x";
+      context.host = "h";
+      sources.host = src;
+    } value).entry;
+  # what lists the parts, with `x` selected by nobody
+  discovered =
+    when: leaf:
+    let
+      tree = lazyTree when [ leaf ];
+      facts = a.graphFacts lcnf tree;
+    in
+    {
+      flatHasZ = verdict (a.flatten tree ? z);
+      flatKeys = verdict (builtins.attrNames (a.flatten tree));
+      nodes = verdict facts.nodes;
+      sites = verdict facts.includeSitesOf;
+      sitesOfZ = verdict facts.includeSitesOf.z;
+      sitesOfX = verdict facts.includeSitesOf.x;
+      minted = verdict (instancesOf tree "z").vertices;
+      delivered = verdict (a.flatten tree).z.nixos;
+    };
+  listed' = {
+    flatHasZ = "served";
+    flatKeys = "served";
+    nodes = "served";
+    sites = "served";
+    sitesOfZ = "served";
+    sitesOfX = "served";
+    minted = "served";
+    delivered = "served";
+  };
+  # what reads `x`: its delivery where it is selected, the value `flatten` hands out, and a direct read
+  taken =
+    when: defs:
+    let
+      tree = lazyTree when defs;
+      direct = applied tree.x;
+    in
+    {
+      selected = verdict (map (v: v.entry.nixos) (builtins.attrValues (instancesOf tree "x").vertices));
+      counted = verdict (builtins.attrNames (instancesOf tree "x").vertices);
+      flatten = verdict (applied (a.flatten tree).x).nixos;
+      good = verdict direct.nixos;
+      bad = verdict (direct.q or null);
+    };
+  # `includeSitesOf.x` reads `x`'s content, and refuses a leaf that throws
+  listedThrowing = listed' // {
+    sites = "refused";
+    sitesOfX = "refused";
+  };
+  refusedWhereRead = {
+    selected = "refused";
+    counted = "refused";
+    flatten = "refused";
+    good = "served";
+    bad = "refused";
+  };
+  servedWhereRead = builtins.mapAttrs (_: _: "served") refusedWhereRead;
+  both = f: {
+    never = f unheld;
+    fires = f has;
+  };
+  twice = v: {
+    never = v;
+    fires = v;
+  };
+  # by value, from a tree that is not the one read: `v` includes another tree's `x`
+  foreign =
+    when:
+    let
+      other = (lazyTree when [ { q = fault; } ]).x;
+      tree =
+        (mkSchemaEval (
+          lcnf
+          // {
+            fixtureKeySemantics = { };
+            modules = [
+              { config.aspects.x = a.guard when { nixos.m = [ "g" ]; }; }
+              {
+                config.aspects.x = {
+                  nixos.m = [ "p" ];
+                }
+                // {
+                  q = fault;
+                };
+              }
+              { config.aspects.v.includes = [ other ]; }
+            ];
+          }
+        )).config.aspects;
+    in
+    {
+      sites = map (s: s.kind) (a.graphFacts lcnf tree).includeSitesOf.v;
+      minted = builtins.attrNames (instancesOf tree "v").vertices;
+    };
 in
 {
   flake.tests.guard-plain-part = {
+    # ── a fault stops only what asks for it ──
+    test-unselected-raw-leaf-is-listed = {
+      expr = both (when: discovered when { q = fault; });
+      expected = twice listedThrowing;
+    };
+    test-unselected-nested-leaf-is-listed = {
+      expr = both (when: discovered when { q.next = fault; });
+      expected = twice listedThrowing;
+    };
+    test-unselected-switched-off-leaf-is-listed = {
+      expr = both (when: discovered when { q = genMerge.mkIf false { next = fault; }; });
+      expected = twice listedThrowing;
+    };
+    test-unselected-description-is-listed = {
+      expr = both (when: discovered when { description = fault; });
+      expected = twice listed';
+    };
+    test-a-foreign-aspect-by-value-is-not-judged = {
+      expr = both foreign;
+      expected = twice {
+        sites = [ "sealed" ];
+        minted = [ ];
+      };
+    };
+    test-selected-raw-leaf-is-refused-where-read = {
+      expr = both (when: taken when [ { q = fault; } ]);
+      # the fold forces every key of what it delivers, with no judgement too
+      expected = twice (refusedWhereRead // { good = "refused"; });
+    };
+    # counting the vertices reads no content
+    test-selected-misplaced-leaf-is-refused-where-read = {
+      expr = both (when: taken when [ { q.next = "v"; } ]);
+      expected = twice (refusedWhereRead // { counted = "served"; });
+    };
+    # ── nothing is read that nobody asked for ──
+    test-a-throwing-description-is-not-read = {
+      expr = both (when: taken when [ { description = fault; } ]);
+      expected = twice servedWhereRead;
+    };
+    test-a-throwing-declared-key-below-a-part-is-not-read = {
+      expr = both (when: taken when [ { q.nixos.boom = fault; } ]);
+      expected = twice (servedWhereRead // { bad = "refused"; });
+    };
     # ── the refusals, one arm of the judgement each ──
     test-closed-unknown-key = {
       expr = row closed typo [ (good // { typo = "v"; }) ];
@@ -163,7 +360,7 @@ in
       expected = refused;
     };
     # Alone the freeform slot reads a derivation as an aspect, so its leaves are refused. Beside a guard it is
-    # carried whole: the readers of the whole aspect refuse it, and a direct read still gives it.
+    # carried whole: firing the aspect the walk hands out refuses it, and a direct read still gives it.
     test-open-derivation-below-an-undeclared-key = {
       expr = row { } deepTypo [
         (
@@ -178,8 +375,8 @@ in
         )
       ];
       expected = refused // {
-        fires = all "refused" "served";
-        never = all "refused" "served";
+        fires = beside "refused" "served";
+        never = beside "refused" "served";
       };
     };
     test-recursive-forced-leaf-beside-a-set = {
@@ -235,7 +432,7 @@ in
       ];
       expected = served;
     };
-    # Two strings at a first-level key: the aspect type joins them, so the walk serves the aspect. A direct
+    # Two strings at a first-level key: the aspect type joins them, so the aspect is served. A direct
     # read of the key beside a guard is the content law's, which refuses the two as a conflict.
     test-two-leaves-the-type-accepts-are-served = {
       expr = row { } typo [

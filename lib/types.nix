@@ -1170,8 +1170,8 @@ let
         in
         {
           __guard = true;
-          # only where a plain definition stands beside the guards
-          ${if split ? plain then "__judged" else null} = judgePlain loc split.plain;
+          # only where a plain definition that holds an undeclared key stands beside the guards
+          ${if split ? open then "__judged" else null} = judgePlain loc split.plain;
           fragments = map (p: p.f) built;
           meta = {
             inherit loc;
@@ -1233,6 +1233,20 @@ let
               {
                 # the definitions that are no guard, as `judgePlain` reads them; absent until there is one
                 plain = acc.plain or [ ] ++ part;
+                # one of them holds an undeclared key, so there is something to judge
+                ${
+                  if
+                    acc ? open
+                    || !(
+                      builtins.isFunction d.value
+                      || builtins.isAttrs d.value && removeAttrs d.value guardVocab.declared == { }
+                    )
+                  then
+                    "open"
+                  else
+                    null
+                } =
+                  true;
                 fs =
                   acc.fs
                   ++ (
