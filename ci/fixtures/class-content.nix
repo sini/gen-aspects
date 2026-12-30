@@ -48,6 +48,7 @@ in
         "bob"
       ],
       members ? [ "part" ],
+      definitions ? (nodes: [ nodes ]),
       # the argument `env`, by the entity that declares it
       env ? { },
       specialArgs ? { },
@@ -66,7 +67,10 @@ in
         };
         inherit (door) ref;
       };
-      tree = (mkSchemaEval (cnf // { modules = [ { config.aspects = door.nodes; } ]; })).config.aspects;
+      tree =
+        (mkSchemaEval (
+          cnf // { modules = map (value: { config.aspects = value; }) (definitions door.nodes); }
+        )).config.aspects;
       bindingsOf = n: if env ? ${n} then { env = src "argument" env.${n}; } else { };
       relation =
         aspects.instancesFor cnf tree

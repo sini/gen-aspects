@@ -11,8 +11,11 @@
   aspects,
   T,
 }:
-closures:
+written:
 let
+  closures = builtins.mapAttrs (
+    _: f: if f ? writtenAtClassKey then moved f.writtenAtClassKey f.fn else f
+  ) written;
   t = T.term;
   names = builtins.attrNames;
   argsOf = f: f.__functionArgs or (builtins.functionArgs f);
@@ -159,6 +162,13 @@ in
 {
   inherit ref;
   nodes = builtins.mapAttrs (
-    site: f: aspects.guard (hasAll (requiredOf f)) (t.ref (declaredId site))
+    site: f:
+    aspects.guard (hasAll (requiredOf f)) (t.ref (declaredId site))
+    // (
+      if written.${site} ? writtenAtClassKey then
+        { inherit (written.${site}) writtenAtClassKey; }
+      else
+        { }
+    )
   ) closures;
 }

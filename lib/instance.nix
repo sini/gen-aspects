@@ -513,6 +513,7 @@ let
         tupleOf (edoor y) { sources = removeAttrs c.sources (builtins.attrNames (argsOf y)) // argsOf x; }
         // {
           inherit (c) levels;
+          original = y;
         };
       # THE DERIVED VIEW: identity of x → { <identifier of each descendant> = its tuple }, transitive
       # over `parent`, never entering a marked entity; siblings in identifier order by construction.
@@ -819,6 +820,61 @@ let
             else
               unplaced (paramsFrom plain);
         };
+      argumentDoor =
+        n: aspect: loc: scope: id: value: class:
+        let
+          # The tuple with those arguments bound. The source of one is an identity of its own, minted
+          # over the argument's name, the declared position of the function that names it and the node
+          # that asks. The refusal names all three, so two instances that differ in one share no id,
+          # nor does one with an instance that is supplied.
+          withAbsent = absent: t: {
+            sources =
+              t.sources
+              // prelude.genAttrs absent (
+                argument:
+                hashIdentity "absent-argument" [ "argument" "node" "position" ] (
+                  l:
+                  {
+                    inherit argument;
+                    node = n;
+                    position = builtins.toJSON loc;
+                  }
+                  .${l}
+                )
+              );
+            context =
+              t.context
+              // prelude.genAttrs absent (
+                k:
+                throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${aspect}` writes a function at class key `${class}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+              );
+          };
+          # A class value as a module that takes the absent arguments from the module system it is
+          # evaluated in, where that has them (`specialArgs`, then `_module.args`), else the refusal:
+          # the function is applied there. Whether one is there is asked where the argument is read.
+          servedByModules =
+            absent: t: k: v:
+            if v == null then
+              null
+            else
+              {
+                imports = [
+                  {
+                    __functionArgs.config = false;
+                    __functor =
+                      _: args:
+                      (mintAt scope id (
+                        t.context
+                        // prelude.genAttrs absent (a: args.${a} or (args.config._module.args.${a} or t.context.${a}))
+                      ) t.sources value).entry.${k};
+                  }
+                ];
+                ${if builtins.isAttrs v && v ? _file then "_file" else null} = v._file;
+              };
+        in
+        {
+          inherit withAbsent servedByModules;
+        };
       # THE INNER PARTS (den-hoag-m4ows). An instance's entry is a function of its id, so an inner function
       # that reads a coordinate its readers differ in (`alike`) is no content of it: it is an instance of its
       # own, minted for each tuple the holder is reached at (`t`, the one it was fired in before) and an
@@ -930,54 +986,10 @@ let
                         GT.readsNotTaken cnf { } (builtins.concatMap (t: builtins.attrNames t.context) ts) (
                           value // { body = value.condition; }
                         );
-                      # The tuple with those arguments bound. The source of one is an identity of its own, minted
-                      # over the argument's name, the declared position of the function that names it and the node
-                      # that asks. The refusal names all three, so two instances that differ in one share no id,
-                      # nor does one with an instance that is supplied.
-                      withAbsent = absent: t: {
-                        sources =
-                          t.sources
-                          // prelude.genAttrs absent (
-                            argument:
-                            hashIdentity "absent-argument" [ "argument" "node" "position" ] (
-                              l:
-                              {
-                                inherit argument;
-                                node = n;
-                                position = builtins.toJSON loc;
-                              }
-                              .${l}
-                            )
-                          );
-                        context =
-                          t.context
-                          // prelude.genAttrs absent (
-                            k:
-                            throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${holder.aspect}` writes a function at class key `${value.writtenAtClassKey}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
-                          );
-                      };
-                      # A class value as a module that takes the absent arguments from the module system it is
-                      # evaluated in, where that has them (`specialArgs`, then `_module.args`), else the refusal:
-                      # the function is applied there. Whether one is there is asked where the argument is read.
-                      servedByModules =
-                        absent: t: k: v:
-                        if v == null then
-                          null
-                        else
-                          {
-                            imports = [
-                              {
-                                __functionArgs.config = false;
-                                __functor =
-                                  _: args:
-                                  (mintAt scope id (
-                                    t.context
-                                    // prelude.genAttrs absent (a: args.${a} or (args.config._module.args.${a} or t.context.${a}))
-                                  ) t.sources value).entry.${k};
-                              }
-                            ];
-                            ${if builtins.isAttrs v && v ? _file then "_file" else null} = v._file;
-                          };
+                      inherit (argumentDoor n holder.aspect loc scope id value value.writtenAtClassKey)
+                        withAbsent
+                        servedByModules
+                        ;
                       at =
                         absent: t:
                         let
@@ -1036,25 +1048,84 @@ let
         s: t: m:
         !(t ? levels) || builtins.all (k: s.bound ? ${k} || m.formals ? ${k}) t.levels;
       triedAt = s: a: builtins.filter (t: crosses s t (mintOne a t)) s.descendants;
+      # A class module can be owed even when the reader cannot supply its argument.
+      # Test the descendant's original tuple for eligibility only. No value from it is handed to the module.
+      owedClass =
+        n: s: g:
+        if g == null || !(g ? writtenAtClassKey) || !(builtins.any (d: d ? original) s.descendants) then
+          [ ]
+        else
+          let
+            tried = builtins.filter (d: crossesFor s d g) s.descendants;
+            supplied = d: GT.holds cnf d.context g;
+            wouldHold = d: d ? original && supplied dTuple.${d.original};
+            absent = GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) tried) (
+              g // { body = g.condition; }
+            );
+          in
+          if tried == [ ] || builtins.any supplied tried || !(builtins.any wouldHold tried) then
+            [ ]
+          else
+            map (t: {
+              inherit t absent;
+              class = g.writtenAtClassKey;
+              reader = n;
+            }) tried;
+      classMint =
+        a: as: q:
+        let
+          inherit (q) id value absent;
+          loc = value.meta.loc or [ a ];
+          inherit (argumentDoor q.reader a loc { } id value q.class) withAbsent servedByModules;
+          filled = withAbsent absent q.t;
+          m = mintPart a as id value filled;
+        in
+        m
+        // {
+          entry =
+            m.entry
+            // builtins.mapAttrs (servedByModules absent filled) (
+              builtins.intersectAttrs (set classKeysHere) m.entry
+            );
+          tuple = {
+            sources = removeAttrs m.tuple.sources absent;
+            context = removeAttrs m.tuple.context absent;
+          };
+        };
       # the scope's tuple when it admits, else each tried descendant that does (one mint per tuple)
       mintsAt =
-        s: a:
+        n: s: a:
         if nodeData.${a} ? fragments then
           let
-            p = partsAt s a;
+            p = partsAt n s a;
             ms = rivals a p.parts;
           in
           ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
         else if admits s a then
           [ (mintOne a s) ]
         else
-          builtins.concatMap (
-            t:
-            let
-              m = mintOne a t;
-            in
-            if admits t a && crosses s t m then [ m ] else [ ]
-          ) s.descendants;
+          let
+            ordinary = builtins.concatMap (
+              t:
+              let
+                m = mintOne a t;
+              in
+              if admits t a && crosses s t m then [ m ] else [ ]
+            ) s.descendants;
+          in
+          if ordinary != [ ] || !(nodeData.${a} ? writtenAtClassKey) then
+            ordinary
+          else
+            map (
+              q:
+              classMint a { } (
+                q
+                // {
+                  id = aspectIdOf.${a};
+                  value = nodeData.${a};
+                }
+              )
+            ) (owedClass n s nodeData.${a});
       # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
@@ -1114,7 +1185,7 @@ let
           builtins.all (k: s.bound ? ${k} || reads ? ${k}) t.levels
         );
       partsAt =
-        s: a:
+        n: s: a:
         let
           defs = defsOf.${a};
           v = nodeData.${a};
@@ -1125,6 +1196,28 @@ let
           };
           all = builtins.genList (i: i) (builtins.length defs);
           away = builtins.filter (i: !(holdsIn s (builtins.elemAt defs i))) all;
+          owed = builtins.concatMap (
+            i:
+            map (
+              q:
+              q
+              // {
+                id = "${whole.id}/definitions/${toString i}";
+                value = v // {
+                  fragments = prelude.imap0 (
+                    j: f:
+                    if i == j then
+                      f
+                    else
+                      {
+                        kind = "unconditional";
+                        body = null;
+                      }
+                  ) v.fragments;
+                };
+              }
+            ) (owedClass n s (builtins.elemAt defs i))
+          ) away;
           further = builtins.concatMap (
             t:
             let
@@ -1164,7 +1257,7 @@ let
             if away == [ ] then
               [ whole ]
             else
-              prelude.optional (builtins.length away != builtins.length all) whole ++ further;
+              prelude.optional (builtins.length away != builtins.length all) whole ++ further ++ owed;
           heldByNone = builtins.length away == builtins.length all;
         };
       # WHAT AN ASPECT MODULE WRITES INTO AN ASPECT NO DEFINITION HOLDS AT THE SCOPE. A carrier is no
@@ -1405,7 +1498,7 @@ let
       rivals =
         a: qs:
         let
-          mint = as: q: mintPart a as q.id q.value q.t;
+          mint = as: q: if q ? absent then classMint a as q else mintPart a as q.id q.value q.t;
           minted = map (q: {
             inherit q;
             m = mint { } q;
@@ -1441,14 +1534,14 @@ let
             }
           ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
-      request = meet: aspect: {
+      request = n: meet: aspect: {
         name = builtins.toJSON [
           aspect
           meet.sources
         ];
         value = {
           inherit aspect meet;
-          mints = mintsAt meet aspect;
+          mints = mintsAt n meet aspect;
         };
       };
       # THE MEET (den-hoag-8g2rn, OQ1 ruled S3c). A vertex read at node n fans its nested parametric
@@ -1481,7 +1574,9 @@ let
             )
           );
         };
-      childrenOf = s: v: builtins.concatMap (mintsAt s) v.params;
+      childrenOf =
+        n: s: v:
+        builtins.concatMap (mintsAt n s) v.params;
 
       # nodeNames is already ascending, so first occurrence selects the least reaching receiver.
       index =
@@ -1512,8 +1607,8 @@ let
                 {
                   name = v.id;
                   inherit meet;
-                  direct = childrenOf meet v;
-                  exits = map (request meet) v.statics;
+                  direct = childrenOf n meet v;
+                  exits = map (request n meet) v.statics;
                 }
               ) fr;
               arrivals = builtins.concatMap (h: h.exits) holders;
@@ -1656,7 +1751,7 @@ let
       start =
         let
           p0 = builtins.mapAttrs (_: s: paramsFrom s.members) sc;
-          roots = builtins.mapAttrs (n: map (request sc.${n})) p0;
+          roots = builtins.mapAttrs (n: map (request n sc.${n})) p0;
           m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
           seen = index (n: m0.${n});
           f0 = builtins.mapAttrs (_: ms: unique (ids ms)) m0;
