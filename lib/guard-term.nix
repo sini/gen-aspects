@@ -590,6 +590,29 @@ let
     at: where: b:
     "gen-aspects.guard: ${at}: whole-body-wrapper: ${where} is a module-system `${b._type}` wrapper (`mkMerge`, `mkOverride`/`mkForce`/`mkDefault`, `mkOrder`), which a guard does not distribute over, so its definitions would be lost. Write one guard per definition, or put the wrapper under a key of the body.";
 
+  describePosition =
+    output: pos:
+    let
+      step =
+        a: k:
+        let
+          wrapped = builtins.isAttrs a.v && (a.v._type or null) != null;
+          link = wrapped && (k == "content" || k == "contents") || a.merge;
+        in
+        {
+          v = if builtins.isInt k then builtins.elemAt a.v k else a.v.${k};
+          names = a.names ++ prelude.optional (!link) (toString k);
+          merge = wrapped && k == "contents";
+          overridden = link && (a.overridden || (a.v._type or null) == "override");
+        };
+    in
+    builtins.foldl' step {
+      v = output;
+      names = [ ];
+      overridden = false;
+      merge = false;
+    } pos;
+
   # Each position of `ps` in `v` replaced by what `fireAt` makes of it, in ONE pass: the positions are
   # grouped by their first segment, so a list is rebuilt once however many of its elements are patched
   # (one write per position rebuilds it once per position, quadratic in the fan-out). A position below
@@ -637,6 +660,34 @@ let
     {
       inherit (top) value;
       scope = below // top.scope;
+      ${if ps != [ ] then "project" else null} =
+        state:
+        if top.keyed or false then
+          top.project state
+        else
+          let
+            children = builtins.mapAttrs (
+              _: child: if child.keyed or false then child.project state else child
+            ) subs;
+          in
+          {
+            value =
+              if builtins.isList v then
+                builtins.genList (
+                  i: if children ? ${toString i} then children.${toString i}.value else builtins.elemAt v i
+                ) (builtins.length v)
+              else
+                v
+                // builtins.listToAttrs (
+                  map (k: {
+                    name = seg groups.${k};
+                    value = children.${k}.value;
+                  }) (builtins.attrNames groups)
+                );
+            scope = builtins.foldl' (acc: s: acc // s.scope) top.scope (builtins.attrValues children);
+          };
+      ${if ps != [ ] then "keyed" else null} =
+        top.keyed or false || builtins.any (s: s.keyed or false) (builtins.attrValues subs);
     };
 
   # THE SUPPLIED SET. Under the open world a guard is checked with no declared set, and the evaluator
@@ -914,6 +965,84 @@ let
                 };
                 scope = { };
               }
+            else if (args ? instance || args ? inField) && pos != [ ] && !listed && !onRootChain then
+              {
+                keyed = true;
+                value = if r.value == null then x else r.value;
+                # The structural scope needs the enclosing closure only.
+                scope = { };
+                project =
+                  state:
+                  let
+                    atKey = describePosition res.output pos;
+                    path = state.path ++ atKey.names;
+                    registration = (decodeDoorId inner.body.id).nested;
+                    captured = registration.sources;
+                    tuples = state.tuples;
+                    first = builtins.head tuples;
+                    domain =
+                      if registration.reads != null then
+                        registration.reads
+                      else if declaredFor cnf != null then
+                        declaredFor cnf
+                      else
+                        unique (builtins.concatMap (t: builtins.attrNames t.sources) tuples);
+                    free = builtins.filter (k: !(captured ? ${k})) domain;
+                    required = T.readCtxHeads inner.condition;
+                    differs = k: builtins.any (t: (t.sources.${k} or null) != (first.sources.${k} or null)) tuples;
+                    absent = k: builtins.elem k required && !(first.sources ? ${k});
+                    bad = if tuples == [ ] then "<reader>" else prelude.findFirst (k: differs k || absent k) null free;
+                    problem =
+                      if tuples == [ ] then
+                        "has no surviving reader"
+                      else if differs bad then
+                        "needs ${bad} from different suppliers"
+                      else
+                        "needs ${bad}, which no reader supplies";
+                    failure = throw "gen-aspects.instancesFor: ${showPos path} ${problem}. Put the function in includes for per-reader delivery, or list a separate aspect at the reader for its own entry.";
+                    child =
+                      if depth + 1 > maxLiftDepth then
+                        throw (depthRefusal at pos)
+                      else
+                        fireScopedAt cnf at (depth + 1) null (
+                          (removeAttrs args [ "instance" ])
+                          // {
+                            inherit scope;
+                            inField = true;
+                            sources = first.sources // captured;
+                            context = first.context // builtins.intersectAttrs captured args.context;
+                          }
+                        ) inner;
+                    projected =
+                      if child.keyed or false then
+                        child.project (
+                          state
+                          // {
+                            inherit path;
+                            carrier = false;
+                          }
+                        )
+                      else
+                        child;
+                  in
+                  {
+                    value =
+                      if bad != null then
+                        if state.carrier && !atKey.overridden then
+                          {
+                            _type = "override";
+                            priority = 100;
+                            content = failure;
+                          }
+                        else
+                          failure
+                      else if projected.value == null then
+                        x
+                      else
+                        projected.value;
+                    scope = if bad != null then { } else projected.scope;
+                  };
+              }
             else if r.value == null then
               {
                 value = x;
@@ -973,6 +1102,18 @@ let
           {
             value = chained.value;
             scope = scope // patched.scope // chained.scope;
+            ${if (args ? instance || args ? inField) && decoded != [ ] then "keyed" else null} =
+              patched.keyed or false;
+            ${if (args ? instance || args ? inField) && decoded != [ ] then "project" else null} =
+              state:
+              let
+                fields = patched.project state;
+                result = doorChain depth fields.value;
+              in
+              {
+                value = result.value;
+                scope = scope // fields.scope // result.scope;
+              };
           }
       else
         {
