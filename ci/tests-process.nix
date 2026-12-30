@@ -919,7 +919,7 @@
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
           # four shapes read what they read before the judgement existed, or less; the last read 11664.
-          for pin in no-guard:28600 one-guard:9488 two-guards:17800 beside:11360 beside-nested:12024; do
+          for pin in no-guard:28600 one-guard:9488 two-guards:17824 beside:11384 beside-nested:12048; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

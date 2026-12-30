@@ -146,6 +146,47 @@ in
           (keep (genMerge.mkOverride 200))
         ]
         [ "winner" "winner" "winner" "winner" ];
+    test-inline-carrier =
+      let
+        v =
+          (run {
+            body.includes = [ { sub = user; } ];
+            second = { };
+          }).e;
+      in
+      cell (builtins.tryEval (builtins.head v.includes).sub).success false;
+    test-captured-deep =
+      let
+        body.sub = { host, ... }: {
+          description = host;
+          deep = { env, ... }: { description = host + "-" + env.name; };
+        };
+      in
+      cell
+        (run {
+          inherit body;
+          supplies.h = "silk";
+        }).e.sub.deep.description
+        "h-silk";
+    test-per-reader-alternative =
+      let
+        r = (run { body.includes = [ user ]; }).rel;
+        at =
+          n:
+          let
+            parent = builtins.head r.reaches.${n}.g;
+          in
+          r.vertices.${builtins.head r.nestedAt.${n}.${parent}.g}.entry.description;
+      in
+      cell
+        (map at [
+          "ann"
+          "bob"
+        ])
+        [
+          "ann"
+          "bob"
+        ];
     test-content-key = cell (refused (run { body.content = user; }).e.content) true;
   };
 }
