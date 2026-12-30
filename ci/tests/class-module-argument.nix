@@ -278,10 +278,7 @@ in
             "for-bob"
             "s"
           ];
-          noEntity = [
-            "k"
-            "s"
-          ];
+          noEntity = [ "s" ];
         };
       };
     # Two ways to one instance. In the first two each node reaches the holder by itself and by way of the users
@@ -429,6 +426,13 @@ in
               }
             ))
           ];
+          nodeKinds = {
+            cluster = true;
+            host = true;
+            user = true;
+            guest = false;
+            env = false;
+          };
           at = [ "h" ];
         };
         idsOf = program: builtins.concatLists (builtins.attrValues ((run program).taking "env"));
