@@ -1429,28 +1429,35 @@ let
                 )
               )
           ) (builtins.filter (i: (builtins.elemAt defs i) ? writtenAtClassKey) away);
-          further = builtins.concatMap (
-            t:
+          further =
+            # An unconditional fragment already needs masking at every descendant.
             let
-              is = builtins.filter (i: crossesFor s t (builtins.elemAt defs i)) away;
+              hasPlain = builtins.elem null defs;
             in
-            if builtins.any (i: holdsIn t (builtins.elemAt defs i)) is then
-              [
-                (
-                  if builtins.any (i: !(builtins.elem i is) && holdsIn t (builtins.elemAt defs i)) all then
-                    {
-                      # it names the definitions it holds: the whole aspect says more there
-                      id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
-                      value = onlyThese is v;
-                      inherit t;
-                    }
-                  else
-                    whole // { inherit t; }
-                )
-              ]
-            else
-              [ ]
-          ) s.descendants;
+            builtins.concatMap (
+              t:
+              let
+                is = builtins.filter (i: crossesFor s t (builtins.elemAt defs i)) away;
+              in
+              if builtins.any (i: holdsIn t (builtins.elemAt defs i)) is then
+                [
+                  (
+                    if
+                      hasPlain || builtins.any (i: !(builtins.elem i is) && holdsIn t (builtins.elemAt defs i)) all
+                    then
+                      {
+                        # it names the definitions it holds: the whole aspect says more there
+                        id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
+                        value = onlyThese is v;
+                        inherit t;
+                      }
+                    else
+                      whole // { inherit t; }
+                  )
+                ]
+              else
+                [ ]
+            ) s.descendants;
         in
         {
           parts =
@@ -1711,18 +1718,26 @@ let
               let
                 m = mint { } q;
               in
-              {
+              rec {
                 inherit q m;
-                # Check only guards contributing at the origin. Unconditional
-                # definitions cannot stop applying farther down the chain.
+                # Only a new coordinate can change a guard below its origin.
                 guards = builtins.filter (
                   i:
                   let
                     f = builtins.elemAt q.value.fragments i;
                   in
-                  f.kind == "record" && holdsIn q.t f.guard
+                  f.kind == "record"
+                  && holdsIn q.t f.guard
+                  && builtins.any (k: !(q.t.context ? ${k})) (GT.derivedReads cnf q.t.context f.guard)
                 ) ps.all;
                 p = m.ranks "includes";
+                # Share the stable rank and each conditional list rank across receivers.
+                own = is: (mintAt { } q.id q.t.context q.t.sources (ps.onlyThese is q.value)).ranks "includes";
+                kept = own (builtins.filter (i: !(builtins.elem i guards)) ps.all);
+                leaving = map (i: {
+                  inherit i;
+                  p = own [ i ];
+                }) guards;
               }
             ) qs;
             strongest =
@@ -1743,24 +1758,14 @@ let
                 value = x;
               }) (builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted)
             );
-            # whether a definition of `x` that holds at `t` too gives the list a priority before `p`
+            before = r: p: r != null && r < p;
             ranksBefore =
               t: p: x:
-              x.p != null
-              && x.p < p
+              before x.p p
               && (
-                let
-                  defs = defsOf.${a};
-                  at = i: holdsIn t (builtins.elemAt defs i);
-                  r =
-                    if builtins.all at x.guards then
-                      x.p
-                    else
-                      (mintAt { } x.q.id x.q.t.context x.q.t.sources (ps.onlyThese (builtins.filter at ps.all) x.q.value))
-                      .ranks
-                        "includes";
-                in
-                r != null && r < p
+                x.guards == [ ]
+                || before x.kept p
+                || builtins.any (g: before g.p p && holdsIn t (builtins.elemAt defsOf.${a} g.i)) x.leaving
               );
             unlisted =
               {

@@ -55,8 +55,9 @@ let
   relationOf = relationWith [ ];
   # `modules`: the aspect modules (`cnf.aspectModules`); `extra`: more of `cnf`
   relationWith = relationIn { };
-  relationIn =
-    extra: modules: defs:
+  relationIn = relationUsing (n: n);
+  relationUsing =
+    supply: extra: modules: defs:
     let
       cnf' =
         cnf
@@ -76,7 +77,7 @@ let
         suppliers = builtins.listToAttrs (
           map (n: {
             name = src n;
-            value.${entities.${n}.key} = n;
+            value.${entities.${n}.key} = supply n;
           }) (builtins.attrNames entities)
         );
         containment = builtins.mapAttrs (n: e: {
@@ -477,6 +478,69 @@ in
             bob = [ ];
           };
         };
+      };
+    test-a-class-only-guard-does-not-compete-for-a-list =
+      let
+        read =
+          writesList: reverse:
+          let
+            shell =
+              guard
+                (pred.all [
+                  (pred.has "host")
+                  (pred.not (pred.eq [ "user" "shell" ] "zsh"))
+                ])
+                (
+                  (mark "M")
+                  // (
+                    if writesList then
+                      { includes = t.ifThenElse (t.eq [ "host" ] "h1") (t.lit (genMerge.mkForce [ "w" ])) (t.lit [ ]); }
+                    else
+                      { }
+                  )
+                );
+            other = if writesList then (mark "P") else { includes = genMerge.mkForce [ "w" ]; };
+            r =
+              relationUsing (n: if entities.${n}.key == "user" then { shell = throw "cold shell"; } else n) { }
+                [ ]
+                (
+                  main (
+                    (
+                      if reverse then
+                        [
+                          shell
+                          other
+                        ]
+                      else
+                        [
+                          other
+                          shell
+                        ]
+                    )
+                    ++ [ (has [ "user" ] { includes = [ "y" ]; }) ]
+                  )
+                  ++ [
+                    {
+                      w = mark "W";
+                      y = mark "Y";
+                    }
+                  ]
+                );
+            lists = sorted (builtins.concatMap (i: r.vertices.${i}.entry.includes or [ ]) r.reaches.h1.main);
+          in
+          (builtins.tryEval (builtins.deepSeq lists lists)).value;
+      in
+      {
+        expr = [
+          (read false false)
+          (read false true)
+          (read true false)
+        ];
+        expected = [
+          [ "w" ]
+          [ "w" ]
+          false
+        ];
       };
     test-list-origins =
       let
