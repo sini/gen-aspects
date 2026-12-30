@@ -10,6 +10,8 @@
   T,
   GT,
   classContentType,
+  kindOf,
+  oneAt,
   orEmpty,
 }:
 let
@@ -57,6 +59,7 @@ let
       prelude
       merge
       classContentType
+      kindOf
       orEmpty
       ;
     leaf = merge.types.anything.merge;
@@ -132,11 +135,13 @@ let
                 # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
                 # is strict and each key's value a thunk, but reading one class key has been measured to force
                 # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
-                contentLaw (g.meta.classKeys or [ ]) (g.meta.declared or [ ]) loc (
-                  map (x: {
-                    file = if x.file != null then x.file else g.meta.file or "<unknown>";
-                    value = x.r.value;
-                  }) kept
+                contentLaw (g.meta or { }) loc (
+                  prelude.reverseList (
+                    map (x: {
+                      file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                      value = x.r.value;
+                    }) kept
+                  )
                 );
             scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
             # The priority under which this instance defines `k`, null where it does not: the other
@@ -176,7 +181,16 @@ let
               );
           }
         else if (g.__guard or false) == true then
-          fireAt args (g.meta.loc or [ "<guard>" ]) g
+          let
+            r = fireAt args (g.meta.loc or [ "<guard>" ]) g;
+          in
+          if (g.meta or { }) ? keyLaws && r.value != null then
+            r
+            // {
+              value = g.__served.placed or (oneAt g.meta r.value);
+            }
+          else
+            r
         # A context closure has no arm here (den-hoag-lwbb1 stage 2b): it crosses the gen-rules door.
         else if prelude.isFunction g then
           throw "gen-aspects.guard: applyGuard: a context closure was handed where a guard record belongs. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the framework's surface, or write it as a guard term (`guard (pred.has <coordinate>) <body>`)."

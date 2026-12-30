@@ -11,7 +11,7 @@
 # side is read as a class reads it: every class key at the top, `sub` and `sub.sub2` positions through
 # nixpkgs' class evaluation (`classEval`), each reading its value or "THROWS" (a catchable refusal), so a
 # cell where both refuse is a cell too. The grid's leaves are scalars, so it cannot see order: order is
-# pinned by `test-order-*` below, and is T4's at depth-0 class keys only (lib/guard.nix `contentLaw`).
+# pinned by `test-order-*` below, and follows T4 at class keys (lib/guard.nix `contentLaw`).
 #
 # THE GRID: carrier shape × depth × wrapper. Shapes: `fire` (the record fires beside the plain definition),
 # `quiet` (it does not: one survivor), `clash` (it fires and writes the plain definition's keys: the

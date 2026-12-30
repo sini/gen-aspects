@@ -843,6 +843,7 @@ let
       # value stays its raw fragment (`remainderOf`).
       declaredKeys = sub.getSubOptions [ ];
       # the vocabulary a guard placed at this position is judged under
+      otherKeys = builtins.removeAttrs (declaredKeys // cnf.keyLaws) guardVocab.classKeys;
       guardVocab = keyVocab cnf (builtins.attrNames declaredKeys) // {
         inherit nesting;
       };
@@ -1032,6 +1033,7 @@ let
                 prelude
                 merge
                 classContentType
+                kindOf
                 orEmpty
                 ;
               leaf =
@@ -1100,12 +1102,20 @@ let
             null
           else
             builtins.seq (enter [ ] [ ] (
-              judgedLaw guardVocab.classKeys guardVocab.declared loc (
-                map (p: {
-                  file = if p.file == null then "<unknown>" else p.file;
-                  value = p.f.body;
-                }) open
-              )
+              judgedLaw
+                {
+                  inherit (guardVocab) classKeys declared;
+                  inherit (cnf) keyLaws;
+                }
+                loc
+                (
+                  prelude.reverseList (
+                    map (p: {
+                      file = if p.file == null then "<unknown>" else p.file;
+                      value = p.f.body;
+                    }) open
+                  )
+                )
             )) null;
       # The position its module functions are applied at declares `includes` alone, typed as every
       # aspect's is, and imports no aspect module, so the coerced definitions are the list's only
@@ -1182,6 +1192,7 @@ let
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
             inherit (guardVocab) classKeys declared;
+            inherit (cnf) keyLaws;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built;
           };
@@ -1385,13 +1396,32 @@ let
             # Guard record (guard.nix) — guard PAYLOAD (pred/body) untouched; only tracing
             # name/meta attached (meta.loc gives an opaque-body guard a site-distinguished key;
             # not hashed by guardKey).
+            let
+              checked = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v;
+              file = (builtins.head defs).file or "<unknown>";
+              meta = (v.meta or { }) // {
+                inherit (guardVocab) classKeys declared;
+                inherit loc file;
+                inherit (cnf) keyLaws;
+              };
+              body = checked.__served.value;
+            in
             {
-              value = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v // {
+              value = checked // {
                 name = prelude.last loc;
-                meta = (v.meta or { }) // {
-                  inherit loc;
-                  file = (builtins.head defs).file or "<unknown>";
-                };
+                inherit meta;
+                __served =
+                  if checked.__served == null then
+                    null
+                  else
+                    checked.__served
+                    // {
+                      placed =
+                        if checked.__served.flat or false && builtins.intersectAttrs otherKeys body == { } then
+                          body
+                        else
+                          oneAt meta body;
+                    };
               };
             }
           else if isTypedAspect v then
@@ -1768,6 +1798,67 @@ let
       checkCategory key cnf.keySemantics.${key}
     else
       null;
+
+  kindOf =
+    meta: k:
+    let
+      kind = meta.keyLaws.${k} or (if builtins.elem k (meta.classKeys or [ ]) then "class" else null);
+    in
+    if kind == "class" then
+      "class"
+    else if k == "includes" then
+      "includes"
+    else if kind == "typed" then
+      "typed"
+    else if kind == "raw" then
+      "raw"
+    else if k == "name" || k == "description" then
+      "str"
+    else if k == "key" || k == "id_hash" then
+      "written"
+    else if kind == "module" || builtins.elem k (meta.declared or [ ]) then
+      "module"
+    else
+      "nested";
+  oneAt =
+    meta: v:
+    if builtins.isAttrs v && !(v ? __mint) && !(v ? _type) then
+      builtins.mapAttrs (
+        k: x:
+        let
+          kd = kindOf meta k;
+        in
+        if kd == "module" then
+          {
+            imports = [
+              {
+                _file = meta.file or "<unknown>";
+                config.${k} = x;
+              }
+            ];
+          }
+        else if kd == "nested" then
+          oneAt meta x
+        else
+          x
+      ) v
+    else
+      v;
+
+  withLaws = make: cnf: make (cnf // { keyLaws = keyLawsOf cnf; });
+  keyLawsOf =
+    cnf:
+    builtins.mapAttrs (
+      _: e:
+      if e.category == "class" then
+        "class"
+      else if e ? option then
+        "typed"
+      else if e.category == "channel" then
+        "raw"
+      else
+        "module"
+    ) (prelude.filterAttrs (_: e: builtins.isAttrs e && e ? category) cnf.keySemantics);
 
   # THE UNDECLARED-KEY JUDGEMENT over raw data (den-hoag-ucgg7): what the aspect type's freeform slot
   # makes of an undeclared key (`gatedFreeformElem`, `orphanLeaf`), stated over a guard body, which the
@@ -2514,13 +2605,16 @@ in
   # inert. The recursion above (aspectType ↔ aspectSubmodule, gatedFreeformElem, includesElemType,
   # aspectsRoot's per-key mergeDefs) refers to the LOCAL bindings, which already hold a constructed
   # record: the check runs once per consumer call, not once per aspect node.
-  aspectType = cnfDoor prelude "gen-aspects.aspectType" aspectType;
-  aspectSubmodule = cnfDoor prelude "gen-aspects.aspectSubmodule" aspectSubmodule;
-  aspectsType = cnfDoor prelude "gen-aspects.aspectsType" aspectsType;
-  aspectsRoot = cnfDoor prelude "gen-aspects.aspectsRoot" aspectsRoot;
-  aspectOrFn = cnfDoor prelude "gen-aspects.aspectOrFn" aspectOrFn;
+  aspectType = cnfDoor prelude "gen-aspects.aspectType" (withLaws aspectType);
+  aspectSubmodule = cnfDoor prelude "gen-aspects.aspectSubmodule" (withLaws aspectSubmodule);
+  aspectsType = cnfDoor prelude "gen-aspects.aspectsType" (withLaws aspectsType);
+  aspectsRoot = cnfDoor prelude "gen-aspects.aspectsRoot" (withLaws aspectsRoot);
+  aspectOrFn = cnfDoor prelude "gen-aspects.aspectOrFn" (withLaws aspectOrFn);
   mkIsModuleFn = cnfDoor prelude "gen-aspects.mkIsModuleFn" mkIsModuleFn;
   keyCategory = cnfDoor prelude "gen-aspects.keyCategory" keyCategory;
+  # The schema has already checked the construction and extends only its own fields.
+  schemaRoot = aspectsRoot;
+  inherit keyLawsOf;
   # Not entry points, and the reason is structural rather than per-name: `canTake` carries no
   # configuration at all, `aspectId` takes an origin path, `hasClassContent`'s is a class value, and
   # `structuralKeys` is a value.
@@ -2534,6 +2628,8 @@ in
     isTypedAspect
     GT
     classContentType
+    kindOf
+    oneAt
     ;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from

@@ -79,9 +79,15 @@ let
     tags = v: v.tags;
     nb = v: v.nb;
   };
+  consume =
+    key: v:
+    (genMerge.evalModuleTree { } [
+      { options.${key} = cnf.keySemantics.${key}.option; }
+      { config.${key} = v.${key}; }
+    ]).config.${key};
   # one cell: the carrier's list beside T4's
   cell = sel: body: plains: {
-    carrier = at.${sel} (served false body plains);
+    carrier = (if cnf.keySemantics ? ${sel} then consume sel else at.${sel}) (served false body plains);
     t4 = at.${sel} (served true body plains);
   };
   sort = builtins.sort builtins.lessThan;

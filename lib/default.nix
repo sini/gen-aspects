@@ -77,7 +77,13 @@ let
       T
       cnfDoor
       ;
-    inherit (types) GT classContentType orEmpty;
+    inherit (types)
+      GT
+      classContentType
+      orEmpty
+      kindOf
+      oneAt
+      ;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor;
@@ -98,7 +104,8 @@ let
     inherit (types)
       canTake
       aspectType
-      aspectsRoot
+      schemaRoot
+      keyLawsOf
       mkIsModuleFn
       keyCategory
       keyedConstruction

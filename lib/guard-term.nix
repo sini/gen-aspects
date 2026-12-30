@@ -257,6 +257,7 @@ let
           if keyCategory cnf k == "class" then
             {
               term = c;
+              leaf = true;
               nested = none;
               authored = if T.isTerm c then [ c ] else [ ];
               checked = [ (if T.isTerm c || isRefusal c then c else tm.attrs { ${k} = c; }) ];
@@ -264,6 +265,7 @@ let
           else if d <= maxLiftDepth && isScalar c then
             {
               term = tm.lit c;
+              leaf = true;
               nested = none;
               authored = [ ];
               checked = [ ];
@@ -279,6 +281,7 @@ let
         ) v;
       in
       {
+        flat = builtins.all (x: x ? leaf) (builtins.attrValues kids);
         term = tm.attrs (builtins.mapAttrs (_: x: x.term) kids);
         nested = builtins.foldl' (acc: x: acc // x.nested) none (builtins.attrValues kids);
         authored = builtins.concatMap (x: x.authored) (builtins.attrValues kids);
@@ -502,7 +505,10 @@ let
             # record whose source is not its value: both resolve.
             __served =
               if lifted.authored == [ ] && builtins.all isSlotId (builtins.attrNames lifted.nested) then
-                { value = g.body; }
+                {
+                  value = g.body;
+                  flat = lifted.flat or false;
+                }
               else
                 null;
             inherit body;
