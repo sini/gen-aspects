@@ -2880,30 +2880,45 @@ in
       } (g (t.ref rid))) (gate "hm");
     };
   # A plain definition beside a guard is refused with the text it is refused with alone: each row pins the
-  # node list of the same definition, with no guard and beside one that does not fire, to ONE message.
+  # instance of the same definition, with no guard and beside one that does not fire, to ONE message.
   flake.testsError.guard-plain-part =
     let
-      nodesOf =
+      instanceAt =
         extra: defs:
         let
           cnf = {
             keySemantics.nixos.category = "class";
           }
           // extra;
+          src = genIdentity.hashIdentity "entity" [ "name" ] (_: "h1");
+          tree =
+            (mkSchemaEval (
+              cnf
+              // {
+                fixtureKeySemantics = { };
+                modules = map (d: { config.aspects.x = d; }) defs;
+              }
+            )).config.aspects;
         in
-        (aspects.graphFacts cnf
-          (mkSchemaEval (
-            cnf
-            // {
-              fixtureKeySemantics = { };
-              modules = map (d: { config.aspects.x = d; }) defs;
-            }
-          )).config.aspects
-        ).nodes;
+        map (v: v.entry.nixos or null) (
+          builtins.attrValues
+            (aspects.instancesFor cnf tree
+              {
+                suppliers.${src}.host = "h";
+                containment = { };
+              }
+              {
+                n = {
+                  members = [ "x" ];
+                  sources.host = src;
+                };
+              }
+            ).vertices
+        );
       never = aspects.guard (aspects.pred.has "user") { nixos.m = [ "g" ]; };
       rows = name: extra: def: msg: {
-        "test-${name}-alone" = thrown (nodesOf extra [ def ]) (exactly msg);
-        "test-${name}-beside-a-guard" = thrown (nodesOf extra [
+        "test-${name}-alone" = thrown (instanceAt extra [ def ]) (exactly msg);
+        "test-${name}-beside-a-guard" = thrown (instanceAt extra [
           def
           never
         ]) (exactly msg);
@@ -2925,7 +2940,14 @@ in
         + "a keySemantics class/channel/facet, or a schema extension `schema.aspect.options.<key>` — or "
         + "correct its spelling. Declared class keys: nixos.";
     in
-    rows "closed-key" closed { typo = "v"; } gateText
+    {
+      # the leaf's own throw reaches the reader that selects the aspect
+      test-a-leaf-s-own-throw-is-not-swallowed = thrown (instanceAt { } [
+        { q = throw "SIBLING"; }
+        never
+      ]) (exactly "SIBLING");
+    }
+    // rows "closed-key" closed { typo = "v"; } gateText
     // rows "closed-function" closed { typo = { config, ... }: { }; } gateText
     // rows "recursive-leaf" recursive { deep.typo = "v"; } (recursiveText "x.deep")
     // rows "recursive-function" recursive { typo = { config, ... }: { }; } (recursiveText "x")

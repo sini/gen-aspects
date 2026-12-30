@@ -125,10 +125,25 @@ let
             };
           in
           if isGuardLeaf v then
-            # No guard leaf is entered. What the walk would refuse in a carrier's plain definitions, had no
-            # guard stood beside them, is met here: `__judged` is null or throws (lib/types.nix `judgePlain`).
-            assert (v.__judged or null) == null;
-            [ node ]
+            # No guard leaf is entered, and listing one judges nothing: a fault stops only what asks for it. A
+            # carrier with a plain definition is handed out marked, so that firing the value the walk hands out
+            # (`guard.nix` `applyGuardIn`) judges those definitions (lib/types.nix `judgePlain`). The value in the
+            # tree is unmarked, and a direct read of a good key of it is served.
+            (
+              if v ? __judged then
+                [
+                  (
+                    node
+                    // {
+                      value = v // {
+                        __judgeOnFire = true;
+                      };
+                    }
+                  )
+                ]
+              else
+                [ node ]
+            )
           else if !(isNestedAspect v) then
             [ ]
           else

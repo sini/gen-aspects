@@ -92,6 +92,9 @@ let
       # attribute, so firing it allocates nothing for it.
       applyGuardIn =
         ranked: args: g:
+        # A carrier the walk handed out (lib/walk.nix) is judged where it is fired, which is where it is read:
+        # `__judged` is null or throws (lib/types.nix `judgePlain`).
+        assert !(g ? __judgeOnFire) || g.__judged == null;
         if g ? fragments then
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
