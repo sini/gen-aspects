@@ -49,6 +49,16 @@ let
       value = e.config.${key};
       files = e.options.${key}.files;
     };
+  rebuiltStamp =
+    overrides:
+    let
+      f = (aspects.aspectType { inherit keySemantics; }).functor;
+      type = f.type (f.payload // { modules = f.payload.modules // overrides; });
+    in
+    (genMerge.evalModuleTree { } [
+      { options.sample = genMerge.mkOption { inherit type; }; }
+      { config.sample = guards.vocab.always { values = [ 1 ]; }; }
+    ]).config.sample.meta.keyLaws;
   one = {
     entries = [ 1 ];
   };
@@ -58,6 +68,19 @@ let
 in
 {
   flake.tests.guard-key-laws = {
+    test-rebuild-keeps-vocabulary = {
+      expr = rebuiltStamp { aspectModules = [ { options.extra = list; } ]; };
+      expected = {
+        entries = "module";
+        values = "typed";
+      };
+    };
+    test-rebuild-changes-vocabulary = {
+      expr = rebuiltStamp { keySemantics.values.category = "channel"; };
+      expected = {
+        values = "raw";
+      };
+    };
     test-module-at-one = {
       expr = read "entries" [
         facet

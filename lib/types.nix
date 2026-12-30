@@ -509,7 +509,7 @@ let
   # (`submoduleWith`'s `binOp`), so the merge is `rebuild` over the joined cnf. No list is read to
   # decide the join: a list read from `config` may not be forced while declarations fold (ADR-0033).
   cnfRelation =
-    name: cnf: minted: rebuild: self:
+    name: keyLaws: cnf: minted: rebuild: self:
     let
       functor = cnfFunctor name cnf minted {
         # what two types of one cnf may still differ in: the module lists, and where the type stands
@@ -525,7 +525,13 @@ let
         };
         # the lists concatenate in operand order, as a nixpkgs submodule's `modules` do
         join = a: b: { modules = builtins.mapAttrs (k: l: l ++ b.modules.${k}) a.modules; };
-        rebuild = p: rebuild (extendCnf cnf p.modules);
+        # A caller may edit the payload before applying functor.type.
+        rebuild =
+          p:
+          let
+            c = extendCnf cnf p.modules;
+          in
+          rebuild (if p.modules ? keySemantics then keyLawsOf c else keyLaws) c;
       } self;
     in
     statedRelation name functor (
@@ -596,7 +602,7 @@ let
   # the engine dispatches the threaded sibling, a nesting member's called fold refuses, so a path
   # that did not thread reaches that refusal, never a silent evaluation of its own.
   mkUnion =
-    name: cnf:
+    name: keyLaws: cnf:
     {
       alternatives,
       recarry,
@@ -606,7 +612,7 @@ let
       minted ? { },
     }:
     let
-      rel = cnfRelation name cnf minted rebuild self;
+      rel = cnfRelation name keyLaws cnf minted rebuild self;
       choose = loc: defs: (dispatch loc defs).member or null;
       foldWith =
         foldMember: loc: defs:
@@ -703,13 +709,13 @@ let
   # `anchor` is the declared aspect's own loc and `deep` says the enclosing aspect was itself reached
   # through the freeform slot. A scalar or list at a `deep` position is the orphan leaf `orphanLeaf`
   # refuses; how the key is spelled plays no part.
-  aspectType = cnf: aspectTypeAt cnf null;
+  aspectType = keyLaws: cnf: aspectTypeAt keyLaws cnf null;
   aspectTypeAt =
-    cnf: nesting:
+    keyLaws: cnf: nesting:
     let
-      sub = aspectSubmoduleAt cnf nesting;
+      sub = aspectSubmoduleAt keyLaws cnf nesting;
     in
-    aspectTypeOver cnf nesting [
+    aspectTypeOver keyLaws cnf nesting [
       sub
       (entryCoerced sub (
         d:
@@ -725,7 +731,7 @@ let
       ))
     ];
   aspectTypeOver =
-    cnf: nesting: alternatives:
+    keyLaws: cnf: nesting: alternatives:
     let
       sub = builtins.elemAt alternatives 0;
       coerced = builtins.elemAt alternatives 1;
@@ -1104,7 +1110,7 @@ let
               judgedLaw
                 {
                   inherit (guardVocab) classKeys declared;
-                  inherit (cnf) keyLaws;
+                  inherit keyLaws;
                 }
                 loc
                 (
@@ -1132,7 +1138,7 @@ let
         # under their priority, and with no definition the declared default at `mkOptionDefault`.
         freeformType = merge.partialAttrsOf carrierSub;
         options.includes = merge.mkOption {
-          type = t.listOf (includesElemType cnf);
+          type = t.listOf (includesElemType keyLaws cnf);
           default = includesDefault;
         };
       };
@@ -1191,7 +1197,7 @@ let
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
             inherit (guardVocab) classKeys declared;
-            inherit (cnf) keyLaws;
+            inherit keyLaws;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built;
           };
@@ -1401,7 +1407,7 @@ let
               meta = (v.meta or { }) // {
                 inherit (guardVocab) classKeys declared;
                 inherit loc file;
-                inherit (cnf) keyLaws;
+                inherit keyLaws;
               };
               body = checked.__served.value;
             in
@@ -1419,9 +1425,8 @@ let
                         if
                           checked.__served.flat or false
                           &&
-                            builtins.intersectAttrs (builtins.removeAttrs (
-                              declaredKeys // cnf.keyLaws
-                            ) guardVocab.classKeys) body == { }
+                            builtins.intersectAttrs (builtins.removeAttrs (declaredKeys // keyLaws) guardVocab.classKeys) body
+                            == { }
                         then
                           body
                         else
@@ -1435,7 +1440,7 @@ let
             { member = sub; }
           else if v ? _type && isSwitchedOff v && !(sub.nests.declAt or false) then
             {
-              member = aspectSubmoduleAt cnf (
+              member = aspectSubmoduleAt keyLaws cnf (
                 (if nesting == null then { } else nesting) // { off = builtins.length loc; }
               );
             }
@@ -1451,13 +1456,13 @@ let
         if nesting == null || !nesting.deep || v == null then v else throw (orphanLeafRefusal loc v);
       orphanLeafRefusal = loc: v: orphanLeafText (keyVocab cnf null) nesting.anchor loc v;
     in
-    mkUnion "aspect" cnf {
+    mkUnion "aspect" keyLaws cnf {
       inherit alternatives dispatch;
       # A freeform position's nesting is distinguishing content (it decides `orphanLeaf`), so it
       # enters the construction; a declared position states none, and its construction is the cnf's.
       minted = if nesting == null then { } else { inherit nesting; };
-      recarry = c: aspectTypeOver cnf nesting c.alternatives;
-      rebuild = c: aspectTypeAt c nesting;
+      recarry = c: aspectTypeOver keyLaws cnf nesting c.alternatives;
+      rebuild = laws: c: aspectTypeAt laws c nesting;
       # The sub-option protocol is answered by the branch that declares options: every attrset and
       # module-function aspect merges through `aspectSubmodule`, so its option set IS this type's.
       # The guard branch declares none. Left on the protocol's `{ }` default this type would read as a
@@ -1502,14 +1507,14 @@ let
       );
 
   # Recursion-safe binding: either doesn't force subtypes during construction.
-  aspectOrFn = cnf: merge.either (aspectType cnf) (aspectSubmodule cnf);
+  aspectOrFn = keyLaws: cnf: merge.either (aspectType keyLaws cnf) (aspectSubmodule keyLaws cnf);
   # The same member at an include position, its submodule stamping the declared site.
   includeAspectOrFn =
-    cnf:
+    keyLaws: cnf:
     let
-      sub = includeEntryCoerced (aspectSubmodule cnf) stampUnnamed;
+      sub = includeEntryCoerced (aspectSubmodule keyLaws cnf) stampUnnamed;
     in
-    merge.either (aspectTypeOver cnf null [
+    merge.either (aspectTypeOver keyLaws cnf null [
       sub
       (entryCoerced sub (
         d:
@@ -1523,7 +1528,7 @@ let
         else
           d
       ))
-    ]) (aspectSubmodule cnf);
+    ]) (aspectSubmodule keyLaws cnf);
 
   # Closed-key typo-gate (design decision 2, opt-in). With `cnf.closedKeys` on, an UNDECLARED aspect key
   # (declared class/channel/facet/structural keys are handled by the submodule `options` and never reach
@@ -1536,18 +1541,18 @@ let
   # different members by key.
   # Always a freeform position, so it carries its members' `nesting` (`aspectType`, above).
   gatedFreeformElem =
-    cnf: nesting:
-    gatedFreeformElemOver cnf nesting [
-      (aspectTypeAt cnf nesting)
-      (aspectTypeAt (extendCnf cnf { closedKeys = false; }) nesting)
+    keyLaws: cnf: nesting:
+    gatedFreeformElemOver keyLaws cnf nesting [
+      (aspectTypeAt keyLaws cnf nesting)
+      (aspectTypeAt keyLaws (extendCnf cnf { closedKeys = false; }) nesting)
     ];
   gatedFreeformElemOver =
-    cnf: nesting: alternatives:
-    mkUnion "gatedFreeformKey" cnf {
+    keyLaws: cnf: nesting: alternatives:
+    mkUnion "gatedFreeformKey" keyLaws cnf {
       inherit alternatives;
       minted = { inherit nesting; };
-      recarry = c: gatedFreeformElemOver cnf nesting c.alternatives;
-      rebuild = c: gatedFreeformElem c nesting;
+      recarry = c: gatedFreeformElemOver keyLaws cnf nesting c.alternatives;
+      rebuild = laws: c: gatedFreeformElem laws c nesting;
       dispatch =
         loc: defs:
         let
@@ -1612,15 +1617,15 @@ let
   # bare module stamped as a module (`stampUnnamed`). A
   # node's value is a reference and passes through as itself.
   includesElemType =
-    cnf:
-    includesElemTypeOver cnf [
+    keyLaws: cnf:
+    includesElemTypeOver keyLaws cnf [
       # Default OFF: the bare module is absorbed AS A MODULE. The aspect submodule reads an
       # attrset def as config (gen-merge `types.submodule`, as nixpkgs), which would make
       # `imports` a freeform key and drop the imported content, so the def is handed over as a
       # function module, which the submodule reads as a module. It is an unnamed declaration like
       # any other, so it is stamped at its declared site (`stampUnnamed`'s module arm). An authored
       # `id` beside its `imports` refuses here, before the wrap hides it, as at the other members.
-      (includeEntryCoerced (aspectSubmodule cnf) (
+      (includeEntryCoerced (aspectSubmodule keyLaws cnf) (
         d:
         if d.value ? id then
           throw (
@@ -1634,9 +1639,9 @@ let
         else
           stampUnnamed (d // { value = _: d.value; })
       ))
-      (includeAspectOrFn cnf)
-      (includeEntryCoercedAt includeSite (aspectSubmodule cnf) stampIncludeSite)
-      (includeEntryCoerced (aspectSubmodule cnf) restampCopy)
+      (includeAspectOrFn keyLaws cnf)
+      (includeEntryCoercedAt includeSite (aspectSubmodule keyLaws cnf) stampIncludeSite)
+      (includeEntryCoerced (aspectSubmodule keyLaws cnf) restampCopy)
     ];
   # A guard record placed at an include position is an ANONYMOUS DECLARATION, keyed at its declaration
   # address, qualified for a labelled source. It is routed through the include member that
@@ -1644,13 +1649,13 @@ let
   # the tree's own record. Without an address (a called fold) it keeps the merge loc, as `stampUnnamed`
   # leaves an unaddressed element unstamped.
   placedGuardMember =
-    cnf:
+    keyLaws: cnf:
     let
       inner = merge.submodule {
         options.guard = merge.mkOption { type = merge.types.raw; };
         options.site = merge.mkOption { type = merge.types.raw; };
       };
-      vocab = keyVocab cnf (builtins.attrNames ((aspectSubmodule cnf).getSubOptions [ ])) // {
+      vocab = keyVocab cnf (builtins.attrNames ((aspectSubmodule keyLaws cnf).getSubOptions [ ])) // {
         nesting = null;
       };
       t = includeEntryCoerced inner (
@@ -1719,14 +1724,14 @@ let
     && builtins.isList ((v.meta or { }).loc or null)
     && !(builtins.elem "includes" (builtins.tail v.meta.loc));
   includesElemTypeOver =
-    cnf: alternatives:
+    keyLaws: cnf: alternatives:
     let
       # once per type, never once per guard record: the member reads the cnf alone
-      placed = placedGuardMember cnf;
+      placed = placedGuardMember keyLaws cnf;
     in
-    mkUnion "includesElem" cnf {
+    mkUnion "includesElem" keyLaws cnf {
       inherit alternatives;
-      recarry = c: includesElemTypeOver cnf c.alternatives;
+      recarry = c: includesElemTypeOver keyLaws cnf c.alternatives;
       rebuild = includesElemType;
       dispatch =
         loc: defs:
@@ -1850,7 +1855,7 @@ let
     else
       v;
 
-  withLaws = make: cnf: make (cnf // { keyLaws = keyLawsOf cnf; });
+  withLaws = make: cnf: make (keyLawsOf cnf) cnf;
   keyLawsOf =
     cnf:
     builtins.mapAttrs (
@@ -2137,9 +2142,9 @@ let
   # payload module beside the keyed core, so two declarations' lists concatenate.
   # `nesting` is the aspect's own position (`aspectType`, above): its freeform slot's elements are
   # anchored at this aspect's loc when it is declared, and inherit its anchor, `deep`, when it is not.
-  aspectSubmodule = cnf: aspectSubmoduleAt cnf null;
+  aspectSubmodule = keyLaws: cnf: aspectSubmoduleAt keyLaws cnf null;
   aspectSubmoduleAt =
-    cnf: nesting:
+    keyLaws: cnf: nesting:
     let
       ks = cnf.keySemantics;
       # categoryOf e : "class" | "channel" | "facet" | null — the TOTAL classifier the option
@@ -2204,7 +2209,7 @@ let
         ) null null).payload;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
       # Built once per cnf: it reads neither the aspect's path nor its name nor its definitions.
-      fullIncludes = t.listOf (includesElemType cnf);
+      fullIncludes = t.listOf (includesElemType keyLaws cnf);
       # `meta` keeps a type in both modules: a nested option (`options.meta.<name>`) is admitted only
       # where every declaration of `meta` states one.
       meta = merge.submodule {
@@ -2232,7 +2237,9 @@ let
                 deep = true;
               };
         in
-        aspectsUnderWith (if cnf.closedKeys then gatedFreeformElem cnf below else aspectTypeAt cnf below);
+        aspectsUnderWith (
+          if cnf.closedKeys then gatedFreeformElem keyLaws cnf below else aspectTypeAt keyLaws cnf below
+        );
     in
     merge.submodule (
       [
@@ -2589,16 +2596,16 @@ let
           );
       };
     };
-  aspectsRoot = cnf: aspectsRootWith (aspectType cnf);
+  aspectsRoot = keyLaws: cnf: aspectsRootWith (aspectType keyLaws cnf);
 
   # Top-level aspect container. Provides fixpoint: aspects can reference siblings.
   # Freeform is `aspectsRoot` (re-rooting) so nested identity is container-relative (A-IDENT 2b).
   aspectsType =
-    cnf:
+    keyLaws: cnf:
     merge.submodule (
       { config, ... }:
       {
-        freeformType = aspectsRoot cnf;
+        freeformType = aspectsRoot keyLaws cnf;
         config._module.args.aspects = config;
       }
     );
