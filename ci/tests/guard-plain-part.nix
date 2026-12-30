@@ -288,6 +288,18 @@ in
       expr = both (when: discovered when { q = genMerge.mkIf false { next = fault; }; });
       expected = twice listedThrowing;
     };
+    test-unselected-lost-leaf-is-listed = {
+      expr = both (
+        when:
+        discovered when {
+          q = genMerge.mkMerge [
+            (genMerge.mkDefault fault)
+            (genMerge.mkForce { nixos.m = [ "w" ]; })
+          ];
+        }
+      );
+      expected = twice listedThrowing;
+    };
     test-unselected-description-is-listed = {
       expr = both (when: discovered when { description = fault; });
       expected = twice listed';
