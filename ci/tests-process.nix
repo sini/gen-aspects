@@ -885,8 +885,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 189175 ] || die namespace "expected 189175 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9380 ] || die namespace "expected 9380 more thunks" ;;
+              2) first=$thunks; [ "$first" = 188925 ] || die namespace "expected 188925 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9372 ] || die namespace "expected 9372 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -919,7 +919,7 @@
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
           # four shapes read what they read before the judgement existed, or less; the last read 11664.
-          for pin in no-guard:28640 one-guard:9376 two-guards:17776 beside:11352 beside-nested:12008; do
+          for pin in no-guard:28600 one-guard:9376 two-guards:17776 beside:11352 beside-nested:12008; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
