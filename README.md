@@ -411,9 +411,10 @@ aspects = gen-aspects.lib;
   nixos = { user, env, config, ... }: { … };
   ```
 
-  Under `nodeKinds = [ "host" "user" "env" ]` the same module gives nothing on every host without an `env`, and nothing says so: the list says that `env` is a kind, and there is no entity of it. That holds on a host whose user `ann` binds an `env` of its own too. The cure is `env = false`: there the module is delivered for each user, and `env` refuses where it is read, since a value bound below the reader is not read from above. The answer is one for a function in a plain aspect and for one inside a function. Three edges of it:
+  Under `nodeKinds = [ "host" "user" "env" ]` the same module gives nothing on every host without an `env`, and nothing says so: the list says that `env` is a kind, and there is no entity of it. That holds on a host whose user `ann` binds an `env` of its own too. The cure is `env = false`: there the module is delivered for each user, and `env` refuses where it is read, since a value bound below the reader is not read from above. The answer is one for a function in a plain aspect and for one inside a function. Four edges of it:
 
-  - A name with a default is no demand: the module is delivered where the reader stands, with the default.
+  - A name with a default is no demand: its absence decides nothing, and the module takes the default. The kinds without a default still decide who gets it, so `{ user ? D, vm, ... }` on a host with two vms is delivered once for each vm.
+  - Mark an entity's own kind `true`. Marked `false`, a name that is some entity's `key` contradicts the records: where one entity the module fans out to has such an entity and another has none, only the copies that lack the fewest names are delivered, and the others are left out without a word.
   - A module that names kinds whose entities stand beside each other (`{ user, vm, ... }` on a host with both) asks for their product, which no entity holds. Its class is refused by name (`class-kinds-separated`). The product takes one entity of every kind the module names, all agreeing on the entities above them: `{ user, dot, vm, ... }` has one where a user has a `dot` and the host has a `vm`. Where it has no member the module gives nothing: no `vm` on the host, a `dot` only on another host, or, at a cluster, `{ host, user, vm, ... }` when no host has both.
   - An argument that the class's own module system has, in `specialArgs` or `_module.args`, is read there. This holds for an argument only: a kind that is missing gives nothing all the same.
 
