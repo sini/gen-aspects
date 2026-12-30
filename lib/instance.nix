@@ -213,7 +213,7 @@ let
           file = value.meta.file or "<unknown-file>";
         } fired.value;
         inherit (fired) scope;
-        inherit formals;
+        inherit formals fired;
         ${if carrier then "ranks" else null} = fired.ranks;
       };
   instancesForRecord = prelude.door {
@@ -788,6 +788,7 @@ let
             if as ? unlisted then
               m
               // {
+                unlisted = true;
                 entry = m.entry // {
                   includes = [ ];
                 };
@@ -827,6 +828,7 @@ let
             params
             fired
             ;
+          minted = i;
           parts = if mayHold then partsOf [ ] sites (i.entry.includes or [ ]) else [ ];
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
@@ -1212,7 +1214,14 @@ let
                         inherit loc;
                         inherit (q) absent;
                         m =
-                          vertexOf holder.aspect (i // { inherit entry; })
+                          vertexOf holder.aspect
+                            (
+                              i
+                              // {
+                                inherit entry;
+                                finishClass = classEntry q filled;
+                              }
+                            )
                             (handedOn (i // { formals = removeAttrs i.formals q.absent; }) q.t)
                             (core.partSites holder.aspect entry)
                             true
@@ -1251,6 +1260,7 @@ let
         m
         // {
           entry = classEntry q filled m.entry;
+          finishClass = classEntry q filled;
           tuple = {
             sources = removeAttrs m.tuple.sources absent;
             context = removeAttrs m.tuple.context absent;
@@ -2163,26 +2173,64 @@ let
             builtins.groupBy (m: m.aspect) ms
           );
       reaches = builtins.mapAttrs (_: groupIds) final.edges;
-      # per reading node: the nested edges of every vertex it reaches, built at the meet
-      nestedAt = builtins.mapAttrs (
+      # Keep every arrival, including a second route to an already expanded id.
+      childrenAt = builtins.mapAttrs (
         n: ks:
         let
-          inner = builtins.groupBy (h: h.holder) final.inner.${n};
+          inner = builtins.groupBy (h: h.holder) (final.inner.${n} or [ ]);
         in
-        if final.inner == { } then
-          builtins.mapAttrs (_: k: groupIds k.children) ks
-        else
-          builtins.mapAttrs (
-            id: k:
-            if !(inner ? ${id}) then
-              groupIds k.children
-            else
-              let
-                es = groupIds (k.children ++ builtins.concatMap (h: map (x: x.m) h.made) inner.${id});
-              in
-              if openAt.${n} ? ${id} then removeAttrs es [ final.seen.${id}.aspect ] else es
-          ) ks
+        builtins.mapAttrs (
+          id: k:
+          if !(inner ? ${id}) then
+            k.children
+          else
+            let
+              all = k.children ++ builtins.concatMap (h: map (x: x.m) h.made) inner.${id};
+            in
+            if openAt.${n} ? ${id} then builtins.filter (x: x.aspect != final.seen.${id}.aspect) all else all
+        ) ks
       ) final.kids;
+      nestedAt = builtins.mapAttrs (_: builtins.mapAttrs (_: groupIds)) childrenAt;
+      arrivals = builtins.groupBy (m: m.id) (
+        builtins.concatMap (
+          n:
+          let
+            roots = final.edges.${n};
+            children = key: childrenAt.${n}.${key} or [ ];
+            keys = map (m: {
+              key = m.id;
+            });
+            expanded = builtins.genericClosure {
+              startSet = keys roots;
+              operator = x: keys (children x.key);
+            };
+          in
+          roots ++ builtins.concatMap (x: children x.key) expanded
+        ) nodeNames
+      );
+      public =
+        id: m:
+        let
+          i = m.minted or { };
+          v = m.fired.value;
+          exposed = i.fired.project {
+            tuples = map (a: a.fired.t) (arrivals.${id} or [ ]);
+            path = m.fired.loc;
+            carrier = v ? fragments;
+          };
+          placed = labelEntry cnf {
+            loc = v.meta.loc or [ "<instance>" ];
+            file = v.meta.file or "<unknown-file>";
+          } exposed.value;
+          listed = if i.unlisted or false then placed // { includes = [ ]; } else placed;
+        in
+        if !(i.fired.keyed or false) then
+          m
+        else
+          {
+            entry = (m.finishClass or (i.finishClass or (x: x))) listed;
+            inherit (exposed) scope;
+          };
       # The holders whose parts are decided at some node.
       servedParts = set (
         builtins.concatMap (
@@ -2250,11 +2298,8 @@ let
     in
     builtins.seq containmentChecked {
       vertices = builtins.mapAttrs (id: m: {
-        inherit (m)
-          formals
-          entry
-          scope
-          ;
+        inherit (m) formals;
+        inherit (public id m) entry scope;
         ${if m.parts != [ ] && servedParts ? ${id} then "parts" else null} = true;
       }) final.seen;
       instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
@@ -2320,7 +2365,11 @@ in
     instanceOptions (
       o:
       instanceRecord (
-        r: value: removeAttrs (mintAt (o.scope or { }) r.aspect r.context r.sources value) [ "ranks" ]
+        r: value:
+        removeAttrs (mintAt (o.scope or { }) r.aspect r.context r.sources value) [
+          "ranks"
+          "fired"
+        ]
       )
     )
   );
@@ -2416,7 +2465,7 @@ in
   # both worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
-  # entry reads only its own scope's or vertex's tuples, so the restriction property below holds. A
+  # decline reads only its own scope's or vertex's tuples. A
   # function written at a class key is decided by names (`classAsks`), so with no edge it is declined.
   #
   # FAN-OUT (design §3; ruling 7, T1). `admits` decides whether a tuple can mint at all: a
@@ -2452,8 +2501,9 @@ in
   # the declaration, an edge `nestedAt.<node>.<iid>.<aspect>` of its holder, minted where its named spelling
   # is: for each entity the holder is reached with at that node, else for each descendant it crosses to,
   # else for nobody. A holder with an undecided part lists none and declines none, so the reader refuses
-  # it. A function that reads only what the instance takes stays content. At a NESTED KEY, which no reader delivers, a function still fires in place, so there the
-  # published `entry` holds what the least reaching node was handed.
+  # it. A function that reads only what the instance takes stays content. At a NESTED KEY, the bare entry
+  # can give only one answer. Its surviving readers must agree on each free source the function
+  # reads. A missing required source or a disagreement refuses at the field, never at the id.
   #
   # WHAT IS MINTED WHERE. A first-order guard is minted where its condition holds at the tuple's
   # context (`holdsAt`), keyed on its derived reads (den-hoag-lwbb1). A sealed or foreign include site
@@ -2488,7 +2538,8 @@ in
   # pass, of the least reaching identifier under string order (spec §2.5, obligation 2). Equal ids
   # mean equal formals, so the same source per received key, so the same `suppliers` value: the
   # contributions are one declaration applied to one input, identical by construction, and the order
-  # picks among identical values. No content rule is exercised (ADR-0016 OPEN 2.C is not reached).
+  # picks among identical structural values. A nested field uses all surviving reader tuples.
+  # No content rule is exercised (ADR-0016 OPEN 2.C is not reached).
   #
   # THE DOORS, each a catchable `throw` naming the node, containment entity or include position:
   # a placed guard has no node at a repeated sighting of a named include; the input is not
@@ -2510,9 +2561,9 @@ in
   # instance, one attribute lookup per (tuple, key), the static walk per node, the members'
   # classification once per DECLARATION, and per vertex only its `deferred` positions. Two routes: the whole relation is O(Σ reach) over every handed scope,
   # and a reader of one node pays all of it, the price of sharing a vertex across nodes; handed ONE
-  # scope, it is O(reach(n)), constant in N. The RESTRICTION PROPERTY: the relation handed a subset of
-  # the scopes equals the whole relation's slice for them, because a scope's values derive from its
-  # own sources through `suppliers` and never from which other scopes are handed.
+  # scope, it is O(reach(n)), constant in N. Restriction applies to structural reach. Dropping a
+  # reader can change a shared entry's nested fields. The first marked read indexes arrivals once
+  # for the relation. Only readers of that vertex participate in a field's source check.
   #
   # THE STEPS (den-hoag-7gp66 P2 L5, rules 4 and the keyed-record ruling): the aspect tree is
   # configuration (the registry the relation resolves against, built once when partially applied);
