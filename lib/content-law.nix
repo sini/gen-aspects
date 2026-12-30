@@ -4,31 +4,31 @@
   prelude,
   merge,
   classContentType,
+  kindOf,
   orEmpty,
   # merges survivors that are not all plain attrsets: `anything` where they are served
   leaf,
 }:
 let
-  # A guard carrier's content law over its survivors: the position's DECLARED law (ADR-0039, T4 the
-  # reference; Artemis 01MAGVJFBS), read from first-order facts the carrier holds (`meta.classKeys`,
-  # `meta.declared`; lib/types.nix `mkGuardCarrier`). Over plain-attrset survivors, per key:
-  # - a class key folds by the class's declared type (`classContentType`), so its survivors stay
-  #   separate module definitions, each with its own `_file`, as T4's do;
-  # - `includes` folds by `listOf raw`, which concatenates; elements are carried as written;
-  # - any other declared key (a channel, a facet, `meta`, ...) folds by `anything`, unchanged: its
-  #   payload is not an aspect position, whatever key names it holds;
-  # - an undeclared key is a nested aspect position (the freeform slot) and folds by this same law.
-  # Survivors that are not all plain attrsets (a scalar or list body, a construction carrying
-  # `__mint`, a mix) take `leaf` whole.
-  # Order matches T4 at DEPTH-0 class keys only. Known gaps, unmoved from main: class keys at a
-  # nested position, `includes` across fragments, typed channel/facet lists and `mkBefore`/`mkAfter`
-  # on a typed fragment's `includes` reach their fold in an order T4 does not use.
+  # Property discharge precedes the consumer's read of a definition's file.
+  asDefinition =
+    file: v:
+    if (v._type or null) == "if" then
+      merge.mkIf v.condition (asDefinition file v.content)
+    else if (v._type or null) == "merge" then
+      merge.mkMerge (map (asDefinition file) v.contents)
+    else
+      merge.mkDefinition {
+        inherit file;
+        value = v;
+      };
   includesType = merge.types.listOf merge.types.raw;
   contentLaw =
-    classKeys: declared:
+    meta:
     let
-      law =
-        loc: defs:
+      # Nested freeform positions reverse module order at each level.
+      lawAt =
+        flip: loc: defs:
         if
           builtins.all (d: builtins.isAttrs d.value) defs
           && !((builtins.head defs).value ? __mint && builtins.all (d: d.value ? __mint) defs)
@@ -38,6 +38,7 @@ let
               k:
               let
                 at = loc ++ [ k ];
+                kd = kindOf meta k;
                 ds = builtins.concatMap (
                   d: if d.value ? ${k} then [ (d // { value = d.value.${k}; }) ] else [ ]
                 ) defs;
@@ -45,14 +46,27 @@ let
               {
                 name = k;
                 value =
-                  if builtins.elem k classKeys then
-                    merge.mergeDefs at classContentType (prelude.reverseList ds)
-                  else if k == "includes" then
-                    merge.mergeDefs at includesType ds
-                  else if builtins.elem k declared then
-                    merge.mergeDefs at merge.types.anything ds
+                  if kd == "class" then
+                    merge.mergeDefs at classContentType ds
+                  else if kd == "includes" then
+                    merge.mergeDefs at includesType (if flip then prelude.reverseList ds else ds)
+                  else if kd == "typed" then
+                    merge.mkMerge (map (d: asDefinition d.file d.value) ds)
+                  else if kd == "raw" then
+                    merge.mergeDefs at merge.types.raw ds
+                  else if kd == "str" then
+                    merge.mergeDefs at merge.types.str ds
+                  else if kd == "written" then
+                    throw "gen-aspects: the option `${merge.showOption at}' is written by the aspect type; remove the definition."
+                  else if kd == "module" then
+                    {
+                      imports = map (d: {
+                        _file = d.file;
+                        config.${k} = d.value;
+                      }) (prelude.reverseList ds);
+                    }
                   else
-                    merge.mergeDefs at self (orEmpty k ds);
+                    merge.mergeDefs at (if flip then selfF else selfT) (orEmpty k (prelude.reverseList ds));
               }
             ) (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) defs))
           )
@@ -90,22 +104,26 @@ let
           under v
         else
           [ v ];
-      self = merge.types.defineType {
-        name = "aspectGuardContent";
-        mergeDefs =
-          loc: defs:
-          let
-            ds = builtins.concatMap (
-              d:
-              if builtins.isAttrs d.value && d.value ? _type then
-                map (v: d // { value = v; }) (pushDown loc d.value)
-              else
-                [ d ]
-            ) defs;
-          in
-          if ds == [ ] then { } else law loc ds;
-      };
+      selfT = nested true;
+      selfF = nested false;
+      nested =
+        flip:
+        merge.types.defineType {
+          name = "aspectGuardContent";
+          mergeDefs =
+            loc: defs:
+            let
+              ds = builtins.concatMap (
+                d:
+                if builtins.isAttrs d.value && d.value ? _type then
+                  map (v: d // { value = v; }) (pushDown loc d.value)
+                else
+                  [ d ]
+              ) defs;
+            in
+            if ds == [ ] then { } else lawAt flip loc ds;
+        };
     in
-    law;
+    lawAt true;
 in
 contentLaw

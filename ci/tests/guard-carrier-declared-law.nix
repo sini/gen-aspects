@@ -1,19 +1,4 @@
-# A guard carrier's survivors fold by the position's DECLARED law (lib/guard.nix `contentLaw`; ADR-0039,
-# Artemis 01MAGVJFBS): a class key by its declared type, `includes` by its `listOf`, any other declared
-# key by `anything`, an undeclared key (a nested aspect position) by the same law one level down.
-#
-# ★ THE REFERENCE IS T4, RUN IN THE CELL: the same modules with no guard, through the aspect type. Each
-# cell holds both sides, `carrier` and `t4`, read with one selector.
-#
-# GATING: a declared channel's payload is not an aspect position, whatever key names it holds (RED: the
-# `builtins.elem k declared` arm removed from `contentLaw`, the payload's `classOne` folded as class
-# content); depth-0 class keys reach their declared type in T4's order and with T4's files (RED: the
-# `reverseList` on a class key's definitions removed).
-#
-# KNOWN GAPS, pinned as they stand so that a repair reds the cell and moves it to the gating set: nested
-# class order, `includes` order across fragments, and a throwing sibling forced when a class key is read.
-# Two more are recorded beside the law in lib/guard.nix and not pinned here: typed channel/facet list
-# order, and `mkBefore`/`mkAfter` on a typed fragment's `includes`.
+# Compare fired and unguarded definitions at the same aspect position.
 {
   lib,
   aspects,
@@ -120,8 +105,7 @@ in
         };
       };
     };
-    # KNOWN GAP: a class key at a nested position folds in the reverse of T4's order.
-    test-known-gap-nested-class-order = {
+    test-nested-class-order-and-files-are-t4s = {
       expr = {
         order = cell (xOf [
           "sub"
@@ -135,8 +119,8 @@ in
       expected = {
         order = {
           carrier = [
-            2
             1
+            2
           ];
           t4 = [
             1
@@ -145,8 +129,8 @@ in
         };
         files = {
           carrier = [
-            "m1.nix, via option dup.sub.classTwo"
             "m0.nix, via option dup.sub.classTwo"
+            "m1.nix, via option dup.sub.classTwo"
           ];
           t4 = [
             "m0.nix, via option dup.sub.classTwo"

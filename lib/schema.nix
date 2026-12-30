@@ -7,7 +7,8 @@
   merge,
   genSchema,
   aspectType,
-  aspectsRoot,
+  schemaRoot,
+  keyLawsOf,
   mkIsModuleFn,
   aspectPath,
   pathKey,
@@ -143,8 +144,12 @@ let
 in
 {
   mkAspectSchema = cnfDoor prelude "gen-aspects.mkAspectSchema" (
-    cnf:
+    original:
     let
+      aspectsRoot = schemaRoot;
+      cnf = original // {
+        keyLaws = keyLawsOf original;
+      };
       # A collection named for a construction formal would make that formal's key on a kind entry
       # read as a collection, and the door in `mkType` would no longer see it.
       formalCollections = builtins.filter (k: cnf.collections ? ${k}) cnfKeys;
@@ -180,7 +185,7 @@ in
 
       # cnf-closed classification surface: `schema.keyCategory key` reads a key's category against THIS
       # schema's keySemantics (the single-authority read; see lib/types.nix keyCategory).
-      keyCategory = keyCategory cnf;
+      keyCategory = keyCategory original;
 
       # Two options doors (every field optional, the set closed), each a `prelude.door` refusing an
       # unknown field by name at the call rather than inside the type, where a native closed formal
