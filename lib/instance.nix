@@ -538,7 +538,6 @@ let
         tupleOf (edoor y) { sources = removeAttrs c.sources (builtins.attrNames (argsOf y)) // argsOf x; }
         // {
           inherit (c) levels;
-          original = y;
         };
       # THE DERIVED VIEW: identity of x → { <identifier of each descendant> = its tuple }, transitive
       # over `parent`, never entering a marked entity; siblings in identifier order by construction.
@@ -1073,29 +1072,33 @@ let
         s: t: m:
         !(t ? levels) || builtins.all (k: s.bound ? ${k} || m.formals ? ${k}) t.levels;
       triedAt = s: a: builtins.filter (t: crosses s t (mintOne a t)) s.descendants;
-      # A class module can be owed even when the reader cannot supply its argument.
-      # Test the descendant's original tuple for eligibility only. No value from it is handed to the module.
+      # Bind missing arguments at the reader without borrowing a descendant's values.
       owedClass =
         n: s: g:
-        if g == null || !(g ? writtenAtClassKey) || !(builtins.any (d: d ? original) s.descendants) then
+        if g == null || !(g ? writtenAtClassKey) then
           [ ]
         else
           let
             tried = builtins.filter (d: crossesFor s d g) s.descendants;
-            supplied = d: holdsAt d.context g;
-            wouldHold = d: d ? original && supplied dTuple.${d.original};
-            absent = GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) tried) (
-              g // { body = g.condition; }
-            );
-          in
-          if tried == [ ] || builtins.any supplied tried || !(builtins.any wouldHold tried) then
-            [ ]
-          else
-            map (t: {
+            lacking =
+              ts:
+              GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) ts) (
+                g // { body = g.condition; }
+              );
+            here = lacking [ s ];
+            absent = lacking ([ s ] ++ tried);
+            at = t: {
               inherit t absent;
               class = g.writtenAtClassKey;
               reader = n;
-            }) tried;
+            };
+          in
+          if here == [ ] || builtins.any (d: holdsAt d.context g) tried then
+            [ ]
+          else if here == absent then
+            [ (at s) ]
+          else
+            map at (builtins.filter (d: lacking [ d ] == absent) tried);
       classMint =
         a: as: q:
         let

@@ -74,11 +74,6 @@ let
       if r.success then r.value else "refused"
     ) (run options).content;
   table = fn: builtins.mapAttrs (_: env: marks (program fn env)) settings;
-  none = {
-    h = [ "s" ];
-    ann = [ "s" ];
-    bob = [ "s" ];
-  };
   all = {
     h = [
       "ann"
@@ -93,9 +88,6 @@ let
       "bob"
       "s"
     ];
-  };
-  one = all // {
-    bob = [ "s" ];
   };
   double = fn: {
     fns = {
@@ -124,8 +116,8 @@ in
     test-unread = {
       expr = table emits;
       expected = {
-        nobody = none;
-        inherit one;
+        nobody = all;
+        one = all;
         both = all;
         host = all;
       };
@@ -133,14 +125,18 @@ in
     test-read = {
       expr = table consumes;
       expected = {
-        nobody = none;
+        nobody = {
+          h = "refused";
+          ann = "refused";
+          bob = "refused";
+        };
         one = {
           h = "refused";
           ann = [
             "ann-A"
             "s"
           ];
-          bob = [ "s" ];
+          bob = "refused";
         };
         both = {
           h = "refused";
@@ -168,6 +164,55 @@ in
             "s"
           ];
         };
+      };
+    };
+    test-only-the-option-that-reads-the-argument-refuses = {
+      expr =
+        let
+          c =
+            (run {
+              fns.part = atClass (
+                { env, config, ... }: {
+                  marks = [ "ok" ];
+                  other = [ env ];
+                }
+              );
+            }).content.h;
+        in
+        {
+          inherit (c) marks;
+          reads = (builtins.tryEval (builtins.deepSeq c.other true)).success;
+        };
+      expected = {
+        marks = [ "ok" ];
+        reads = false;
+      };
+    };
+    test-default = {
+      expr =
+        (marks (
+          program (
+            {
+              env ? "default",
+              config,
+              ...
+            }:
+            {
+              marks = [ env ];
+            }
+          ) settings.nobody
+        )).h;
+      expected = [
+        "default"
+        "s"
+      ];
+    };
+    test-two-definitions-nobody = {
+      expr = marks ((double consumes) // { env = settings.nobody; });
+      expected = {
+        h = "refused";
+        ann = "refused";
+        bob = "refused";
       };
     };
     test-module-arguments = {
@@ -204,7 +249,10 @@ in
           "ann"
           "second-ann"
         ];
-        bob = [ ];
+        bob = [
+          "bob"
+          "second-bob"
+        ];
       };
     };
     test-two-definitions-read = {
@@ -231,7 +279,7 @@ in
           ];
         }
       );
-      expected = one;
+      expected = all;
     };
   };
 }

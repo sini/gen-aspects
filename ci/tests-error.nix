@@ -1128,6 +1128,24 @@ in
       readsEnv = { env, config, ... }: { marks = [ env ]; };
     in
     {
+      test-plain-class-reads-without-a-supplier =
+        thrown
+          (fixture.run {
+            fns.part = fixture.atClass (
+              {
+                user,
+                env,
+                config,
+                ...
+              }:
+              {
+                marks = [ "${user}-${env}" ];
+              }
+            );
+          }).content.h.marks
+          (
+            exactly "gen-aspects.instancesFor (node 'h'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes `env`, which nothing supplies there. Supply `env` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+          );
       test-plain-class-reads-at-the-asking-host =
         thrown
           (fixture.run {
