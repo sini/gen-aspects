@@ -17,6 +17,8 @@ let
       merge.mkIf v.condition (asDefinition file v.content)
     else if (v._type or null) == "merge" then
       merge.mkMerge (map (asDefinition file) v.contents)
+    else if (v._type or null) == "definition" then
+      v
     else
       merge.mkDefinition {
         inherit file;
