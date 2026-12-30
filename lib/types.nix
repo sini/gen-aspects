@@ -831,6 +831,7 @@ let
       # value stays its raw fragment (`remainderOf`).
       declaredKeys = sub.getSubOptions [ ];
       # the vocabulary a guard placed at this position is judged under
+      keyLaws = keyLawsOf cnf;
       guardVocab = keyVocab cnf (builtins.attrNames declaredKeys) // {
         inherit nesting;
       };
@@ -989,6 +990,7 @@ let
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
             inherit (guardVocab) classKeys declared;
+            inherit keyLaws;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
             files = map (p: p.file) built;
           };
@@ -1169,6 +1171,8 @@ let
               value = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v // {
                 name = prelude.last loc;
                 meta = (v.meta or { }) // {
+                  inherit (guardVocab) classKeys declared;
+                  inherit keyLaws;
                   inherit loc;
                   file = (builtins.head defs).file or "<unknown>";
                 };
@@ -1548,6 +1552,20 @@ let
       checkCategory key cnf.keySemantics.${key}
     else
       null;
+
+  keyLawsOf =
+    cnf:
+    builtins.mapAttrs (
+      _: e:
+      if e.category == "class" then
+        "class"
+      else if e ? option then
+        "typed"
+      else if e.category == "channel" then
+        "raw"
+      else
+        "module"
+    ) (prelude.filterAttrs (_: e: builtins.isAttrs e && e ? category) cnf.keySemantics);
 
   # THE UNDECLARED-KEY JUDGEMENT over raw data (den-hoag-ucgg7): what the aspect type's freeform slot
   # makes of an undeclared key (`gatedFreeformElem`, `orphanLeaf`), stated over a guard body, which the

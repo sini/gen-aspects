@@ -453,11 +453,14 @@ let
     v:
     (G.evalModuleTree { } [
       fSmod
-      {
-        _file = "consumer.nix";
-        config.fS = v;
-      }
+      v
     ]).config.fS;
+  consumeDM =
+    v:
+    (G.evalModuleTree { } [
+      dmMod
+      v
+    ]).config.fDM;
   consumeL =
     v:
     (G.evalModuleTree { } [
@@ -1078,14 +1081,16 @@ let
     # Row 9: 016hl's module-facet cells against T4, the aspect type's own evaluation of the same bodies.
     test-nested-carrier-fragment-delivers-as-t4 = {
       expr = {
-        nestData = show (dmRead (carrierOf [ 1 ] dataB).fDM);
+        nestData = show (dmRead (consumeDM (carrierOf [ 1 ] dataB).fDM));
         nestDataT4 = show (dmRead (plainOf dataB).fDM);
         nestFS = show (consumeS (carrierOf [ 1 ] fsB).fS).a;
         nestFSctl = show (consumeS (carrierOf [ ] fsB).fS).a;
         nestCarrierOne = show (
-          (vM.applyGuard { }
-            (aspEval [ (mod 0 (vM.vocab.always (vM.vocab.always { fS.a = [ "y" ]; }))) ]).dup
-          ).fS or "<absent>"
+          consumeS (
+            (vM.applyGuard { }
+              (aspEval [ (mod 0 (vM.vocab.always (vM.vocab.always { fS.a = [ "y" ]; }))) ]).dup
+            ).fS
+          )
         );
       };
       expected = {
@@ -1099,17 +1104,9 @@ let
           "b"
           "a"
         ];
-        nestFS = [
-          "z"
-          "y"
-          "x"
-        ];
-        nestFSctl = [
-          "z"
-          "y"
-          "x"
-        ];
-        nestCarrierOne.a = [ "y" ];
+        nestFS = (plainOf fsB).fS.a;
+        nestFSctl = (plainOf fsB).fS.a;
+        nestCarrierOne = (plainOf [ { fS.a = [ "y" ]; } ]).fS;
       };
     };
     # Row 10: hjjm2's `bodyIf` delivers as T4. `bodyMerge` is hjjm2's open half: a fragment whose whole
