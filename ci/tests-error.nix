@@ -1117,17 +1117,57 @@ in
           ;
       };
       refusal =
-        n: k: fn:
+        n: k: fn: extra:
         thrown
-          (fixture.run {
-            fns.part = { host, ... }: { includes = [ (fixture.atClass fn) ]; };
-          }).content.${n}.marks
+          (fixture.run (
+            {
+              fns.part = { host, ... }: { includes = [ (fixture.atClass fn) ]; };
+            }
+            // extra
+          )).content.${n}.marks
           (
             exactly "gen-aspects.instancesFor (node '${n}'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
           );
       readsEnv = { env, config, ... }: { marks = [ env ]; };
+      siblingRefusal =
+        part:
+        thrown
+          (fixture.run {
+            fns = { inherit part; };
+            extraNodes.vm = {
+              key = "vm";
+              parent = "h";
+            };
+            nodeKinds = [
+              "cluster"
+              "host"
+              "user"
+              "vm"
+            ];
+          }).content.h.marks
+          (
+            exactly "gen-aspects.instancesFor (node 'h'): class-kinds-separated: aspect `part` writes a function at class key `classOne` that takes `user`, `vm`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind."
+          );
     in
     {
+      test-plain-class-reads-without-a-supplier =
+        thrown
+          (fixture.run {
+            fns.part = fixture.atClass (
+              {
+                user,
+                env,
+                config,
+                ...
+              }:
+              {
+                marks = [ "${user}-${env}" ];
+              }
+            );
+          }).content.h.marks
+          (
+            exactly "gen-aspects.instancesFor (node 'h'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes `env`, which nothing supplies there. Supply `env` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+          );
       test-plain-class-reads-at-the-asking-host =
         thrown
           (fixture.run {
@@ -1147,19 +1187,30 @@ in
           (
             exactly "gen-aspects.instancesFor (node 'h'): class-argument-absent: aspect `part` writes a function at class key `classOne` that takes `env`, which nothing supplies there. Supply `env` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
           );
-      test-at-the-host = refusal "h" "env" readsEnv;
-      test-at-a-user = refusal "ann" "env" readsEnv;
-      test-the-argument-read = refusal "h" "guest" (
-        {
-          env,
-          guest,
-          config,
-          ...
-        }:
-        {
-          marks = [ guest ];
-        }
-      );
+      test-at-the-host = refusal "h" "env" readsEnv { };
+      test-at-a-user = refusal "ann" "env" readsEnv { };
+      test-the-argument-read =
+        refusal "h" "guest"
+          (
+            {
+              env,
+              guest,
+              config,
+              ...
+            }:
+            {
+              marks = [ guest ];
+            }
+          )
+          {
+            nodeKinds = {
+              cluster = true;
+              host = true;
+              user = true;
+              guest = false;
+              env = false;
+            };
+          };
       test-beside-an-entity-held-below = refusal "h" "env" (
         {
           user,
@@ -1169,6 +1220,12 @@ in
         }:
         {
           marks = [ env ];
+        }
+      ) { };
+      test-sibling-kinds = siblingRefusal (fixture.atClass ({ user, vm, ... }: { marks = [ "k" ]; }));
+      test-sibling-kinds-in-a-function = siblingRefusal (
+        { host, ... }: {
+          includes = [ (fixture.atClass ({ user, vm, ... }: { marks = [ user ]; })) ];
         }
       );
     };

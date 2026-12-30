@@ -261,7 +261,7 @@ names only, no entry forced; `den-hoag-erq8j`, `den-hoag-jbddy`, tests
 kinds a marked subset; den-hoag-lwbb1, design Q5: `null` states no set, and `instancesFor` then derives it from its `suppliers`, while `instanceOf` and the
 guard vocabulary refuse an absent coordinate; a list declares its names
 as coordinates that are all node kinds, `[ ]` included, an attrset declares its names and marks an
-node kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). A guard is
+node kind `true`; anything else refuses by name at the public entry, `checkedEntry`, behind the `cnf` door). For a function at a class key, a kind its reader lacks gives nothing and an argument it lacks refuses where it is read (`lib/instance.nix` `classAsks`; README). A guard is
 checked and fired under one set, `D ++ [ "class" "tags" ]` when `D` is not `null`: a read of an
 undeclared coordinate refuses at declaration, and a guard fired under another set refuses
 `one-declared-set`. The NODE KINDS (ADR-0027; a context key IS the name of the node kind it

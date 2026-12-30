@@ -14,19 +14,18 @@
 let
   T = genAlgebra.term genIdentity.hashIdentity;
   src = kind: n: genIdentity.hashIdentity kind [ "name" ] (_: n);
-  keyOf = {
+  baseKeys = {
     c = "cluster";
     h = "host";
     ann = "user";
     bob = "user";
   };
-  parentOf = {
+  baseParents = {
     c = null;
     h = "c";
     ann = "h";
     bob = "h";
   };
-  chainOf = n: if n == null then [ ] else chainOf parentOf.${n} ++ [ n ];
   listOf = genMerge.mkOption {
     type = genMerge.types.listOf genMerge.types.str;
     default = [ ];
@@ -53,18 +52,23 @@ in
       env ? { },
       specialArgs ? { },
       modules ? [ ],
+      extraNodes ? { },
+      nodeKinds ? {
+        cluster = true;
+        host = true;
+        user = true;
+        guest = true;
+        env = false;
+      },
     }:
     let
+      keyOf = baseKeys // builtins.mapAttrs (_: node: node.key) extraNodes;
+      parentOf = baseParents // builtins.mapAttrs (_: node: node.parent) extraNodes;
+      chainOf = n: if n == null then [ ] else chainOf parentOf.${n} ++ [ n ];
       door = import ./closure-door.nix { inherit aspects T; } fns;
       cnf = {
         keySemantics.classOne.category = "class";
-        nodeKinds = {
-          cluster = true;
-          host = true;
-          user = true;
-          guest = true;
-          env = false;
-        };
+        inherit nodeKinds;
         inherit (door) ref;
       };
       tree =

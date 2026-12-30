@@ -896,9 +896,205 @@ let
                 ];
                 ${if builtins.isAttrs v && v ? _file then "_file" else null} = v._file;
               };
+          # A class value that no tuple can take, its kinds being held apart: content that is refused.
+          heldApart =
+            kinds: _: v:
+            if v == null then
+              null
+            else
+              {
+                imports = [
+                  (throw "${rdoor} (node '${n}'): class-kinds-separated: aspect `${aspect}` writes a function at class key `${class}` that takes `${builtins.concatStringsSep "`, `" kinds}`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind.")
+                ];
+              };
         in
         {
-          inherit withAbsent servedByModules;
+          inherit withAbsent;
+          # The entry of a copy `q` (`classAsks`) minted at the tuple `filled`, its class values put behind
+          # the module that takes the absent arguments, or behind the refusal.
+          classEntry =
+            q: filled: entry:
+            entry
+            // builtins.mapAttrs (if q ? apart then heldApart q.apart else servedByModules q.absent filled) (
+              builtins.intersectAttrs (set classKeysHere) entry
+            );
+        };
+      # WHAT A CLASS MODULE DOES WITH A NAME ITS READER LACKS (den-hoag-zdhzk). One decision, for a function at
+      # a class key of a plain aspect (`mintsAt`, `partsAt`) and for one inside a function (`innerAt`).
+      #
+      # A name is a KIND or an ARGUMENT, and the framework's declaration says which (`cnf.nodeKinds`): an
+      # argument is a name declared `false`; every name of a list is a kind; with no declaration, an
+      # argument is a name nobody supplies. A module is content of its class for each entity of the kinds
+      # it takes. So a kind that is lacking is a fan over no entity, and the module gives nothing; an
+      # argument that is lacking is a hole in a module that is delivered, a refusal by name where it is read.
+      classAsks =
+        let
+          isArgument =
+            if cnf.nodeKinds == null then
+              k: !(suppliedNames.names ? ${k})
+            else if builtins.isList cnf.nodeKinds then
+              _: false
+            else
+              k: !(cnf.nodeKinds.${k} or true);
+          # What a module asks for: the names its condition tests. A name it reads under a default is no demand.
+          askOf =
+            g:
+            let
+              names = GT.readsNotTaken cnf { } [ ] (g // { body = g.condition; });
+              sorted = builtins.partition isArgument names;
+            in
+            {
+              inherit names;
+              arguments = sorted.right;
+              kinds = sorted.wrong;
+            };
+          byAspect = builtins.mapAttrs (_: askOf) nodeData;
+          byDefinition = builtins.mapAttrs (_: map (g: if g == null then null else askOf g)) defsOf;
+          # THE DECISION: `[ { t; absent; } … ]`, the tuples a module is handed to, each with the arguments it
+          # lacks there; `[ ]`, for nobody; or one copy `{ t; absent; apart; }` at the reader, whose class is refused.
+          # `own`: the reader's tuples, nearest first; `s` is the last of them and holds the descendants;
+          # `reaches`: whether a descendant is crossed to. A tuple is taken only where it holds every kind,
+          # so no copy has a hole the declaration does not name.
+          copies =
+            ask: own: reaches: s:
+            let
+              found = copiesWith ask.kinds ask.arguments own reaches s.descendants;
+            in
+            if found != [ ] || s.descendants == [ ] then
+              found
+            else if builtins.any (d: d ? original) s.descendants then
+              copiesUnseen ask own reaches s
+            else
+              copiesApart ask reaches s;
+          # The reader's own tuple where it holds the kinds, else the descendants that do; a tuple that lacks
+          # fewer arguments comes first, so an argument somebody holds there is never a hole.
+          copiesWith =
+            kinds: arguments: own: reaches: descendants:
+            let
+              holds = t: builtins.all (k: t.context ? ${k}) kinds;
+              here = builtins.filter holds own;
+              below = builtins.filter (d: holds d && reaches d) descendants;
+            in
+            if arguments == [ ] then
+              map (t: {
+                inherit t;
+                absent = [ ];
+              }) (if here == [ ] then below else [ (builtins.head here) ])
+            else
+              let
+                copy = t: {
+                  inherit t;
+                  absent = builtins.filter (k: !(t.context ? ${k})) arguments;
+                };
+                lacks = q: builtins.length q.absent;
+                fewest =
+                  qs:
+                  let
+                    n = builtins.foldl' (n: q: if lacks q < n then lacks q else n) (lacks (builtins.head qs)) qs;
+                  in
+                  if builtins.length qs < 2 then qs else builtins.filter (q: lacks q == n) qs;
+                first = copy (builtins.head here);
+                nearer = builtins.filter (q: lacks q < lacks first) (map copy below);
+              in
+              if here == [ ] then
+                fewest (map copy below)
+              else if first.absent == [ ] || nearer == [ ] then
+                [ first ]
+              else
+                fewest nearer;
+          # An argument an entity below declares is not seen from the reader (`asReadFrom`). Where one of them
+          # holds everything the module asks for, the module is no fan over nobody: the names none of
+          # the tuples shows are holes, whatever the declaration calls them.
+          copiesUnseen =
+            ask: own: reaches: s:
+            let
+              tried = builtins.filter reaches s.descendants;
+              unseen = builtins.partition (k: builtins.any (d: d.context ? ${k}) tried) ask.kinds;
+              found = copiesWith unseen.right (ask.arguments ++ unseen.wrong) own (_: true) tried;
+            in
+            if
+              builtins.any (
+                d: d ? original && builtins.all (k: dTuple.${d.original}.context ? ${k}) ask.names
+              ) tried
+              && found != [ ]
+            then
+              found
+            else
+              copiesApart ask reaches s;
+          # Kinds whose entities stand beside each other: a fan over their product, which no tuple holds. It is
+          # refused where that product has a member, and gives nothing where it has none.
+          copiesApart =
+            ask: reaches: s:
+            let
+              lacking = builtins.filter (k: !(s.context ? ${k}));
+              apart = lacking ask.kinds;
+            in
+            if
+              cnf.nodeKinds != null
+              && builtins.length ask.kinds > 1
+              && builtins.length apart > 1
+              && builtins.all (k: builtins.any (d: d.context ? ${k}) s.descendants) apart
+              && standTogether apart (builtins.filter reaches s.descendants)
+            then
+              [
+                {
+                  t = s;
+                  absent = lacking ask.names;
+                  inherit apart;
+                }
+              ]
+            else
+              [ ];
+          # Whether one entity of each of `kinds` can be taken from `tried` so that they agree on every entity
+          # above them. `below p` are the sets of kinds that can be taken together under the entity `p` (`""`: the
+          # reader), at most one entity to a kind; each entity is visited once.
+          standTogether =
+            kinds: tried:
+            let
+              keyOf = d: builtins.head d.levels;
+              idOf = d: d.sources.${keyOf d};
+              entitiesHere = set (map idOf tried);
+              under = builtins.groupBy (
+                d:
+                let
+                  up = d.sources.${builtins.elemAt d.levels 1} or "";
+                in
+                if builtins.length d.levels > 1 && entitiesHere ? ${up} then up else ""
+              ) tried;
+              distinct =
+                xs:
+                builtins.attrValues (
+                  builtins.listToAttrs (
+                    map (x: {
+                      name = builtins.toJSON (builtins.attrNames x);
+                      value = x;
+                    }) xs
+                  )
+                );
+              below =
+                p:
+                builtins.foldl' (
+                  taken: ds:
+                  let
+                    more = distinct (builtins.concatMap (d: map (x: x // { ${keyOf d} = null; }) (below (idOf d))) ds);
+                  in
+                  distinct (
+                    taken
+                    ++ builtins.concatMap (
+                      x: map (y: x // y) (builtins.filter (y: builtins.intersectAttrs x y == { }) more)
+                    ) taken
+                  )
+                ) [ { } ] (builtins.attrValues (builtins.groupBy keyOf (under.${p} or [ ])));
+            in
+            builtins.any (x: builtins.all (k: x ? ${k}) kinds) (below "");
+        in
+        {
+          inherit
+            askOf
+            byAspect
+            byDefinition
+            copies
+            ;
         };
       # THE INNER PARTS (den-hoag-m4ows). An instance's entry is a function of its id, so an inner function
       # that reads a coordinate its readers differ in (`alike`) is no content of it: it is an instance of its
@@ -933,9 +1129,9 @@ let
       # where it holds; else for each descendant of the meet it crosses to (`mintsAt`); else, decided FALSE
       # everywhere, for nobody. `open`: null, or why the part has no instance here though something is owed:
       # some condition has no decision (`{ }`), so the reader refuses; or the part is a function written at a
-      # class key (`writtenAtClassKey`, the mark the door's lowering sets) and nothing supplies an argument it
-      # names. That one is content of its class and is delivered: `unsupplied n` are its instances at node n
-      # (`withUnsupplied`). The same function written in `includes` is a part that gives nothing there.
+      # class key (`writtenAtClassKey`, the mark the door's lowering sets) that is owed with an argument absent
+      # (`classAsks`): `unsupplied n` are its instances at node n (`withUnsupplied`). The same function
+      # written in `includes` is a part that gives nothing there.
       innerAt =
         holder: t: meet:
         map (
@@ -971,15 +1167,22 @@ let
             # reach follows the names the part itself writes, never those its holder took (T1); a pattern that
             # reads the whole context writes none
             written = (builtins.fromJSON value.body.id).nested.reads or null;
-            tried = builtins.filter (
+            reaches =
               d:
               crosses meet d {
                 formals = set (if written != null then written else GT.derivedReads cnf d.context value);
-              }
-            ) meet.descendants;
+              };
+            tried = builtins.filter reaches meet.descendants;
+            isClass = value ? writtenAtClassKey;
+            copies = classAsks.copies (classAsks.askOf value) [
+              t
+              meet
+            ] reaches meet;
             mints =
               if holdsHere t then
                 [ (made t) ]
+              else if isClass then
+                map (q: made q.t) (builtins.filter (q: q.absent == [ ]) copies)
               else if holdsHere meet then
                 [ (made meet) ]
               else
@@ -988,74 +1191,40 @@ let
           {
             inherit id mints;
             open =
-              if mints != [ ] then
+              if mints != [ ] || isClass && copies == [ ] then
                 null
-              else if
-                value ? writtenAtClassKey
-                &&
-                  GT.readsNotTaken cnf { } (builtins.attrNames meet.context) (value // { body = value.condition; })
-                  != [ ]
-              then
+              else if isClass then
                 {
                   inherit loc;
-                  # AN ARGUMENT NOTHING SUPPLIES (den-hoag-m4ows). A class module that names one is delivered, and
-                  # the argument is a refusal by name: a module that never reads it is served, one that does is
-                  # refused where it reads it.
                   unsupplied =
                     n:
                     let
-                      # the coordinates the condition asks for that none of these tuples holds; a name the body
-                      # reads under a default is no demand
-                      lacking =
-                        ts:
-                        GT.readsNotTaken cnf { } (builtins.concatMap (t: builtins.attrNames t.context) ts) (
-                          value // { body = value.condition; }
-                        );
                       inherit (argumentDoor n holder.aspect loc scope id value value.writtenAtClassKey)
                         withAbsent
-                        servedByModules
+                        classEntry
                         ;
-                      at =
-                        absent: t:
-                        let
-                          filled = withAbsent absent t;
-                          i = mintAt scope id filled.context filled.sources value;
-                          entry =
-                            i.entry
-                            // builtins.mapAttrs (servedByModules absent filled) (
-                              builtins.intersectAttrs (set classKeysHere) i.entry
-                            );
-                        in
-                        {
-                          inherit loc absent;
-                          m =
-                            vertexOf holder.aspect (i // { inherit entry; })
-                              (handedOn (i // { formals = removeAttrs i.formals absent; }) t)
-                              (core.partSites holder.aspect entry)
-                              true
-                              {
-                                t = filled;
-                                inherit value loc;
-                              };
-                        };
-                      everywhere = lacking (
-                        [
-                          t
-                          meet
-                        ]
-                        ++ tried
-                      );
-                      serves = t: holdsHere (withAbsent everywhere t);
-                      # one for each entity it crosses to, as it is where the argument is supplied
-                      ways =
-                        if serves t then
-                          [ t ]
-                        else if serves meet then
-                          [ meet ]
-                        else
-                          builtins.filter serves tried;
                     in
-                    if ways == [ ] then [ (at (lacking [ meet ]) meet) ] else map (at everywhere) ways;
+                    map (
+                      q:
+                      let
+                        filled = withAbsent q.absent q.t;
+                        i = mintAt scope id filled.context filled.sources value;
+                        entry = classEntry q filled i.entry;
+                      in
+                      {
+                        inherit loc;
+                        inherit (q) absent;
+                        m =
+                          vertexOf holder.aspect (i // { inherit entry; })
+                            (handedOn (i // { formals = removeAttrs i.formals q.absent; }) q.t)
+                            (core.partSites holder.aspect entry)
+                            true
+                            {
+                              t = filled;
+                              inherit value loc;
+                            };
+                      }
+                    ) copies;
                 }
               else if builtins.all (d: decideAt d.context value == false) ([ meet ] ++ tried) then
                 null
@@ -1073,45 +1242,18 @@ let
         s: t: m:
         !(t ? levels) || builtins.all (k: s.bound ? ${k} || m.formals ? ${k}) t.levels;
       triedAt = s: a: builtins.filter (t: crosses s t (mintOne a t)) s.descendants;
-      # A class module can be owed even when the reader cannot supply its argument.
-      # Test the descendant's original tuple for eligibility only. No value from it is handed to the module.
-      owedClass =
-        n: s: g:
-        if g == null || !(g ? writtenAtClassKey) || !(builtins.any (d: d ? original) s.descendants) then
-          [ ]
-        else
-          let
-            tried = builtins.filter (d: crossesFor s d g) s.descendants;
-            supplied = d: holdsAt d.context g;
-            wouldHold = d: d ? original && supplied dTuple.${d.original};
-            absent = GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) tried) (
-              g // { body = g.condition; }
-            );
-          in
-          if tried == [ ] || builtins.any supplied tried || !(builtins.any wouldHold tried) then
-            [ ]
-          else
-            map (t: {
-              inherit t absent;
-              class = g.writtenAtClassKey;
-              reader = n;
-            }) tried;
       classMint =
         a: as: q:
         let
           inherit (q) id value absent;
           loc = value.meta.loc or [ a ];
-          inherit (argumentDoor q.reader a loc { } id value q.class) withAbsent servedByModules;
+          inherit (argumentDoor q.reader a loc { } id value q.class) withAbsent classEntry;
           filled = withAbsent absent q.t;
           m = mintPart a as id value filled;
         in
         m
         // {
-          entry =
-            m.entry
-            // builtins.mapAttrs (servedByModules absent filled) (
-              builtins.intersectAttrs (set classKeysHere) m.entry
-            );
+          entry = classEntry q filled m.entry;
           tuple = {
             sources = removeAttrs m.tuple.sources absent;
             context = removeAttrs m.tuple.context absent;
@@ -1126,20 +1268,27 @@ let
             ms = rivals a p.parts;
           in
           ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
-        else if admits s a then
-          [ (mintOne a s) ]
-        else
+        else if nodeData.${a} ? writtenAtClassKey then
+          # Its condition asks for names and nothing else, so a tuple that lacks none admits it. Where none
+          # does, `classAsks.copies` says who is handed the module with a hole.
           let
-            ordinary = builtins.concatMap (
+            ask = classAsks.byAspect.${a};
+            lacksNone = t: builtins.all (k: t.context ? ${k}) ask.names;
+            served = builtins.concatMap (
               t:
-              let
-                m = mintOne a t;
-              in
-              if admits t a && crosses s t m then [ m ] else [ ]
+              if lacksNone t then
+                let
+                  m = mintOne a t;
+                in
+                if crosses s t m then [ m ] else [ ]
+              else
+                [ ]
             ) s.descendants;
           in
-          if ordinary != [ ] || !(nodeData.${a} ? writtenAtClassKey) then
-            ordinary
+          if lacksNone s then
+            [ (mintOne a s) ]
+          else if served != [ ] then
+            served
           else
             map (
               q:
@@ -1148,9 +1297,21 @@ let
                 // {
                   id = aspectIdOf.${a};
                   value = nodeData.${a};
+                  class = nodeData.${a}.writtenAtClassKey;
+                  reader = n;
                 }
               )
-            ) (owedClass n s nodeData.${a});
+            ) (classAsks.copies ask [ s ] (d: crossesFor s d nodeData.${a}) s)
+        else if admits s a then
+          [ (mintOne a s) ]
+        else
+          builtins.concatMap (
+            t:
+            let
+              m = mintOne a t;
+            in
+            if admits t a && crosses s t m then [ m ] else [ ]
+          ) s.descendants;
       # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
@@ -1221,28 +1382,40 @@ let
           };
           all = builtins.genList (i: i) (builtins.length defs);
           away = builtins.filter (i: !(holdsIn s (builtins.elemAt defs i))) all;
+          # those that lack nothing are among `further`
           owed = builtins.concatMap (
             i:
-            map (
-              q:
-              q
-              // {
-                id = "${whole.id}/definitions/${toString i}";
-                value = v // {
-                  fragments = prelude.imap0 (
-                    j: f:
-                    if i == j then
-                      f
-                    else
-                      {
-                        kind = "unconditional";
-                        body = null;
-                      }
-                  ) v.fragments;
-                };
-              }
-            ) (owedClass n s (builtins.elemAt defs i))
-          ) away;
+            let
+              g = builtins.elemAt defs i;
+            in
+            map
+              (
+                q:
+                q
+                // {
+                  class = g.writtenAtClassKey;
+                  reader = n;
+                  id = "${whole.id}/definitions/${toString i}";
+                  value = v // {
+                    fragments = prelude.imap0 (
+                      j: f:
+                      if i == j then
+                        f
+                      else
+                        {
+                          kind = "unconditional";
+                          body = null;
+                        }
+                    ) v.fragments;
+                  };
+                }
+              )
+              (
+                builtins.filter (q: q.absent != [ ]) (
+                  classAsks.copies (builtins.elemAt classAsks.byDefinition.${a} i) [ s ] (d: crossesFor s d g) s
+                )
+              )
+          ) (builtins.filter (i: (builtins.elemAt defs i) ? writtenAtClassKey) away);
           further = builtins.concatMap (
             t:
             let
@@ -1967,11 +2140,16 @@ let
       # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
       # One of several definitions is judged as a guard of its own, and all of them must be false.
       falseAt = t: a: termGuard nodeData.${a} && decideAt t.context nodeData.${a} == false;
+      # A function written at a class key is decided wherever it was tried (`classAsks`), under the open
+      # world too: with no edge, it is for nobody.
       falseFor =
         s: g:
         g != null
-        && builtins.all (t: decideAt t.context g == false) (
-          [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+        && (
+          g ? writtenAtClassKey
+          || builtins.all (t: decideAt t.context g == false) (
+            [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+          )
         );
       declinedOf =
         edges: s: walked:
@@ -1982,7 +2160,7 @@ let
             if nodeData.${a} ? fragments then
               builtins.all (falseFor s) defsOf.${a}
             else
-              builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
+              nodeData.${a} ? writtenAtClassKey || builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
           )
         ) walked;
       # every entity's record, identity, coordinate and descendant tuple is checked at every call,
@@ -2162,7 +2340,8 @@ in
   # both worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
-  # entry reads only its own scope's or vertex's tuples, so the restriction property below holds.
+  # entry reads only its own scope's or vertex's tuples, so the restriction property below holds. A
+  # function written at a class key is decided by names (`classAsks`), so with no edge it is declined.
   #
   # FAN-OUT (design §3; ruling 7, T1). `admits` decides whether a tuple can mint at all: a
   # first-order guard where its condition holds at the tuple's context (`holdsAt`), and so each
