@@ -48,6 +48,77 @@ let
 in
 {
   flake.tests.reader-fields = {
+    test-deep-carrier-force =
+      cell
+        (run {
+          body.sub = { host, ... }: { deep = user; };
+          second.sub.deep = genMerge.mkForce (f.text "win");
+        }).e.sub.deep.description
+        "win";
+    test-deep-carrier-absent =
+      cell
+        (run {
+          roots.ann = [ "g" ];
+          body.sub = { host, ... }: { deep = { env, ... }: f.text env.name; };
+          second.sub.deep = genMerge.mkForce (f.text "win");
+        }).e.sub.deep.description
+        "win";
+    test-deep-carrier-list =
+      cell
+        (builtins.elemAt
+          (run {
+            body.sub = { host, ... }: {
+              includes = [
+                user
+                (f.text "second")
+              ];
+            };
+            second.sub.description = "b";
+          }).e.sub.includes
+          1
+        ).description
+        "second";
+    test-three-deep-carrier =
+      cell
+        (run {
+          body.sub = { host, ... }: { deep = { host, ... }: { sub = user; }; };
+          second.sub.deep.sub = genMerge.mkForce (f.text "win");
+        }).e.sub.deep.sub.description
+        "win";
+    test-captured-without-reader =
+      let
+        r =
+          (run {
+            open = true;
+            body.includes = [
+              ({ env, ... }: f.text "env")
+              ({ user, ... }: { sub = f.user; })
+            ];
+          }).rel;
+        parts = builtins.filter (v: v.entry ? sub) (builtins.attrValues r.vertices);
+      in
+      cell (builtins.sort builtins.lessThan (map (v: v.entry.sub.description) parts)) [
+        "ann"
+        "bob"
+      ];
+    test-closed-body-stays-cold =
+      let
+        entry =
+          (run {
+            body.sub = { host, ... }: throw "captured body forced";
+          }).e;
+      in
+      cell
+        [ entry.description (builtins.attrNames entry) (aspects.hasClassContent entry.classOne) ]
+        [
+          "outer"
+          [
+            "classOne"
+            "description"
+            "sub"
+          ]
+          true
+        ];
     test-reader-set =
       cell
         [

@@ -2221,6 +2221,7 @@ let
           exposed = i.fired.project {
             tuples = map (a: a.fired.t) (arrivals.${id} or [ ]);
             path = m.fired.loc;
+            owner = m.fired.loc;
             carrier = v ? fragments;
           };
           placed = labelEntry cnf {

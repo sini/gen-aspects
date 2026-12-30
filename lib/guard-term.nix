@@ -980,11 +980,25 @@ let
                   state:
                   let
                     atKey = describePosition res.output pos;
-                    path = state.path ++ atKey.names;
+                    path =
+                      state.path
+                      ++ (
+                        if inner ? writtenAtClassKey && atKey.element then
+                          prelude.init (prelude.init atKey.names) ++ [ inner.writtenAtClassKey ]
+                        else
+                          atKey.names
+                      );
                     registration = (decodeDoorId inner.body.id).nested;
                     captured = registration.sources;
                     tuples = state.tuples;
-                    first = builtins.head tuples;
+                    first =
+                      if tuples == [ ] then
+                        {
+                          sources = { };
+                          context = { };
+                        }
+                      else
+                        builtins.head tuples;
                     domain =
                       if registration.reads != null then
                         registration.reads
@@ -994,7 +1008,11 @@ let
                     required = T.readCtxHeads inner.condition;
                     differs = k: builtins.any (t: (t.sources.${k} or null) != (first.sources.${k} or null)) tuples;
                     absent = k: builtins.elem k required && !(first.sources ? ${k});
-                    bad = if tuples == [ ] then "<reader>" else prelude.findFirst (k: differs k || absent k) null free;
+                    bad =
+                      if tuples == [ ] && (free != [ ] || registration.reads == null && !(inner ? __openDomain)) then
+                        "<reader>"
+                      else
+                        prelude.findFirst (k: differs k || absent k) null free;
                     problem =
                       if tuples == [ ] then
                         "has no surviving reader"
@@ -1002,7 +1020,23 @@ let
                         "needs ${bad} from different suppliers"
                       else
                         "needs ${bad}, which no reader supplies";
-                    failure = throw "gen-aspects.instancesFor: ${showPos path} ${problem}. Put the function in includes for per-reader delivery, or list a separate aspect at the reader for its own entry.";
+                    owner =
+                      xs:
+                      if xs == [ ] || builtins.head xs == "includes" then
+                        [ ]
+                      else
+                        [ (builtins.head xs) ] ++ owner (builtins.tail xs);
+                    target = showPos (
+                      [ (builtins.head state.owner) ] ++ owner (builtins.tail state.owner) ++ [ "includes" ]
+                    );
+                    remedy =
+                      if tuples == [ ] then
+                        "List a separate aspect at a reader that supplies the required arguments."
+                      else if !(differs bad) then
+                        "Supply ${bad} at the reader before using this function."
+                      else
+                        "Put the function in ${target} for per-reader delivery, or list a separate aspect at the reader for its own entry.";
+                    failure = throw "gen-aspects.instancesFor: ${showPos path} ${problem}. ${remedy}";
                     child =
                       if depth + 1 > maxLiftDepth then
                         throw (depthRefusal at pos)
@@ -1022,7 +1056,7 @@ let
                           state
                           // {
                             inherit path;
-                            carrier = false;
+                            carrier = state.carrier && !atKey.insideElement;
                           }
                         )
                       else

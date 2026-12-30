@@ -3611,14 +3611,29 @@ in
       error =
         field: why:
         thrown field (
-          exactly "gen-aspects.instancesFor: ${why}. Put the function in includes for per-reader delivery, or list a separate aspect at the reader for its own entry."
+          exactly "gen-aspects.instancesFor: ${why}. Put the function in g.includes for per-reader delivery, or list a separate aspect at the reader for its own entry."
         );
     in
     {
       test-ambiguous = error f.ambiguous.e.sub "g.sub needs user from different suppliers";
       test-before-body = error f.guarded.e.sub "g.sub needs user from different suppliers";
       test-deep = error f.deep.e.sub.deep "g.sub.deep needs user from different suppliers";
-      test-absent = error f.absent.e.sub "g.sub needs user, which no reader supplies";
+      test-absent = thrown f.absent.e.sub (
+        exactly "gen-aspects.instancesFor: g.sub needs user, which no reader supplies. Supply user at the reader before using this function."
+      );
+      test-missing-env = thrown (f.run { body.sub = { env, ... }: f.text env.name; }).e.sub (
+        exactly "gen-aspects.instancesFor: g.sub needs env, which no reader supplies. Supply env at the reader before using this function."
+      );
+      test-authored-class = error (builtins.head
+        (f.run {
+          body.sub.includes = [
+            {
+              writtenAtClassKey = "classOne";
+              fn = { user, ... }: { marks = [ user.tag ]; };
+            }
+          ];
+        }).e.sub.includes
+      ) "g.sub.classOne needs user from different suppliers";
       test-inside-listed-function =
         let
           nested = f.run { body.includes = [ ({ host, ... }: { sub = f.user; }) ]; };
