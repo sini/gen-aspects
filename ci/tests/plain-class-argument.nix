@@ -494,6 +494,74 @@ in
           ];
         };
       };
+    # A class module that is for nobody is DECLINED under the open world too, where its condition alone is
+    # undecided (`env` is a name nobody supplies): a reader of a reach in neither list refuses it. One that is
+    # delivered is an edge. `twice`: the aspect defined twice, each definition judged for itself.
+    test-for-nobody-is-declined-in-the-open-world =
+      let
+        lists =
+          fn: twice:
+          let
+            r =
+              (run {
+                fns = {
+                  part = atClass fn;
+                  again = atClass fn;
+                };
+                definitions =
+                  nodes: [ { inherit (nodes) part; } ] ++ (if twice then [ { part = nodes.again; } ] else [ ]);
+                at = [ "ann" ];
+                env.bob = "B";
+                nodeKinds = null;
+              }).relation;
+          in
+          {
+            declined = r.declined.reaches.ann;
+            edges = builtins.attrNames r.reaches.ann;
+          };
+        forNobody =
+          {
+            env,
+            pet,
+            config,
+            ...
+          }:
+          {
+            marks = [ "k" ];
+          };
+        delivered =
+          {
+            user,
+            pet,
+            config,
+            ...
+          }:
+          {
+            marks = [ "k" ];
+          };
+        declined = {
+          declined = [ "part" ];
+          edges = [ ];
+        };
+        edge = {
+          declined = [ ];
+          edges = [ "part" ];
+        };
+      in
+      {
+        expr = [
+          (lists forNobody false)
+          (lists forNobody true)
+          (lists delivered false)
+          (lists delivered true)
+        ];
+        expected = [
+          declined
+          declined
+          edge
+          edge
+        ];
+      };
     test-unread = {
       expr = table emits;
       expected = {
