@@ -183,6 +183,67 @@ let
 in
 {
   flake.tests.instantiation-edge = {
+    test-row-uses-the-same-mint-and-nested-edges = {
+      expr = builtins.mapAttrs (n: row: {
+        inherit (row) reaches nestedAt declined;
+        origin = row.instantiates;
+        entries = builtins.mapAttrs (_: v: v.entry.description) row.vertices;
+        classified = builtins.attrNames row.sites;
+      }) r.byNode;
+      expected = builtins.mapAttrs (
+        n: _:
+        let
+          e = builtins.head r.reaches.${n}.e;
+          ids = [ e ] ++ r.nestedAt.${n}.${e}.q;
+          keep = builtins.listToAttrs (
+            map (id: {
+              name = id;
+              value = true;
+            }) ids
+          );
+        in
+        {
+          reaches = r.reaches.${n};
+          nestedAt = r.nestedAt.${n};
+          declined = {
+            reaches = r.declined.reaches.${n};
+            nestedAt = r.declined.nestedAt.${n};
+          };
+          origin = builtins.intersectAttrs keep r.instantiates;
+          entries = builtins.mapAttrs (_: v: v.entry.description) (builtins.intersectAttrs keep r.vertices);
+          classified = builtins.attrNames keep;
+        }
+      ) rScopes;
+    };
+    test-a-row-leaves-an-unrelated-list-cold =
+      let
+        x =
+          aspects.instancesFor { }
+            (place {
+              north = g (has "host") { description = "ok"; };
+              south.includes = throw "unrelated list";
+            })
+            {
+              inherit suppliers;
+              containment = { };
+            }
+            {
+              a = at "h1" [ "north" ];
+              b = at "h2" [ "south" ];
+            };
+      in
+      {
+        expr = [
+          (builtins.length x.byNode.a.reaches.north)
+          (refuses x.byNode.b.reaches)
+          (refuses x.reaches)
+        ];
+        expected = [
+          1
+          true
+          true
+        ];
+      };
     # A1/A2. A sound field reads beside one that refuses, and the relation's edges survive it. RED
     # (whole-body resolveTerm in fireScoped): `fine`, `reaches` and `nested` all refuse.
     test-sound-field-reads-beside-a-refusing-one = {
@@ -323,6 +384,7 @@ in
       };
       expected = {
         fields = [
+          "byNode"
           "containment"
           "declined"
           "innermost"

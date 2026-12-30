@@ -826,9 +826,8 @@ rec {
               expectList (memberDoor id) "includes" (declValue id v "`includes`" inc)
             )
           );
-      declOf = builtins.mapAttrs declInfo (
-        prelude.filterAttrs (_: isGuardLeaf) walkNodeData // builtins.mapAttrs (_: g: g.value) anonGuards
-      );
+      registered = builtins.mapAttrs declInfo (prelude.filterAttrs (_: isGuardLeaf) walkNodeData);
+      declOf = registered // builtins.mapAttrs (id: g: declInfo id g.value) anonGuards;
 
       # A whole value's include sites: a node's, or an applied instance body's (`includeSitesOfInstance`).
       # `id` names the value in a refusal only. A guard leaf's are its declaration's members.
@@ -843,25 +842,26 @@ rec {
       # AN INSTANCE'S SITES, read through its `instantiates` edge: the declaration's members, with each
       # `deferred` one classified at its own position of the instance's fired `includes` (only that
       # element is forced), or the whole fired `includes` where the declaration is `whole`.
-      instanceSites =
-        a: entry:
+      instanceSites = a: instanceSitesFor (registered.${a} or declOf.${a}) a;
+      placedSites = a: v: instanceSitesFor (declInfo a v) a;
+      instanceSitesFor =
+        d: a: entry:
         let
-          d = declOf.${a};
           key = entry.key or a;
         in
         if d.whole then
-          sitesOf recAt false key true key [ ] (includesOfValue key entry)
+          sitesOf { } false key true key [ ] (includesOfValue key entry)
         else
           prelude.imap0 (
             i: s:
             if s.kind == "deferred" then
-              siteAt recAt false key true key [ i ] (builtins.elemAt (includesOfValue key entry) i)
+              siteAt { } false key true key [ i ] (builtins.elemAt (includesOfValue key entry) i)
             else
               s
           ) d.sites;
 
       # An inner part's sites: its whole fired `includes`, its declaration being the closure's.
-      partSites = a: entry: sitesOf recAt false a true a [ ] (includesOfValue a entry);
+      partSites = a: entry: sitesOf { } false a true a [ ] (includesOfValue a entry);
       # The sites of an instance some node is served the parts of: a part names the declaration it is
       # written in, whose further instances the holder's `nestedAt` lists. That one edge lists every part of
       # the instance, at any depth of its inline content, so the first part carries it and the others are
@@ -916,7 +916,7 @@ rec {
           in
           {
             name = id;
-            value = if declOf ? ${id} then declOf.${id}.sites else sitesOfEntry id e.value;
+            value = registered.${id}.sites or (sitesOfEntry id e.value);
           }
         ) entries
       );
@@ -1072,16 +1072,93 @@ rec {
               )
           ) elems
         );
-      allRecs = builtins.concatMap (
-        id:
-        let
-          v = walkNodeData.${id};
-        in
+      # Only the explicit class id needs the fleet. A presence test needs this declaration's own records.
+      recordsOf =
+        id: v:
         if isGuardLeaf v then
           [ ]
         else
-          recsFrom id null null [ ] [ ] [ ] (listOr (v.includes or includesDefault))
-      ) walkNodes;
+          recsFrom id null null [ ] [ ] [ ] (listOr (v.includes or includesDefault));
+      allRecs = builtins.concatMap (id: recordsOf id walkNodeData.${id}) walkNodes;
+      localSites = builtins.mapAttrs (
+        id: v:
+        if isGuardLeaf v then
+          registered.${id}.sites
+        else
+          sitesOf (static.recIndex (recordsOf id v)) false id true id [ ] (includesOfValue id v)
+      ) walkNodeData;
+      # The position and digest are local. Only target asks for the fleet's class representative.
+      declarationSites =
+        id: entry:
+        let
+          decorate =
+            elems: sites:
+            prelude.imap0 (
+              i: site:
+              if site.kind != "content" then
+                site
+              else
+                let
+                  elem = builtins.elemAt elems i;
+                  named = staticNamed elem;
+                in
+                site
+                // {
+                  sites = decorate (elem.includes or [ ]) site.sites;
+                  info =
+                    if named == null then
+                      { }
+                    else
+                      {
+                        k2 = named.s2;
+                        inherit (named) digest;
+                        id = site.target;
+                      };
+                }
+            ) sites;
+        in
+        if isGuardLeaf entry then
+          (declInfo id entry).sites
+        else
+          decorate (includesOfValue id entry) (
+            sitesOf (static.recIndex (recordsOf id entry)) false id true id [ ] (includesOfValue id entry)
+          );
+      # Carry a placed guard from the list that supplied its target, at the original ordinal.
+      localTargets = builtins.mapAttrs (
+        id: v:
+        let
+          go =
+            elems: sites:
+            builtins.concatLists (
+              prelude.imap0 (
+                i: site:
+                let
+                  elem = builtins.elemAt elems i;
+                in
+                if site.kind == "local" then
+                  [
+                    (
+                      if walkNodeData ? ${site.target} then
+                        { key = site.target; }
+                      else if isPlacedGuard elem && placedGuardId elem == site.target then
+                        {
+                          key = site.target;
+                          guard = elem;
+                          inherit site;
+                        }
+                      else
+                        { key = site.target; }
+                    )
+                  ]
+                else if site.kind == "content" then
+                  go (elem.includes or [ ]) site.sites
+                else
+                  [ ]
+              ) sites
+            );
+        in
+        go (v.includes or [ ]) localSites.${id}
+      ) walkNodeData;
       # Connected components of the rung over one §2 key's sightings: order-free by construction.
       componentsOf = builtins.foldl' (
         cs: r:
@@ -1667,9 +1744,15 @@ rec {
           ;
       };
       inherit
+        walkNodeData
+        declarationSites
+        localSites
+        localTargets
+        walkSitesOf
         sitesOfEntry
         sitesOfEntryAt
         instanceSites
+        placedSites
         partSites
         sitesOfInstances
         ;
@@ -1743,9 +1826,8 @@ rec {
   includeSitesOfInstance = cnfDoor prelude "gen-aspects.includeSitesOfInstance" (
     cnf: aspects: instances:
     let
-      at = (graphCore cnf aspects).sitesOfInstances (instances.vertices or { }) (
-        instances.instantiates or { }
-      );
+      core = graphCore cnf aspects;
+      at = core.sitesOfInstances (instances.vertices or { }) (instances.instantiates or { });
     in
     if !(builtins.isAttrs instances) then
       throw "gen-aspects.includeSitesOfInstance: takes the instance relation (`instancesFor`'s) before the instance id, `includeSitesOfInstance cnf aspects instances iid`, not a ${builtins.typeOf instances}."
@@ -1754,6 +1836,16 @@ rec {
       let
         e = instances.vertices.${iid}.entry or { };
       in
-      if builtins.isAttrs e then at iid e else [ ]
+      if !(builtins.isAttrs e) then
+        [ ]
+      else if
+        !(instances ? instantiates)
+        && instances ? vertices.${iid}.entry
+        && core.walkNodeData ? ${iid}
+        && (e ? meta.loc || e ? key)
+      then
+        core.declarationSites iid e
+      else
+        at iid e
   );
 }
