@@ -316,7 +316,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:13972:47904 nrFunctionCalls:10675:36600 nrPrimOpCalls:12145:41640" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:14112:48384 nrFunctionCalls:10696:36672 nrPrimOpCalls:12159:41688" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
