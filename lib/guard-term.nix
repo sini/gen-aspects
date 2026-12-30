@@ -989,7 +989,7 @@ let
                           atKey.names
                       );
                     registration = (decodeDoorId inner.body.id).nested;
-                    captured = registration.sources;
+                    captured = state.taken // registration.sources;
                     tuples = state.tuples;
                     first =
                       if tuples == [ ] then
@@ -1027,13 +1027,17 @@ let
                       else
                         [ (builtins.head xs) ] ++ owner (builtins.tail xs);
                     target = showPos (
-                      [ (builtins.head state.owner) ] ++ owner (builtins.tail state.owner) ++ [ "includes" ]
+                      [ (builtins.head state.owner) ]
+                      ++ owner (builtins.tail state.owner)
+                      ++ [ (inner.writtenAtClassKey or "includes") ]
                     );
                     remedy =
                       if tuples == [ ] then
                         "List a separate aspect at a reader that supplies the required arguments."
-                      else if !(differs bad) then
-                        "Supply ${bad} at the reader before using this function."
+                      else if builtins.any (t: !(t.sources ? ${bad})) tuples then
+                        "Supply ${bad} at every reader first."
+                      else if inner ? writtenAtClassKey then
+                        "Write the function at ${target} for per-reader class delivery."
                       else
                         "Put the function in ${target} for per-reader delivery, or list a separate aspect at the reader for its own entry.";
                     failure = throw "gen-aspects.instancesFor: ${showPos path} ${problem}. ${remedy}";
@@ -1056,7 +1060,8 @@ let
                           state
                           // {
                             inherit path;
-                            carrier = state.carrier && !atKey.insideElement;
+                            # The carrier merges returned keys recursively only until the first list element, whose contents are raw.
+                            carrier = state.carrier && !atKey.element && !atKey.insideElement;
                           }
                         )
                       else

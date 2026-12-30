@@ -2222,6 +2222,7 @@ let
             tuples = map (a: a.fired.t) (arrivals.${id} or [ ]);
             path = m.fired.loc;
             owner = m.fired.loc;
+            taken = m.formals;
             carrier = v ? fragments;
           };
           placed = labelEntry cnf {

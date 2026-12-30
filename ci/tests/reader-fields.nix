@@ -101,6 +101,106 @@ in
         "ann"
         "bob"
       ];
+    test-returned-list-children =
+      let
+        check =
+          lift: wrap:
+          let
+            contents.includes = [
+              (wrap ({ host, ... }: { deep = user; }))
+              (f.text "second")
+            ];
+            e =
+              (run {
+                body.sub = if lift then ({ host, ... }: contents) else contents;
+                second.sub.description = "other";
+              }).e;
+          in
+          [
+            (builtins.tryEval (builtins.head e.sub.includes).deep).success
+            (builtins.elemAt e.sub.includes 1).description
+          ];
+      in
+      cell
+        (map
+          (
+            lift:
+            map (check lift) [
+              (x: x)
+              (genMerge.mkIf true)
+            ]
+          )
+          [
+            false
+            true
+          ]
+        )
+        (
+          builtins.genList (_: [
+            [
+              false
+              "second"
+            ]
+            [
+              false
+              "second"
+            ]
+          ]) 2
+        );
+    test-outer-capture-without-reader =
+      let
+        read =
+          sub:
+          let
+            rel =
+              (run {
+                open = true;
+                body.includes = [
+                  ({ env, ... }: f.text env.name)
+                  ({ user, ... }: { inherit sub; })
+                ];
+              }).rel;
+          in
+          map (v: v.entry.sub) (builtins.filter (v: v.entry ? sub) (builtins.attrValues rel.vertices));
+        both = read ({ host, user, ... }: f.text (host + "-" + user.tag));
+        free = read ({ env, ... }: f.text env.name);
+      in
+      cell
+        [
+          (builtins.sort builtins.lessThan (map (x: x.description) both))
+          (map refused free)
+        ]
+        [
+          [
+            "h-ann"
+            "h-bob"
+          ]
+          [
+            true
+            true
+          ]
+        ];
+    test-supply-every-reader =
+      let
+        rel = (
+          run {
+            body.sub = { env, ... }: f.text env.name;
+            supplies = {
+              ann = "linen";
+              bob = "linen";
+            };
+          }
+        );
+      in
+      cell
+        (map (n: (rel.vertex n).entry.sub.description) [
+          "ann"
+          "bob"
+        ])
+        [
+          "linen"
+          "linen"
+        ];
     test-closed-body-stays-cold =
       let
         entry =
@@ -142,6 +242,27 @@ in
           true
           true
           true
+        ];
+    test-separate-reader-aspect =
+      let
+        r =
+          (run {
+            extra.local = { user, ... }: { sub = f.text user.tag; };
+            roots = {
+              ann = [ "local" ];
+              bob = [ "local" ];
+            };
+          }).rel;
+        at = n: r.vertices.${builtins.head r.reaches.${n}.local}.entry.sub.description;
+      in
+      cell
+        (map at [
+          "ann"
+          "bob"
+        ])
+        [
+          "ann"
+          "bob"
         ];
     test-independent-hosts =
       cell

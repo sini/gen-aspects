@@ -3619,21 +3619,26 @@ in
       test-before-body = error f.guarded.e.sub "g.sub needs user from different suppliers";
       test-deep = error f.deep.e.sub.deep "g.sub.deep needs user from different suppliers";
       test-absent = thrown f.absent.e.sub (
-        exactly "gen-aspects.instancesFor: g.sub needs user, which no reader supplies. Supply user at the reader before using this function."
+        exactly "gen-aspects.instancesFor: g.sub needs user, which no reader supplies. Supply user at every reader first."
       );
       test-missing-env = thrown (f.run { body.sub = { env, ... }: f.text env.name; }).e.sub (
-        exactly "gen-aspects.instancesFor: g.sub needs env, which no reader supplies. Supply env at the reader before using this function."
+        exactly "gen-aspects.instancesFor: g.sub needs env, which no reader supplies. Supply env at every reader first."
       );
-      test-authored-class = error (builtins.head
-        (f.run {
-          body.sub.includes = [
-            {
-              writtenAtClassKey = "classOne";
-              fn = { user, ... }: { marks = [ user.tag ]; };
-            }
-          ];
-        }).e.sub.includes
-      ) "g.sub.classOne needs user from different suppliers";
+      test-authored-class =
+        thrown
+          (builtins.head
+            (f.run {
+              body.sub.includes = [
+                {
+                  writtenAtClassKey = "classOne";
+                  fn = { user, ... }: { marks = [ user.tag ]; };
+                }
+              ];
+            }).e.sub.includes
+          )
+          (
+            exactly "gen-aspects.instancesFor: g.sub.classOne needs user from different suppliers. Write the function at g.classOne for per-reader class delivery."
+          );
       test-inside-listed-function =
         let
           nested = f.run { body.includes = [ ({ host, ... }: { sub = f.user; }) ]; };
@@ -3641,6 +3646,20 @@ in
         error (builtins.head nested.e.includes).sub "g.includes.0.sub needs user from different suppliers";
       test-inside-inline = error (builtins.head f.inline.e.includes).sub "g.includes.0.sub needs user from different suppliers";
       test-local-list = error (builtins.head f.list.e.sub.includes) "g.sub.includes.0 needs user from different suppliers";
-      test-optional = error (f.optional { bob = "cotton"; }) "g.sub needs env from different suppliers";
+      test-optional = thrown (f.optional { bob = "cotton"; }) (
+        exactly "gen-aspects.instancesFor: g.sub needs env from different suppliers. Supply env at every reader first."
+      );
+      test-list-element-child =
+        error
+          (builtins.head
+            (f.run {
+              body.sub.includes = [
+                ({ host, ... }: { deep = f.user; })
+                (f.text "second")
+              ];
+              second.sub.description = "other";
+            }).e.sub.includes
+          ).deep.description
+          "g.sub.includes.0.deep needs user from different suppliers";
     };
 }

@@ -446,7 +446,7 @@ aspects = gen-aspects.lib;
 
   A generated nested guard for an open pattern may carry `__openDomain`. This records the names admitted by the door's `declared` and `nodeKinds` restrictions, beside the placement information supplied by `writtenAtClassKey`. Without it the reader assumes the whole context is visible. The domain is used for the agreement check only. It is absent from the id and from the published field.
 
-  Supply every required argument at the reader first. For delivery to each user, put the function in the enclosing aspect’s list (`g.includes` for a field under `g.sub`). A function that reads only captured arguments needs no surviving reader. If each user needs a separate field, declare a separate aspect taking `user` and list it at the user.
+  Supply every required argument at the reader first. For delivery to each user, put the function in the enclosing aspect’s list (`g.includes` for a field under `g.sub`). A function that reads only captured arguments needs no surviving reader. A class function written at `g.sub.nixos` belongs at `g.nixos` for per-user delivery. If each user needs a separate field, declare a separate aspect taking `user` and list it at the user.
 
   An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves the parent's own list and its siblings' lists intact. An independently listed route still reaches its target. Use a positional exclude to cut that route. Classes still resolve in the receiving module evaluation.
 
