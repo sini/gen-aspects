@@ -2003,6 +2003,21 @@ in
       exactly "gen-aspects.guard: aspect `h`: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`."
     );
 
+  flake.testsError.guard-copy-instance =
+    let
+      inherit (import ./fixtures/guard-copy.nix { inherit aspects genIdentity mkSchemaEval; }) read;
+      at =
+        name:
+        exactly "gen-aspects.guard: aspect `${name}`: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`.";
+    in
+    {
+      test-direct = thrown (read "direct" { nixos.y = 2; }) (at "h");
+      test-carrier = thrown (read "carrier" null) (at "h");
+      test-nested = thrown (read "nested" (_: { })) (at "h.sub");
+      test-target = thrown (read "target" [ ]) (at "d");
+      test-placed = thrown (read "placed" null) (at ''h.includes.["a:3","aspects","h","includes",0]'');
+    };
+
   # Stage 2b, the message (spec §2.10 [v1 G-C4], §3a): every site that refuses a context closure names
   # the gen-rules door and the guard-term remedy. The structure
   # half (that each refusal is catchable, beside its admitted control) is `ci/tests` `closure-door`.

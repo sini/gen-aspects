@@ -318,7 +318,6 @@ let
   groundBody = tm.list [ ];
 
   nodes = t: [ t ] ++ builtins.concatMap nodes (T.children t);
-  refsIn = t: builtins.filter (n: n.__bodyTerm == "Ref") (nodes t);
   # UC1: a door-registration `ref` is admitted only as the whole body. Both scans take the body's nodes,
   # `below` the root for the first.
   misplacedDoorRef = below: builtins.filter (n: n.__bodyTerm == "Ref" && isDoorId n.id) below;
@@ -443,7 +442,11 @@ let
   checkGuardAt =
     cnf: vocab: anchor: at: depth0: g0:
     if g0.__checked or false then
-      g0
+      # A copied guard can enter a carrier before it gains the new location. Keep the refusal on the body itself.
+      if g0 ? meta && (g0.__keys.anchor or anchor) != anchor then
+        g0 // { body = if g0 ? body.__bodyTerm then g0.body else noTerm at; }
+      else
+        g0
     else
       builtins.seq (prelude.checkRequired "gen-aspects.guard: ${at}" [ "condition" "body" ] g0) (
         let
@@ -555,13 +558,21 @@ let
       or' r.declared.reads
     else
       builtins.attrNames r.nested.sources ++ or' r.nested.reads;
+  noTerm =
+    at:
+    throw "gen-aspects.guard: ${at}: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`.";
   derivedReads =
     cnf: context: g:
-    unique (
-      T.readCtxHeads g.condition
-      ++ T.readCtxHeads g.body
-      ++ builtins.concatMap (n: refReads cnf context n.id) (refsIn g.body)
-    );
+    if !(g ? body.__bodyTerm) then
+      noTerm "aspect `${prelude.concatStringsSep "." (g.meta.loc or g.__keys.anchor or [ "<guard>" ])}`"
+    else
+      unique (
+        T.readCtxHeads g.condition
+        ++ T.readCtxHeads g.body
+        ++ builtins.concatMap (n: refReads cnf context n.id) (
+          builtins.filter (n: n.__bodyTerm == "Ref") (nodes g.body)
+        )
+      );
   # ONE RULE: an inner part fired under an instance reads only coordinates that instance takes (its
   # instance id's formals, `takes`); `readsNotTaken` answers the coordinates `inner` reads outside them.
   readsNotTaken =
@@ -844,7 +855,7 @@ let
       # A checked record is returned as it is, never checked again, so a `//` copy that writes a plain value
       # over a checked guard's `body` reaches here with no term to resolve (`?` reads nothing it tests).
       else if !(g.body ? __bodyTerm) then
-        throw "gen-aspects.guard: ${at}: body-not-a-term: this guard was checked, but its body is not a guard term: it was written over after the check (a `//` copy of a placed guard), and a checked guard is never checked again. Build a new guard instead: `guard <condition> <body>`."
+        noTerm at
       else if isDoorBody g.body && isRefusal b then
         throw (render at b.left)
       else if isDoorBody g.body then
