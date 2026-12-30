@@ -3439,12 +3439,14 @@ in
   flake.testsError.module-beside-functions-of-the-user =
     let
       entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      t = (genAlgebra.term genIdentity.hashIdentity).term;
       cnf = {
         keySemantics.nixos.category = "class";
         aspectModules = [
           (
             { name, ... }:
             {
+              includes = genMerge.mkIf (name == "y") [ "z" ];
               nixos = genMerge.mkIf (name == "x") { marks = [ "M" ]; };
             }
           )
@@ -3457,7 +3459,19 @@ in
           modules = [
             { config.aspects.x = user "k"; }
             { config.aspects.x = user "q"; }
-            { config.aspects.w.includes = [ "x" ]; }
+            { config.aspects.y = user "k"; }
+            {
+              config.aspects.y = aspects.guard (aspects.pred.has "user") {
+                includes = t.ifThenElse (t.eq [ "user" ] "u1") (t.lit (genMerge.mkForce [ ])) (t.lit [ ]);
+              };
+            }
+            { config.aspects.z.nixos.marks = [ "z" ]; }
+            {
+              config.aspects.w.includes = [
+                "x"
+                "y"
+              ];
+            }
           ];
         }).config.aspects;
       rec0 = parent: key: x: {
@@ -3489,6 +3503,11 @@ in
       test-the-reach-refuses-by-name = thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.x) (
         exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."
       );
+      test-a-forced-empty-list-cannot-hide-a-module-list =
+        thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.y)
+          (
+            exactly "gen-aspects.instancesFor: aspect `y`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead. For `includes`, write the list in a definition at this scope or in an aspect listed by the descendant."
+          );
     };
   # The set derived from the suppliers (ci/tests/supplied-names.nix): what each refusal names.
   flake.testsError.supplied-names =
