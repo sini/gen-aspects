@@ -716,6 +716,34 @@ in
           ]
         ];
       };
+    test-a-list-read-does-not-open-a-module-class =
+      let
+        r =
+          relationWith
+            [
+              ({ name, ... }: { nixos = genMerge.mkIf (name == "main" && throw "cold class") (mark "M").nixos; })
+            ]
+            [
+              {
+                main = has [ "user" ] {
+                  includes = t.ifThenElse (t.eq [ "user" ] "ann") (t.lit (genMerge.mkForce [ ])) (t.lit [ "w" ]);
+                };
+                w = mark "W";
+              }
+              { main = has [ "user" ] (mark "k"); }
+            ];
+        at = key: map (i: r.vertices.${i}.entry.${key} or [ ]) r.reaches.h1.main;
+      in
+      {
+        expr = [
+          (builtins.concatLists (at "includes"))
+          (builtins.tryEval (builtins.deepSeq (at "nixos") true)).success
+        ];
+        expected = [
+          [ "w" ]
+          false
+        ];
+      };
     # THE QUESTION IS ASKED PER CLASS (the gate's direct.nix). The module's home is conditional on a
     # throw, and both definitions write nixos: reading nixos of the reach asks the module about nixos
     # alone; the control reads home. RED before: reading nixos opened home.
