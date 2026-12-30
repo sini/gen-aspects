@@ -904,7 +904,7 @@ let
             else
               {
                 imports = [
-                  (throw "${rdoor} (node '${n}'): class-kinds-separated: aspect `${aspect}` writes a function at class key `${class}` that takes `${builtins.concatStringsSep "`, `" kinds}`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind.")
+                  (throw "${rdoor} (node '${n}'): class-kinds-separated: aspect `${aspect}` writes a function at class key `${class}` that takes `${builtins.concatStringsSep "`, `" kinds}`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind, or mark a name that is an argument `false` in `cnf.nodeKinds`.")
                 ];
               };
         in
@@ -922,50 +922,67 @@ let
       # WHAT A CLASS MODULE DOES WITH A NAME ITS READER LACKS (den-hoag-zdhzk). One decision, for a function at
       # a class key of a plain aspect (`mintsAt`, `partsAt`) and for one inside a function (`innerAt`).
       #
-      # A name is a KIND or an ARGUMENT, and the framework's declaration says which (`cnf.nodeKinds`): an
-      # argument is a name declared `false`; every name of a list is a kind; with no declaration, an
-      # argument is a name nobody supplies. A module is content of its class for each entity of the kinds
-      # it takes. So a kind that is lacking is a fan over no entity, and the module gives nothing; an
-      # argument that is lacking is a hole in a module that is delivered, a refusal by name where it is read.
+      # A name is a KIND or an ARGUMENT. A module is content of its class for each entity of the kinds it takes,
+      # so a kind that is lacking is a fan over no entity, and the module gives nothing; an argument that is
+      # lacking is a hole in a module that is delivered, a refusal by name where it is read. The framework's
+      # declaration says which is which (`cnf.nodeKinds`), alone: every name of a list is a kind, an attrset
+      # marks each. Whether the fleet happens to hold the name is never asked there.
       classAsks =
         let
-          isArgument =
-            if cnf.nodeKinds == null then
-              k: !(suppliedNames.names ? ${k})
-            else if builtins.isList cnf.nodeKinds then
-              _: false
-            else
-              k: !(cnf.nodeKinds.${k} or true);
           # What a module asks for: the names its condition tests. A name it reads under a default is no demand.
           askOf =
             g:
             let
               names = GT.readsNotTaken cnf { } [ ] (g // { body = g.condition; });
-              sorted = builtins.partition isArgument names;
             in
             {
               inherit names;
-              arguments = sorted.right;
-              kinds = sorted.wrong;
+            }
+            // (
+              if cnf.nodeKinds == null then
+                { }
+              else
+                sorted (k: builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true) names
+            );
+          sorted =
+            isKind: names:
+            let
+              p = builtins.partition isKind names;
+            in
+            {
+              kinds = p.right;
+              arguments = p.wrong;
             };
+          # With no declaration the records are all there is, read once for the reader: a name an entity below it
+          # has as its key is a kind; else one that an entity the module crosses to binds is an argument, and
+          # so is one nobody supplies; any other is a kind.
+          undeclared =
+            names: reaches: s:
+            sorted (
+              k:
+              s.context ? ${k}
+              || builtins.any (d: builtins.elem k d.levels) s.descendants
+              || (
+                suppliedNames.names ? ${k}
+                && !(builtins.any (
+                  d: d ? original && chains.${d.original}.sources ? ${k} && reaches d
+                ) s.descendants)
+              )
+            ) names;
           byAspect = builtins.mapAttrs (_: askOf) nodeData;
           byDefinition = builtins.mapAttrs (_: map (g: if g == null then null else askOf g)) defsOf;
           # THE DECISION: `[ { t; absent; } … ]`, the tuples a module is handed to, each with the arguments it
           # lacks there; `[ ]`, for nobody; or one copy `{ t; absent; apart; }` at the reader, whose class is refused.
           # `own`: the reader's tuples, nearest first; `s` is the last of them and holds the descendants;
           # `reaches`: whether a descendant is crossed to. A tuple is taken only where it holds every kind,
-          # so no copy has a hole the declaration does not name.
+          # so no copy has a hole that is not an argument.
           copies =
-            ask: own: reaches: s:
+            asked: own: reaches: s:
             let
+              ask = if asked ? kinds then asked else asked // undeclared asked.names reaches s;
               found = copiesWith ask.kinds ask.arguments own reaches s.descendants;
             in
-            if found != [ ] || s.descendants == [ ] then
-              found
-            else if builtins.any (d: d ? original) s.descendants then
-              copiesUnseen ask own reaches s
-            else
-              copiesApart ask reaches s;
+            if found != [ ] || s.descendants == [ ] then found else copiesApart ask reaches s;
           # The reader's own tuple where it holds the kinds, else the descendants that do; a tuple that lacks
           # fewer arguments comes first, so an argument somebody holds there is never a hole.
           copiesWith =
@@ -1002,25 +1019,6 @@ let
                 [ first ]
               else
                 fewest nearer;
-          # An argument an entity below declares is not seen from the reader (`asReadFrom`). Where one of them
-          # holds everything the module asks for, the module is no fan over nobody: the names none of
-          # the tuples shows are holes, whatever the declaration calls them.
-          copiesUnseen =
-            ask: own: reaches: s:
-            let
-              tried = builtins.filter reaches s.descendants;
-              unseen = builtins.partition (k: builtins.any (d: d.context ? ${k}) tried) ask.kinds;
-              found = copiesWith unseen.right (ask.arguments ++ unseen.wrong) own (_: true) tried;
-            in
-            if
-              builtins.any (
-                d: d ? original && builtins.all (k: dTuple.${d.original}.context ? ${k}) ask.names
-              ) tried
-              && found != [ ]
-            then
-              found
-            else
-              copiesApart ask reaches s;
           # Kinds whose entities stand beside each other: a fan over their product, which no tuple holds. It is
           # refused where that product has a member, and gives nothing where it has none.
           copiesApart =
@@ -1030,8 +1028,7 @@ let
               apart = lacking ask.kinds;
             in
             if
-              cnf.nodeKinds != null
-              && builtins.length ask.kinds > 1
+              builtins.length ask.kinds > 1
               && builtins.length apart > 1
               && builtins.all (k: builtins.any (d: d.context ? ${k}) s.descendants) apart
               && standTogether apart (builtins.filter reaches s.descendants)

@@ -228,10 +228,11 @@ in
           [ "E" ]
         ];
       };
-    # One decision, read by both spellings under the three declarations (`forms`): each row is the
-    # answer of the plain and of the function spelling, which `both` holds equal. The entities below `h` are
-    # users `ann` and `bob`, a `dot` under `ann`, and a `vm` where the row places one; `none` is a host with
-    # nobody below it.
+    # One decision, read by both spellings under the three declarations (`forms`): each row is the answer of the
+    # plain and of the function spelling, which `ask` holds equal. Under a list every name is a kind; `marked`
+    # has `env` and `pet` as arguments; `open` declares nothing. Below `h` are users `ann` and `bob`, a `dot`
+    # under `ann` and a `vm`, unless the row moves them; `cyd` is a user of another host, `none` a host with
+    # nobody, `home` an entity of its own with nothing above it.
     test-one-decision-for-both-spellings =
       let
         forms = rec {
@@ -241,6 +242,8 @@ in
             "user"
             "dot"
             "vm"
+            "guest"
+            "home"
             "env"
             "pet"
           ];
@@ -252,22 +255,30 @@ in
           );
           open = null;
         };
+        under = key: parent: { inherit key parent; };
         ask =
           {
             fn,
             at,
             env ? { },
             vm ? "h",
+            dot ? "ann",
+            extra ? { },
           }:
           builtins.mapAttrs (
             _: nodeKinds:
             let
+              alone = at == "home";
               answer =
                 wrap:
                 (marks {
                   fns = {
                     module = wrap (atClass fn);
-                    sibling = { cluster, ... }: { classOne.marks = [ "s" ]; };
+                    sibling =
+                      if alone then
+                        { home, ... }: { classOne.marks = [ "s" ]; }
+                      else
+                        { cluster, ... }: { classOne.marks = [ "s" ]; };
                   };
                   definitions = nodes: [
                     {
@@ -280,22 +291,19 @@ in
                   inherit env nodeKinds;
                   at = [ at ];
                   extraNodes = {
-                    dot = {
-                      key = "dot";
-                      parent = "ann";
-                    };
-                    none = {
-                      key = "host";
-                      parent = "c";
-                    };
-                    vm = {
-                      key = "vm";
-                      parent = vm;
-                    };
-                  };
+                    dot = under "dot" dot;
+                    vm = under "vm" vm;
+                    none = under "host" "c";
+                    other = under "host" "c";
+                    cyd = under "user" "other";
+                    home = under "home" null;
+                  }
+                  // extra;
                 }).${at};
               plain = answer (x: x);
-              function = answer (x: { cluster, ... }: { includes = [ x ]; });
+              function = answer (
+                x: if alone then { home, ... }: { includes = [ x ]; } else { cluster, ... }: { includes = [ x ]; }
+              );
             in
             if plain == function then plain else { inherit plain function; }
           ) forms;
@@ -304,8 +312,14 @@ in
           marked = answer;
           open = answer;
         };
+        refused = "refused";
         s = [ "s" ];
         ks = [
+          "k"
+          "s"
+        ];
+        kks = [
+          "k"
           "k"
           "s"
         ];
@@ -315,7 +329,34 @@ in
       in
       {
         expr = {
-          # an entity below a user, and an argument only the user declares: for the `dot` alone
+          # an argument only one user declares: nothing under a list, a hole for both users else
+          below = ask {
+            fn =
+              {
+                user,
+                env,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+            env.ann = "A";
+          };
+          below-read = ask {
+            fn =
+              {
+                user,
+                env,
+                config,
+                ...
+              }:
+              {
+                marks = [ env ];
+              };
+            at = "h";
+            env.ann = "A";
+          };
+          # an entity below a user beside it: for the `dot` alone
           depth = ask {
             fn =
               {
@@ -329,7 +370,7 @@ in
             at = "h";
             env.ann = "A";
           };
-          depth-reads-the-argument = ask {
+          depth-read = ask {
             fn =
               {
                 user,
@@ -369,7 +410,7 @@ in
               };
             at = "none";
           };
-          # an argument somebody else declares, beside one nobody supplies
+          # `env` on a user the module does not fan out to, beside a name nobody supplies
           two-arguments = ask {
             fn =
               {
@@ -390,8 +431,38 @@ in
             fn = { env, config, ... }: { marks = [ env ]; };
             at = "none";
           };
-          # no host has both a user and a `vm`: a product with no member
-          kinds-that-never-meet = ask {
+          argument-supplied = ask {
+            fn = { env, config, ... }: { marks = [ env ]; };
+            at = "none";
+            env.none = "E";
+          };
+          siblings = ask {
+            fn =
+              {
+                user,
+                vm,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+          };
+          # one name, an entity's key and a user's binding: the key makes it a kind, a mark overrides
+          key-and-binding = ask {
+            fn =
+              {
+                user,
+                env,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+            env.ann = "A";
+            extra.e1 = under "env" "h";
+          };
+          # products with no member
+          siblings-on-two-hosts = ask {
             fn =
               {
                 host,
@@ -404,7 +475,47 @@ in
             at = "c";
             vm = "none";
           };
-          kinds-that-meet-above = ask {
+          siblings-and-a-kind-elsewhere = ask {
+            fn =
+              {
+                user,
+                vm,
+                guest,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+            extra.g1 = under "guest" "none";
+          };
+          depths-with-the-dot-elsewhere = ask {
+            fn =
+              {
+                user,
+                dot,
+                vm,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+            dot = "cyd";
+          };
+          kinds-of-two-users = ask {
+            fn =
+              {
+                user,
+                dot,
+                pet,
+                config,
+                ...
+              }:
+              k;
+            at = "h";
+            extra.p1 = under "pet" "bob";
+          };
+          # and with one
+          siblings-from-above = ask {
             fn =
               {
                 host,
@@ -416,7 +527,7 @@ in
               k;
             at = "c";
           };
-          kinds-at-different-depths = ask {
+          depths = ask {
             fn =
               {
                 user,
@@ -455,45 +566,112 @@ in
             at = "h";
             env.ann = "A";
           };
+          # an entity with nothing above it
+          alone = ask {
+            fn =
+              {
+                home,
+                env,
+                config,
+                ...
+              }:
+              k;
+            at = "home";
+          };
+          alone-without-a-host = ask {
+            fn =
+              {
+                host,
+                env,
+                config,
+                ...
+              }:
+              k;
+            at = "home";
+          };
         };
         expected = {
-          depth = same ks;
-          depth-reads-the-argument = same "refused";
+          below = same kks // {
+            list = s;
+          };
+          below-read = same refused // {
+            list = s;
+          };
+          depth = same ks // {
+            list = s;
+          };
+          depth-read = same refused // {
+            list = s;
+          };
           kind-and-argument = same s;
           kind-and-argument-read = same s;
-          two-arguments = {
-            list = s;
+          two-arguments = same s // {
             marked = ks;
-            open = s;
           };
-          argument = {
+          argument = same ks // {
             list = s;
-            marked = ks;
-            open = ks;
           };
-          argument-read = {
+          argument-read = same refused // {
             list = s;
-            marked = "refused";
-            open = "refused";
           };
-          kinds-that-never-meet = same s;
-          kinds-that-meet-above = {
-            list = "refused";
-            marked = "refused";
-            open = s;
-          };
-          kinds-at-different-depths = {
-            list = "refused";
-            marked = "refused";
-            open = s;
-          };
-          kind-past-a-level = same s;
-          default-kind = same [
-            "nobody"
+          argument-supplied = same [
+            "E"
             "s"
           ];
+          siblings = same refused;
+          key-and-binding = same refused // {
+            marked = kks;
+          };
+          siblings-on-two-hosts = same s;
+          siblings-and-a-kind-elsewhere = same s;
+          depths-with-the-dot-elsewhere = same s;
+          kinds-of-two-users = same s // {
+            marked = ks;
+          };
+          siblings-from-above = same refused;
+          depths = same refused;
+          kind-past-a-level = same s;
+          default-kind =
+            same [
+              "nobody"
+              "s"
+            ]
+            // {
+              list = s;
+            };
+          alone = same ks // {
+            list = s;
+          };
+          alone-without-a-host = same s;
         };
       };
+    # A refusal waits for the class: the relation of a program whose class is refused, and whose body throws,
+    # answers its edges and the names of an entry.
+    test-an-unread-class-stays-cold = {
+      expr =
+        let
+          r =
+            (run {
+              fns.part = atClass (
+                {
+                  user,
+                  vm,
+                  config,
+                  ...
+                }:
+                throw "the body"
+              );
+              at = [ "h" ];
+              extraNodes.vm = {
+                key = "vm";
+                parent = "h";
+              };
+              nodeKinds = null;
+            }).relation;
+        in
+        map (id: r.vertices.${id}.entry ? classOne) r.reaches.h.part;
+      expected = [ true ];
+    };
     # A class module that is for nobody is DECLINED under the open world too, where its condition alone is
     # undecided (`env` is a name nobody supplies): a reader of a reach in neither list refuses it. One that is
     # delivered is an edge. `twice`: the aspect defined twice, each definition judged for itself.

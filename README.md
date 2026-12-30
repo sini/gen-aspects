@@ -393,11 +393,13 @@ aspects = gen-aspects.lib;
 
   *What the declaration means for a class module.* A function written at a class key (`nixos = { user, env, config, ... }: …`) is content of its class, and the declaration says what a name its reader lacks is. A **node kind** is something to fan over: where the reader has no entity of it, there is nothing to fan over and the module gives nothing, read or unread. An **argument** is a value the module is handed: where the reader lacks it, the module is still delivered, and the argument is a refusal by name (`class-argument-absent`) at the place that reads it.
 
-  | `cnf.nodeKinds`        | a name is a node kind              | a name is an argument |
-  | ---------------------- | ---------------------------------- | --------------------- |
-  | `{ <name> = <bool>; }` | declared `true`                    | declared `false`      |
-  | a list                 | every name of the list             | never                 |
-  | `null`                 | some entry of `suppliers` holds it | nobody supplies it    |
+  | `cnf.nodeKinds`        | a missing name is a node kind                                                                                | a missing name is an argument                                                                                             |
+  | ---------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+  | `{ <name> = <bool>; }` | declared `true`                                                                                              | declared `false`                                                                                                          |
+  | a list                 | always                                                                                                       | never                                                                                                                     |
+  | `null`                 | an entity below the reader has it as its `key`, or some supplier holds it and the next column does not apply | no entity below has it as its `key`, and an entity the module fans out to has it in its `bindings`, or nobody supplies it |
+
+  A declaration decides alone: under a list or an attrset, whether some entity or supplier holds the name is never asked. Only `null`, which declares nothing, reads the records.
 
   So a framework that wants a missing argument refused declares it `false`:
 
@@ -409,11 +411,10 @@ aspects = gen-aspects.lib;
   nixos = { user, env, config, ... }: { … };
   ```
 
-  Under `nodeKinds = [ "host" "user" "env" ]` the same module gives nothing on every host without an `env`, and nothing says so. The answer is one for a function in a plain aspect and for one inside a function. Four edges of it:
+  Under `nodeKinds = [ "host" "user" "env" ]` the same module gives nothing on every host without an `env`, and nothing says so: the list says that `env` is a kind, and there is no entity of it. That holds on a host whose user `ann` binds an `env` of its own too. The cure is `env = false`: there the module is delivered for each user, and `env` refuses where it is read, since a value bound below the reader is not read from above. The answer is one for a function in a plain aspect and for one inside a function. Three edges of it:
 
   - A name with a default is no demand: the module is delivered where the reader stands, with the default.
-  - An argument that an entity below the reader declares is not read from above. Where such an entity holds everything the module asks for, the module is delivered and the argument is a refusal where it is read, under every form of the declaration.
-  - A module that names kinds whose entities stand beside each other (`{ user, vm, ... }` on a host with both) asks for their product, which no entity holds. Its class is refused by name (`class-kinds-separated`) under a list or an attrset. Where the product has no member, the module gives nothing: at a cluster, `{ host, user, vm, ... }` when no host has both a user and a `vm`. With `nodeKinds = null` no name is declared a kind, so there it always gives nothing.
+  - A module that names kinds whose entities stand beside each other (`{ user, vm, ... }` on a host with both) asks for their product, which no entity holds. Its class is refused by name (`class-kinds-separated`). The product takes one entity of every kind the module names, all agreeing on the entities above them: `{ user, dot, vm, ... }` has one where a user has a `dot` and the host has a `vm`. Where it has no member the module gives nothing: no `vm` on the host, a `dot` only on another host, or, at a cluster, `{ host, user, vm, ... }` when no host has both.
   - An argument that the class's own module system has, in `specialArgs` or `_module.args`, is read there. This holds for an argument only: a kind that is missing gives nothing all the same.
 
   **`null` and the suppliers.** Under `null`, `instancesFor` takes the declared set from its `suppliers`: the names are the keys their entries hold. A `pred.has` over a coordinate the scope lacks is then

@@ -1146,7 +1146,7 @@ in
             ];
           }).content.h.marks
           (
-            exactly "gen-aspects.instancesFor (node 'h'): class-kinds-separated: aspect `part` writes a function at class key `classOne` that takes `user`, `vm`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind."
+            exactly "gen-aspects.instancesFor (node 'h'): class-kinds-separated: aspect `part` writes a function at class key `classOne` that takes `user`, `vm`, and no entity below holds them together: entities of these kinds stand beside each other there. Write one function for each kind, or mark a name that is an argument `false` in `cnf.nodeKinds`."
           );
     in
     {
