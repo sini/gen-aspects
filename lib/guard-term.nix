@@ -603,6 +603,9 @@ let
           v = if builtins.isInt k then builtins.elemAt a.v k else a.v.${k};
           names = a.names ++ prelude.optional (!link) (toString k);
           merge = wrapped && k == "contents";
+          element = if link then a.element else builtins.isInt k;
+          # The list merger sees the element, never a field inside its raw value.
+          insideElement = a.insideElement || (a.element && !link);
           overridden = link && (a.overridden || (a.v._type or null) == "override");
         };
     in
@@ -610,6 +613,8 @@ let
       v = output;
       names = [ ];
       overridden = false;
+      element = false;
+      insideElement = false;
       merge = false;
     } pos;
 
@@ -957,9 +962,9 @@ let
               )
             then
               {
-                value = x // {
+                value = (if x ? __openDomain then removeAttrs x [ "__openDomain" ] else x) // {
                   __part = {
-                    guard = inner;
+                    guard = if inner ? __openDomain then removeAttrs inner [ "__openDomain" ] else inner;
                     inherit scope;
                   };
                 };
@@ -983,10 +988,8 @@ let
                     domain =
                       if registration.reads != null then
                         registration.reads
-                      else if declaredFor cnf != null then
-                        declaredFor cnf
                       else
-                        unique (builtins.concatMap (t: builtins.attrNames t.sources) tuples);
+                        inner.__openDomain or (unique (builtins.concatMap (t: builtins.attrNames t.sources) tuples));
                     free = builtins.filter (k: !(captured ? ${k})) domain;
                     required = T.readCtxHeads inner.condition;
                     differs = k: builtins.any (t: (t.sources.${k} or null) != (first.sources.${k} or null)) tuples;
@@ -1028,7 +1031,7 @@ let
                   {
                     value =
                       if bad != null then
-                        if state.carrier && !atKey.overridden then
+                        if state.carrier && !atKey.overridden && !atKey.insideElement then
                           {
                             _type = "override";
                             priority = 100;
