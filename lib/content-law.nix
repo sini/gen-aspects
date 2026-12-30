@@ -32,6 +32,16 @@ let
       lawAt =
         flip: loc: defs:
         if
+          builtins.length defs == 1
+          && (
+            let
+              v = (builtins.head defs).value;
+            in
+            builtins.isAttrs v && (v ? id_hash && v ? key || (v.__guard or false) == true) && v ? meta.loc
+          )
+        then
+          (builtins.head defs).value
+        else if
           builtins.all (d: builtins.isAttrs d.value) defs
           && !((builtins.head defs).value ? __mint && builtins.all (d: d.value ? __mint) defs)
         then
@@ -48,7 +58,13 @@ let
               {
                 name = k;
                 value =
-                  if kd == "class" then
+                  if
+                    (kd == "written" || k == "meta")
+                    && builtins.length ds == 1
+                    && builtins.any (d: d.value ? ${k} && d.value ? key && d.value ? id_hash) defs
+                  then
+                    (builtins.head ds).value
+                  else if kd == "class" then
                     merge.mergeDefs at classContentType ds
                   else if kd == "includes" then
                     merge.mergeDefs at includesType (if flip then prelude.reverseList ds else ds)
