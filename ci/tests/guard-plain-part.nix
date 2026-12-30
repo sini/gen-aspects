@@ -311,6 +311,7 @@ in
         minted = [ ];
       };
     };
+    # parity, no wrong build: with no judgement the fold forces the same key, and refuses it
     test-selected-raw-leaf-is-refused-where-read = {
       expr = both (when: taken when [ { q = fault; } ]);
       # the fold forces every key of what it delivers, with no judgement too
@@ -320,6 +321,41 @@ in
     test-selected-misplaced-leaf-is-refused-where-read = {
       expr = both (when: taken when [ { q.next = "v"; } ]);
       expected = twice (refusedWhereRead // { counted = "served"; });
+    };
+    # the bad key sits in a nested carrier nobody selects: what is delivered beside it does not read it
+    test-a-bad-key-in-an-unselected-nested-part-is-served = {
+      expr =
+        let
+          tree =
+            (mkSchemaEval (
+              lcnf
+              // {
+                fixtureKeySemantics = { };
+                modules = [
+                  {
+                    config.aspects.x = {
+                      nixos.m = [ "p" ];
+                      deep = a.guard has { nixos.m = [ "d" ]; };
+                    };
+                  }
+                  { config.aspects.x.deep.typo = "v"; }
+                ];
+              }
+            )).config.aspects;
+          flat = a.flatten tree;
+        in
+        {
+          delivered = verdict flat.x.nixos;
+          nodes = verdict (a.graphFacts lcnf tree).nodes;
+          minted = verdict (instancesOf tree "x").vertices;
+          nested = verdict (applied flat."x/deep").nixos;
+        };
+      expected = {
+        delivered = "served";
+        nodes = "served";
+        minted = "served";
+        nested = "refused";
+      };
     };
     # ── nothing is read that nobody asked for ──
     test-a-throwing-description-is-not-read = {

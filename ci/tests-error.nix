@@ -2941,7 +2941,8 @@ in
         + "correct its spelling. Declared class keys: nixos.";
     in
     {
-      # the leaf's own throw reaches the reader that selects the aspect
+      # the leaf's own throw reaches the reader that selects the aspect (parity, no wrong build: the carrier's
+      # construction raises it with no judgement too)
       test-a-leaf-s-own-throw-is-not-swallowed = thrown (instanceAt { } [
         { q = throw "SIBLING"; }
         never
