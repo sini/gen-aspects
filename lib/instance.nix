@@ -745,12 +745,6 @@ let
       # A guard record or carrier: the shapes `instanceOf` mints.
       mintable = v: (v.__guard or false) == true;
       termGuard = v: (v.__guard or false) == true && v ? condition;
-      # Whether a tuple can mint the aspect at all: a first-order guard where its condition holds
-      # (`holdsAt`); a carrier's fragments fire at the tuple and decide themselves.
-      admits =
-        t: a:
-        !(termGuard (core.walkNodeData.${a} or nodeData.${a}))
-        || holdsAt t.context (core.walkNodeData.${a} or nodeData.${a});
       walkIds = builtins.mapAttrs (_: aspectId origin) core.walkNodeData;
       aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
 
@@ -1423,7 +1417,7 @@ let
       crosses =
         s: t: m:
         !(t ? levels) || builtins.all (k: s.bound ? ${k} || m.formals ? ${k}) t.levels;
-      triedAt = s: a: builtins.filter (t: crosses s t (mintOne a t)) s.descendants;
+      triedAt = s: a: builtins.filter (t: crosses s t ((a.apply or (mintOne a)) t)) s.descendants;
       classMint =
         a: as: q:
         let
@@ -1443,58 +1437,66 @@ let
           };
         };
       # the scope's tuple when it admits, else each tried descendant that does (one mint per tuple)
+      guardValue = a: a.guard or (core.walkNodeData.${a} or nodeData.${a});
+      admits = t: v: !(termGuard v) || holdsAt t.context v;
       mintWith =
-        mintOne: local: n: s: a:
-        if (core.walkNodeData.${a} or nodeData.${a}) ? fragments then
+        mintOne: local: n: s: target:
+        if (target.guard or core.walkNodeData.${target} or nodeData.${target}) ? fragments then
           let
-            p = partsAt n s a;
-            ms = rivals local a p;
+            p = partsAt n s target;
+            ms = rivals local target p;
           in
-          ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s a ms p.parts)
-        else if (core.walkNodeData.${a} or nodeData.${a}) ? writtenAtClassKey then
-          # Its condition asks for names and nothing else, so a tuple that lacks none admits it. Where none
-          # does, `classAsks.copies` says who is handed the module with a hole.
-          let
-            ask = classAsks.byAspect.${a} or (classAsks.askOf (core.walkNodeData.${a} or nodeData.${a}));
-            lacksNone = t: builtins.all (k: t.context ? ${k}) ask.names;
-            served = builtins.concatMap (
-              t:
-              if lacksNone t then
-                let
-                  m = mintOne a t;
-                in
-                if crosses s t m then [ m ] else [ ]
-              else
-                [ ]
-            ) s.descendants;
-          in
-          if lacksNone s then
-            [ (mintOne a s) ]
-          else if served != [ ] then
-            served
-          else
-            map (
-              q:
-              classMint a { } (
-                q
-                // {
-                  id = (walkIds.${a} or aspectIdOf.${a});
-                  value = (core.walkNodeData.${a} or nodeData.${a});
-                  class = (core.walkNodeData.${a} or nodeData.${a}).writtenAtClassKey;
-                  reader = n;
-                }
-              )
-            ) (classAsks.copies ask [ s ] (d: crossesFor s d (core.walkNodeData.${a} or nodeData.${a})) s)
-        else if admits s a then
-          [ (mintOne a s) ]
+          ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s target ms p.parts)
         else
-          builtins.concatMap (
-            t:
+          let
+            value = guardValue target;
+          in
+          if value ? writtenAtClassKey then
+            # Its condition asks for names and nothing else, so a tuple that lacks none admits it. Where none
+            # does, `classAsks.copies` says who is handed the module with a hole.
             let
-              m = mintOne a t;
+              placed = target ? guard;
+              a = target.key or target;
+              ask = classAsks.byAspect.${a} or (classAsks.askOf value);
+              lacksNone = t: builtins.all (k: t.context ? ${k}) ask.names;
+              served = builtins.concatMap (
+                t:
+                if lacksNone t then
+                  let
+                    m = mintOne target t;
+                  in
+                  if crosses s t m then [ m ] else [ ]
+                else
+                  [ ]
+              ) s.descendants;
             in
-            if admits t a && crosses s t m then [ m ] else [ ]
-          ) s.descendants;
+            if lacksNone s then
+              [ (mintOne target s) ]
+            else if served != [ ] then
+              served
+            else
+              map (
+                q:
+                classMint a (if placed then { placed = true; } else { }) (
+                  q
+                  // {
+                    id = if placed then aspectId origin value else walkIds.${a} or aspectIdOf.${a};
+                    inherit value;
+                    class = value.writtenAtClassKey;
+                    reader = n;
+                  }
+                )
+              ) (classAsks.copies ask [ s ] (d: crossesFor s d value) s)
+          else if admits s value then
+            [ (mintOne target s) ]
+          else
+            builtins.concatMap (
+              t:
+              let
+                m = mintOne target t;
+              in
+              if admits t value && crosses s t m then [ m ] else [ ]
+            ) s.descendants;
       # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
@@ -2155,15 +2157,10 @@ let
       expanded =
         local: mintOne:
         let
-          mintsAt = mintWith mintOne local;
+          mintsAt = mintWith (if local then (target: target.apply or (mintOne target)) else mintOne) local;
           request =
             n: meet: aspect:
             if local && aspect ? guard then
-              let
-                fits = t: crosses meet t (aspect.apply t);
-                tried = builtins.filter fits meet.descendants;
-                holds = t: holdsAt t.context aspect.guard;
-              in
               {
                 name = builtins.toJSON [
                   aspect.key
@@ -2172,10 +2169,8 @@ let
                 value = {
                   inherit meet;
                   aspect = aspect.key;
-                  placed = aspect.guard;
-                  declined = builtins.all (t: decideAt t.context aspect.guard == false) ([ meet ] ++ tried);
-                  mints =
-                    if holds meet then [ (aspect.apply meet) ] else map aspect.apply (builtins.filter holds tried);
+                  mints = mintsAt n meet aspect;
+                  placed = aspect;
                 };
               }
             else
@@ -2623,10 +2618,7 @@ let
           # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
           # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
           # One of several definitions is judged as a guard of its own, and all of them must be false.
-          falseAt =
-            t: a:
-            termGuard (core.walkNodeData.${a} or nodeData.${a})
-            && decideAt t.context (core.walkNodeData.${a} or nodeData.${a}) == false;
+          falseAt = t: a: termGuard (guardValue a) && decideAt t.context (guardValue a) == false;
           # A function written at a class key is decided wherever it was tried (`classAsks`), under the open
           # world too: with no edge, it is for nobody.
           falseFor =
@@ -2642,13 +2634,12 @@ let
             edges: s: walked:
             builtins.filter (
               a:
-              !(edges ? ${a})
+              !(edges ? ${a.key or a})
               && (
-                if (core.walkNodeData.${a} or nodeData.${a}) ? fragments then
+                if (guardValue a) ? fragments then
                   builtins.all (falseFor s) defsOf.${a}
                 else
-                  (core.walkNodeData.${a} or nodeData.${a}) ? writtenAtClassKey
-                  || builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
+                  (guardValue a) ? writtenAtClassKey || builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
               )
             ) walked;
         in
@@ -2657,13 +2648,7 @@ let
             inherit (m) formals;
             entry = if m.minted.fired.keyed or false then projected.${id}.entry else m.entry;
             scope = if m.minted.fired.keyed or false then projected.${id}.scope else m.scope;
-            ${
-              if m.parts != [ ] && (servedParts ? ${id} || receiver != null && all.servedParts ? ${id}) then
-                "parts"
-              else
-                null
-            } =
-              true;
+            ${if m.parts != [ ] && servedParts ? ${id} then "parts" else null} = true;
           }) final.seen;
           instantiates = builtins.mapAttrs (_: m: [ m.aspect ]) final.seen;
           inherit
@@ -2713,7 +2698,7 @@ let
               builtins.filter (
                 a:
                 !(reaches.${n} ? ${a})
-                && builtins.all (r: r.declined or (declinedOf reaches.${n} r.meet [ a ] != [ ])) attempts.${a}
+                && builtins.all (r: declinedOf reaches.${n} r.meet [ (r.placed or a) ] != [ ]) attempts.${a}
               ) (builtins.attrNames attempts)
             ) final.handled;
             nestedAt = declinedNestedAt;

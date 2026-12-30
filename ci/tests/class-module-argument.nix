@@ -63,6 +63,61 @@ let
 in
 {
   flake.tests.class-module-argument = {
+    test-placed-class-with-an-unsupplied-argument-keeps-its-copies =
+      let
+        readAt =
+          inline: fn:
+          let
+            r =
+              (run {
+                fns.x = atClass fn;
+                at = [ "h" ];
+                members = [ "a" ];
+                definitions = nodes: [
+                  (
+                    {
+                      a.includes = [ (if inline then { includes = [ nodes.x ]; } else "via") ];
+                    }
+                    // (if inline then { } else { via.includes = [ nodes.x ]; })
+                  )
+                ];
+              }).relation;
+            row = r.byNode.h;
+          in
+          [
+            (builtins.length (builtins.attrNames row.vertices))
+            (row.reaches == r.reaches.h && row.instantiates == r.instantiates)
+          ];
+        one = { env, ... }: { marks = [ env ]; };
+      in
+      {
+        expr = [
+          (readAt false one)
+          (readAt true one)
+          (readAt true (
+            { user, env, ... }: {
+              marks = [
+                user
+                env
+              ];
+            }
+          ))
+        ];
+        expected = [
+          [
+            1
+            true
+          ]
+          [
+            1
+            true
+          ]
+          [
+            2
+            true
+          ]
+        ];
+      };
     # RED (refused where it is named): `unread` is "refused" at `h` and `bob`. RED (left out): `unread` holds
     # "s" alone and `read` serves it. RED (ann's value read at the host): `read.oneUser` holds "env-A" at `h`.
     test-an-absent-argument-is-refused-where-it-is-read =
