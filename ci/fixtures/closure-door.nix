@@ -10,6 +10,7 @@
 {
   aspects,
   T,
+  nestedKeys ? [ ],
 }:
 written:
 let
@@ -89,6 +90,40 @@ let
             value = out;
           }
         ];
+      }
+    else if nestedKeys != [ ] && builtins.isList out then
+      let
+        entries = builtins.genList (i: lower id received (position ++ [ i ]) (builtins.elemAt out i)) (
+          builtins.length out
+        );
+      in
+      {
+        output = map (x: x.output) entries;
+        captured = builtins.concatMap (x: x.captured) entries;
+      }
+    else if nestedKeys != [ ] && builtins.isAttrs out then
+      let
+        kids = builtins.mapAttrs (k: lower id received (position ++ [ k ])) (
+          builtins.intersectAttrs (builtins.listToAttrs (
+            map
+              (name: {
+                inherit name;
+                value = null;
+              })
+              (
+                nestedKeys
+                ++ [
+                  "includes"
+                  "contents"
+                  "content"
+                ]
+              )
+          )) out
+        );
+      in
+      {
+        output = out // builtins.mapAttrs (_: x: x.output) kids;
+        captured = builtins.concatMap (x: x.captured) (builtins.attrValues kids);
       }
     else if !(out ? includes) then
       {
