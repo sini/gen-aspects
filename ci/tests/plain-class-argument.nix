@@ -113,6 +113,121 @@ let
 in
 {
   flake.tests.plain-class-argument = {
+    test-empty-kind-fan =
+      let
+        runAt =
+          nodeKinds: wrap: fn:
+          marks {
+            fns = {
+              module = wrap (atClass fn);
+              sibling = { host, ... }: { classOne.marks = [ "s" ]; };
+            };
+            inherit nodeKinds;
+            extraNodes.empty = {
+              key = "host";
+              parent = "c";
+            };
+            members = [ "part" ];
+            at = [
+              "h"
+              "empty"
+            ];
+            definitions = nodes: [
+              {
+                module = nodes.module;
+                part.includes = [
+                  "module"
+                  nodes.sibling
+                ];
+              }
+            ];
+          };
+        read = { user, config, ... }: { marks = [ user ]; };
+        unread = { user, config, ... }: { marks = [ "k" ]; };
+        list = [
+          "cluster"
+          "host"
+          "user"
+          "vm"
+        ];
+        attrs = builtins.listToAttrs (
+          map (name: {
+            inherit name;
+            value = true;
+          }) list
+        );
+        plain = x: x;
+        nested = x: { host, ... }: { includes = [ x ]; };
+        expected = h: {
+          inherit h;
+          empty = [ "s" ];
+        };
+      in
+      {
+        expr = [
+          (runAt list plain read)
+          (runAt attrs plain unread)
+          (runAt attrs nested read)
+          (runAt list nested unread)
+        ];
+        expected = [
+          (expected [
+            "ann"
+            "bob"
+            "s"
+          ])
+          (expected [
+            "k"
+            "k"
+            "s"
+          ])
+          (expected [
+            "ann"
+            "bob"
+            "s"
+          ])
+          (expected [
+            "k"
+            "k"
+            "s"
+          ])
+        ];
+      };
+    test-open-world-class-arguments =
+      let
+        ask =
+          env: wrap: fn:
+          (marks {
+            inherit env;
+            fns.part = wrap (atClass fn);
+            at = [ "empty" ];
+            extraNodes.empty = {
+              key = "host";
+              parent = "c";
+            };
+            nodeKinds = null;
+          }).empty;
+        plain = x: x;
+        nested = x: { host, ... }: { includes = [ x ]; };
+        read = { env, config, ... }: { marks = [ env ]; };
+        unread = { env, config, ... }: { marks = [ "k" ]; };
+      in
+      {
+        expr = [
+          (ask { } plain read)
+          (ask { } nested unread)
+          (ask { ann = "A"; } plain unread)
+          (ask { ann = "A"; } nested read)
+          (ask { empty = "E"; } nested read)
+        ];
+        expected = [
+          "refused"
+          [ "k" ]
+          [ ]
+          [ ]
+          [ "E" ]
+        ];
+      };
     test-unread = {
       expr = table emits;
       expected = {

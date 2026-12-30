@@ -538,6 +538,7 @@ let
         tupleOf (edoor y) { sources = removeAttrs c.sources (builtins.attrNames (argsOf y)) // argsOf x; }
         // {
           inherit (c) levels;
+          original = y;
         };
       # THE DERIVED VIEW: identity of x → { <identifier of each descendant> = its tuple }, transitive
       # over `parent`, never entering a marked entity; siblings in identifier order by construction.
@@ -844,6 +845,52 @@ let
             else
               unplaced (paramsFrom plain);
         };
+      classFallback =
+        n: meet: g:
+        let
+          condition = g // {
+            body = g.condition;
+          };
+          lacking = names: GT.readsNotTaken cnf { } names condition;
+          here = lacking (builtins.attrNames meet.context);
+          t = meet.classHolder or meet;
+          tried = meet.classDescendants or (builtins.filter (d: crossesFor meet d g) meet.descendants);
+          kinds = cnf.nodeKinds;
+          isArgument =
+            k:
+            if kinds == null then
+              !(suppliedNames.names ? ${k})
+            else
+              builtins.isAttrs kinds && !(kinds.${k} or true);
+          absent = builtins.filter isArgument here;
+          required = builtins.filter (k: !(builtins.elem k absent)) (lacking [ ]);
+          fits = d: builtins.all (k: d.context ? ${k}) required;
+          ways =
+            if fits t then
+              [ t ]
+            else if fits meet then
+              [ meet ]
+            else
+              builtins.filter fits tried;
+          separate = builtins.filter (k: !(builtins.elem k absent)) here;
+          at = absent: t: {
+            inherit t absent;
+            class = g.writtenAtClassKey;
+            reader = n;
+          };
+        in
+        if absent != [ ] && ways != [ ] && !(builtins.any (d: holdsAt d.context g) tried) then
+          map (at absent) ways
+        else if
+          kinds != null
+          && builtins.length separate > 1
+          && builtins.all (k: builtins.any (d: d.sources ? ${k}) meet.descendants) separate
+          && builtins.all (k: builtins.any (d: d.sources ? ${k}) tried) separate
+          && !(builtins.any fits tried)
+        then
+          [ ((at here meet) // { inherit separate; }) ]
+        else
+          [ ];
       argumentDoor =
         n: aspect: loc: scope: id: value: class:
         let
@@ -895,9 +942,19 @@ let
                 ];
                 ${if builtins.isAttrs v && v ? _file then "_file" else null} = v._file;
               };
+          separateKinds =
+            kinds: k: v:
+            if v == null then
+              null
+            else
+              {
+                imports = [
+                  (throw "${rdoor} (node '${n}'): class-kinds-separated: aspect `${aspect}` writes a function at class key `${class}` that takes `${builtins.concatStringsSep "`, `" kinds}`, which no reachable tuple supplies together.")
+                ];
+              };
         in
         {
-          inherit withAbsent servedByModules;
+          inherit withAbsent servedByModules separateKinds;
         };
       # THE INNER PARTS (den-hoag-m4ows). An instance's entry is a function of its id, so an inner function
       # that reads a coordinate its readers differ in (`alike`) is no content of it: it is an instance of its
@@ -931,9 +988,7 @@ let
       # The part is read as its named spelling is: at the tuple the holder was reached at or at the meet,
       # where it holds; else for each descendant of the meet it crosses to (`mintsAt`); else, decided FALSE
       # everywhere, for nobody. `open`: null, or why the part has no instance here though something is owed:
-      # some condition has no decision (`{ }`), so the reader refuses; or the part is a function written at a
-      # class key (`writtenAtClassKey`, the mark the door's lowering sets) and nothing supplies an argument it
-      # names. That one is content of its class and is delivered: `unsupplied n` are its instances at node n
+      # some condition has no decision (`{ }`), or a class module has missing names to resolve at class demand
       # (`withUnsupplied`). The same function written in `includes` is a part that gives nothing there.
       innerAt =
         holder: t: meet:
@@ -997,33 +1052,25 @@ let
               then
                 {
                   inherit loc;
-                  # AN ARGUMENT NOTHING SUPPLIES (den-hoag-m4ows). A class module that names one is delivered, and
-                  # the argument is a refusal by name: a module that never reads it is served, one that does is
-                  # refused where it reads it.
                   unsupplied =
                     n:
                     let
-                      # the coordinates the condition asks for that none of these tuples holds; a name the body
-                      # reads under a default is no demand
-                      lacking =
-                        ts:
-                        GT.readsNotTaken cnf { } (builtins.concatMap (t: builtins.attrNames t.context) ts) (
-                          value // { body = value.condition; }
-                        );
                       inherit (argumentDoor n holder.aspect loc scope id value value.writtenAtClassKey)
                         withAbsent
                         servedByModules
+                        separateKinds
                         ;
                       at =
-                        absent: t:
+                        choice:
                         let
+                          inherit (choice) absent t;
                           filled = withAbsent absent t;
                           i = mintAt scope id filled.context filled.sources value;
                           entry =
                             i.entry
-                            // builtins.mapAttrs (servedByModules absent filled) (
-                              builtins.intersectAttrs (set classKeysHere) i.entry
-                            );
+                            // builtins.mapAttrs (
+                              if choice ? separate then separateKinds choice.separate else servedByModules absent filled
+                            ) (builtins.intersectAttrs (set classKeysHere) i.entry);
                         in
                         {
                           inherit loc absent;
@@ -1037,24 +1084,16 @@ let
                                 inherit value loc;
                               };
                         };
-                      everywhere = lacking (
-                        [
-                          t
-                          meet
-                        ]
-                        ++ tried
-                      );
-                      serves = t: holdsHere (withAbsent everywhere t);
-                      # one for each entity it crosses to, as it is where the argument is supplied
-                      ways =
-                        if serves t then
-                          [ t ]
-                        else if serves meet then
-                          [ meet ]
-                        else
-                          builtins.filter serves tried;
                     in
-                    if ways == [ ] then [ (at (lacking [ meet ]) meet) ] else map (at everywhere) ways;
+                    map at (
+                      owedClass n (
+                        meet
+                        // {
+                          classHolder = t;
+                          classDescendants = tried;
+                        }
+                      ) value
+                    );
                 }
               else if builtins.all (d: decideAt d.context value == false) ([ meet ] ++ tried) then
                 null
@@ -1072,39 +1111,38 @@ let
         s: t: m:
         !(t ? levels) || builtins.all (k: s.bound ? ${k} || m.formals ? ${k}) t.levels;
       triedAt = s: a: builtins.filter (t: crosses s t (mintOne a t)) s.descendants;
-      # Bind missing arguments at the reader without borrowing a descendant's values.
       owedClass =
         n: s: g:
         if g == null || !(g ? writtenAtClassKey) then
           [ ]
         else
           let
-            tried = builtins.filter (d: crossesFor s d g) s.descendants;
-            lacking =
-              ts:
-              GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) ts) (
-                g // { body = g.condition; }
-              );
-            here = lacking [ s ];
-            absent = lacking ([ s ] ++ tried);
-            at = t: {
+            tried = s.classDescendants or (builtins.filter (d: crossesFor s d g) s.descendants);
+            supplied = d: holdsAt d.context g;
+            wouldHold = d: d ? original && supplied dTuple.${d.original};
+            absent = GT.readsNotTaken cnf { } (builtins.concatMap (d: builtins.attrNames d.context) tried) (
+              g // { body = g.condition; }
+            );
+          in
+          if
+            !(builtins.any (d: d ? original) s.descendants)
+            || tried == [ ]
+            || builtins.any supplied tried
+            || !(builtins.any wouldHold tried)
+          then
+            classFallback n s g
+          else
+            map (t: {
               inherit t absent;
               class = g.writtenAtClassKey;
               reader = n;
-            };
-          in
-          if here == [ ] || builtins.any (d: holdsAt d.context g) tried then
-            [ ]
-          else if here == absent then
-            [ (at s) ]
-          else
-            map at (builtins.filter (d: lacking [ d ] == absent) tried);
+            }) tried;
       classMint =
         a: as: q:
         let
           inherit (q) id value absent;
           loc = value.meta.loc or [ a ];
-          inherit (argumentDoor q.reader a loc { } id value q.class) withAbsent servedByModules;
+          inherit (argumentDoor q.reader a loc { } id value q.class) withAbsent servedByModules separateKinds;
           filled = withAbsent absent q.t;
           m = mintPart a as id value filled;
         in
@@ -1112,9 +1150,9 @@ let
         // {
           entry =
             m.entry
-            // builtins.mapAttrs (servedByModules absent filled) (
-              builtins.intersectAttrs (set classKeysHere) m.entry
-            );
+            // builtins.mapAttrs (
+              if q ? separate then separateKinds q.separate else servedByModules absent filled
+            ) (builtins.intersectAttrs (set classKeysHere) m.entry);
           tuple = {
             sources = removeAttrs m.tuple.sources absent;
             context = removeAttrs m.tuple.context absent;
