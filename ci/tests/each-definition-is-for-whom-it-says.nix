@@ -86,6 +86,7 @@ let
           marked = false;
           bindings = { };
         }) entities;
+        cuts = { };
       }
       {
         h0 = {
@@ -152,6 +153,7 @@ let
           marked = false;
           bindings = { };
         }) apart;
+        cuts = { };
       }
       {
         g0 = {

@@ -221,11 +221,12 @@ let
     required = [
       "suppliers"
       "containment"
+      "cuts"
     ];
     open = true;
   };
   instancesForCore =
-    cnf: aspects: suppliers: containment: scopes:
+    cnf: aspects: suppliers: containment: cuts: scopes:
     let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
@@ -985,7 +986,14 @@ let
           ${if i ? ranks then "ranks" else null} = i.ranks;
         };
       # `i`: the minted instance; `tuple`: the bindings it hands on; `fired`: what it was fired from.
+      # The walk under cuts reads the places of a body too.
       vertexOf =
+        if cutting then
+          a: i: tuple: sites: mayHold: fired:
+          vertexAt a i tuple sites mayHold fired // { inherit sites; }
+        else
+          vertexAt;
+      vertexAt =
         a: i: tuple: sites: mayHold: fired:
         let
           targets = localsWith false sites;
@@ -2557,13 +2565,43 @@ let
               }` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
         in
         final;
-      final = expanded false mintOne nodeNames sc;
-      all = project null final nodeNames;
+      # THE CUTS (lib/cuts.nix). Asked once per relation: without a declared cut key and without cuts of a
+      # scope, the walk above is the walk, and nothing here is read again.
+      cutting = core.cutKeys != [ ] || cuts != { };
+      cut = import ./cuts.nix {
+        inherit
+          prelude
+          core
+          rdoor
+          cuts
+          sc
+          nodeNames
+          nodeData
+          set
+          unique
+          mintable
+          isGuardLeaf
+          missingTarget
+          placedRequests
+          paramsFrom
+          meetAt
+          innerAt
+          owedIn
+          project
+          kindOf
+          aspectIdOf
+          names
+          ;
+        aspectIdIn = aspectId origin;
+        mintsAt = mintWith (target: target.apply or (askedMint target)) true;
+      };
+      final = if cutting then { inherit (cut) seen; } else expanded false mintOne nodeNames sc;
+      all = if cutting then cut.all else project null final nodeNames;
       asked = expanded true askedMint;
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
-          local = project n (asked [ n ] { ${n} = coordinate; }) [ n ];
+          local = if cutting then cut.local.${n} else project n (asked [ n ] { ${n} = coordinate; }) [ n ];
           classify = core.sitesOfInstances local.vertices local.instantiates;
         in
         {
@@ -2867,6 +2905,7 @@ let
         undecided
         outranked
         ;
+      cut = if cutting then cut.published else null;
       inherit byNode containment;
       # THE INNERMOST VIEW (den-hoag-esbvg §2.3–2.4): per handed scope, the identifiers of its innermost
       # entities, in identifier order. A named derived view over `innerOf`, so it agrees with the
@@ -2895,10 +2934,11 @@ in
   );
 
   # THE INSTANCE RELATION (den-hoag-0cmbt spec §2.6, owner-ruled C1; den-hoag-8g2rn): `instancesFor cnf
-  # aspects { suppliers; containment; } scopes`,
+  # aspects { suppliers; containment; cuts; } scopes`,
   #   suppliers   = { <source identity> = { <key> = <value>; … }; … }
   #   scopes      = { <node> = { members; sources; lookup ? {}; }; }
   #   containment = { <identifier> = { parent; key; identity; marked; bindings; }; }
+  #   cuts        = { <node> = [ <facts id> … ]; }     what a scope itself does not visit, `{ }` for nothing
   #   ⇒ { vertices.<iid> = { formals; entry; scope; };          one content cell per instance id
   #                                                            (`parts = true` where a node is served
   #                                                            its inner parts, below)
@@ -2909,6 +2949,7 @@ in
   #                    nestedAt.<node>.<iid> = [ … ]; };   handed scope and per (node, vertex), ascending
   #       undecided = { reaches.<node>.<aspect> = <why>;   the reaches a name of this library's own leaves
   #                     nestedAt.<node>.<iid>.<aspect> = <why>; };   undecided, each with its refusal
+  #       cut = null | { <node> = { decided; pending; }; };  what a cut stopped, by place (lib/cuts.nix)
   #       containment = <the handed one-step record>;     carried unchanged, checked
   #       innermost.<node> = [ <identifier> … ]; }         per handed scope, identifier order
   # the materialised view (ADR-0012 clause 2) gen-delivery's `project` reads. Instances are nodes: the
@@ -3069,7 +3110,7 @@ in
   #
   # THE DOORS, each a catchable `throw` naming the node, containment entity or include position:
   # a placed guard has no node at a repeated sighting of a named include; the input is not
-  # `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` is not an attrset; a
+  # `{ suppliers; containment; cuts; }`; `suppliers`, `scopes`, `containment` or `cuts` is not an attrset; a
   # scope is not `{ members; sources; lookup ? {}; }` (the retired `context` and `descendants` are unknown fields);
   # `members` is not a list or names an id that is not a node of this tree; `sources` is not an
   # attrset; a containment record is not exactly `{ parent; key; identity; marked; bindings; }`, its
@@ -3093,15 +3134,20 @@ in
   #
   # THE STEPS (den-hoag-7gp66 P2 L5, rules 4 and the keyed-record ruling): the aspect tree is
   # configuration (the registry the relation resolves against, built once when partially applied);
-  # `suppliers` and `containment`, the entity side with no natural order between them, are one keyed
-  # open record (R5: a missing field refused by name at its application, an extra one admitted); the
+  # `suppliers`, `containment` and `cuts`, what the scopes are read against, with no natural order
+  # between them, are one keyed open record (R5: a missing field refused by name at its application, an extra one admitted); the
   # SCOPES are the subject, positional and last, since the restriction property below makes the
   # relation a function of the scopes handed: `instancesFor cnf aspects env` maps over scope sets.
   instancesFor = cnfDoor prelude "gen-aspects.instancesFor" (
     cnf: aspects:
     instancesForRecord (
-      { suppliers, containment, ... }:
-      scopes: instancesForCore cnf aspects suppliers containment scopes
+      {
+        suppliers,
+        containment,
+        cuts,
+        ...
+      }:
+      scopes: instancesForCore cnf aspects suppliers containment cuts scopes
     )
   );
 }

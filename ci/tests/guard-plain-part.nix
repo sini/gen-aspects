@@ -67,6 +67,7 @@ let
           {
             suppliers.${src}.host = "h";
             containment = { };
+            cuts = { };
           }
           {
             n = {
@@ -167,6 +168,7 @@ let
       {
         suppliers.${src}.host = "h";
         containment = { };
+        cuts = { };
       }
       {
         n = {

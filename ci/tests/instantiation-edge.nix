@@ -80,6 +80,7 @@ let
     aspects.instancesFor { } tree {
       inherit suppliers;
       containment = { };
+      cuts = { };
     } scopes;
   rScopes = {
     n1 = at "h1" [ "s" ];
@@ -134,6 +135,7 @@ let
       ${entity "u1"}.user = "u1";
     };
     containment = { };
+    cuts = { };
   } pathScopes;
   # every nested edge at every reading node, with the MEET it was minted at: the node's sources
   # overridden by the parent vertex's formals (den-hoag-8g2rn S3c)
@@ -167,6 +169,7 @@ let
           ${entity "server"}.host = "server";
         };
         containment = { };
+        cuts = { };
       }
       {
         server = {
@@ -235,6 +238,7 @@ in
             {
               inherit suppliers;
               containment = { };
+              cuts = { };
             }
             {
               a = at "h1" [ "north" ];
@@ -395,6 +399,7 @@ in
         fields = [
           "byNode"
           "containment"
+          "cut"
           "declined"
           "innermost"
           "instantiates"
@@ -455,6 +460,7 @@ in
                       ${entity "u1"}.user = "u1";
                     };
                     containment = { };
+                    cuts = { };
                   }
                   {
                     n = {

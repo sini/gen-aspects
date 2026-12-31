@@ -220,6 +220,7 @@ let
           {
             suppliers.${src}.user.name = "u";
             containment = { };
+            cuts = { };
           }
           {
             n1 = {

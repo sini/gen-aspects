@@ -130,6 +130,7 @@ let
               marked = false;
               bindings = bindings n;
             }) keys;
+            cuts = { };
           }
           (
             b.mapAttrs (n: members: {

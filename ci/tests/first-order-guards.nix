@@ -579,6 +579,7 @@ let
                   ${src "none"}.bobbin = "b";
                 };
                 containment = { };
+                cuts = { };
               }
               {
                 with_ = {

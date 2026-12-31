@@ -41,6 +41,7 @@ let
           {
             suppliers = lib.mapAttrs' (h: _: lib.nameValuePair (entity h) { host = h; }) hosts;
             containment = { };
+            cuts = { };
           }
           (
             lib.mapAttrs (h: ms: {
@@ -135,6 +136,7 @@ let
           {
             suppliers = lib.mapAttrs' (h: v: lib.nameValuePair (entity h) { host = v; }) vals;
             containment = { };
+            cuts = { };
           }
           (
             lib.mapAttrs (h: _: {

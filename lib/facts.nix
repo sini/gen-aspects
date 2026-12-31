@@ -51,6 +51,9 @@
   hasClassContent,
   algebra,
   hashIdentity,
+  # A list of references whose value a function's result wrote under a priority or a condition: the
+  # list the module system makes of it (`cutsOf`).
+  mergedList,
   # The walk `lib/default.nix` builds (`walk.nix` `walkWith`): its node and edge entries.
   walker,
 }:
@@ -588,6 +591,82 @@ rec {
         else
           { kind = "sealed"; };
 
+      # ── THE CUTS AN ELEMENT WRITES ──
+      # `cutsOf who elem`: the aspects the element names under the keys declared `category = "cut"`, as a set
+      # of node ids. A reference resolves as an include does, to a node of this tree and to nothing else. A
+      # function's result is data the aspect type never merged, so a list under `mkIf`, `mkMerge` or
+      # `mkForce` is discharged here, as the option does it on a plain aspect: a definition that is off or
+      # loses is not opened.
+      cutKeys = builtins.filter (
+        k:
+        let
+          r = builtins.tryEval (cnf.keySemantics.${k}.category or null == "cut");
+        in
+        r.success && r.value
+      ) (builtins.attrNames cnf.keySemantics);
+      cutsOf =
+        who: elem:
+        builtins.listToAttrs (
+          builtins.concatMap (
+            k:
+            let
+              v = elem.${k} or [ ];
+              list =
+                if isWrappedElem v || builtins.isList v && builtins.any isWrappedElem v then
+                  mergedList [ who k ] v
+                else
+                  v;
+            in
+            if !(builtins.isList list) then
+              throw "gen-aspects: aspect `${who}`: `${k}` is a list of the aspects not to visit below it, not a ${builtins.typeOf list}."
+            else
+              prelude.imap0 (i: ref: {
+                name = cutTarget "gen-aspects: aspect `${who}`, `${k}`, position ${toString i}" ref;
+                value = null;
+              }) list
+          ) cutKeys
+        );
+      cutTarget =
+        door: ref:
+        let
+          no =
+            what:
+            throw "${door}: ${what}. A cut names an aspect of this tree: by its key, by its value, or by a `keyRef` of this tree's origin.";
+          named = render ref.meta.loc;
+          declared = localNodes.${named} or null;
+        in
+        if builtins.isString ref then
+          (local door ref).target
+        else if !(builtins.isAttrs ref) then
+          no "a ${builtins.typeOf ref} names no aspect"
+        else if
+          !(ref ? id_hash && ref ? key && (ref.__guard or false) != true) && (ref.__keyRef or false) == true
+        then
+          let
+            k = render ref.path;
+          in
+          if ref.origin != origin then
+            no "the reference names origin '${prelude.concatStringsSep "/" ref.origin}', which this tree does not hold"
+          else if localNodes ? ${k} || edgeTargetOf ? ${k} then
+            (local door k).target
+          else
+            no "no aspect is declared at '${k}'"
+        else if (ref.__guard or false) == true then
+          if
+            builtins.isList ((ref.meta or { }).loc or null)
+            && declared != null
+            && isGuardLeaf declared
+            && (declared.__mint or null) == (ref.__mint or null)
+            && builtins.attrNames declared == builtins.attrNames ref
+          then
+            qualify named
+          else
+            no "the function or guard written here is no declared aspect"
+        else if ref ? key && !(isIncludeContent door ref) then
+          (local door ref).target
+        else
+          no "content written in place has no name";
+
       # A KEYED value is include content exactly when it was WRITTEN at an include position, and
       # the test is that its stamped `meta.aspect-chain` has an `includes` segment past the first.
       # `includes` is a native structural key, never a child aspect, and the walk never descends
@@ -891,10 +970,18 @@ rec {
               in
               if isPart e s then
                 if i == first then
-                  {
-                    kind = "local";
-                    target = a;
-                  }
+                  # beside a cut the holder may name itself and hold a part: the part is no reference to it
+                  if cutKeys == [ ] then
+                    {
+                      kind = "local";
+                      target = a;
+                    }
+                  else
+                    {
+                      kind = "local";
+                      target = a;
+                      part = true;
+                    }
                 else
                   {
                     kind = "content";
@@ -1755,6 +1842,8 @@ rec {
         placedSites
         partSites
         sitesOfInstances
+        cutKeys
+        cutsOf
         ;
     };
 

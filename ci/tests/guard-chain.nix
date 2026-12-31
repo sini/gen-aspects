@@ -181,6 +181,7 @@ let
           {
             suppliers.${src} = ctx;
             containment = { };
+            cuts = { };
           }
           {
             node = {
@@ -647,6 +648,7 @@ let
           {
             suppliers.${src} = ctx;
             containment = { };
+            cuts = { };
           }
           {
             node = {
@@ -961,6 +963,7 @@ let
                     b = "on";
                   };
                   containment = { };
+                  cuts = { };
                 }
                 {
                   node = {
@@ -1705,6 +1708,7 @@ let
                     ${aEnt}.user.name = "alice";
                   };
                   containment = { };
+                  cuts = { };
                 }
                 (
                   builtins.mapAttrs (_: srcs: {
@@ -1736,6 +1740,7 @@ let
                     ${aEnt}.user.name = "alice";
                   };
                   containment = { };
+                  cuts = { };
                 }
                 (
                   builtins.mapAttrs (_: srcs: {

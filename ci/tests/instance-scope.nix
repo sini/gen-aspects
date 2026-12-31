@@ -200,6 +200,7 @@ in
                   ${src "h0"}.thimble = "h0";
                 };
                 containment = { };
+                cuts = { };
               }
               {
                 n = {

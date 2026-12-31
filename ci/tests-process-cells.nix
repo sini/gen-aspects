@@ -118,6 +118,7 @@ let
               }) (builtins.attrNames hosts)
             );
             containment = { };
+            cuts = { };
           }
           (
             builtins.mapAttrs (h: ms: {
@@ -203,6 +204,7 @@ let
               }) ix
             );
             containment = { };
+            cuts = { };
           }
           (
             builtins.listToAttrs (
@@ -432,6 +434,7 @@ let
               bindings.env = env;
             };
           };
+          cuts = { };
         } scopes;
       in
       builtins.length (builtins.filter (xs: xs == [ "ann" ]) (builtins.attrValues rel.innermost));
@@ -783,6 +786,7 @@ let
                   }
                 ) is
               );
+              cuts = { };
             }
             (
               builtins.listToAttrs (

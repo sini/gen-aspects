@@ -97,10 +97,12 @@ let
       required = [
         "suppliers"
         "containment"
+        "cuts"
       ];
       good = {
         suppliers = { };
         containment = { };
+        cuts = { };
       };
     };
     applyGuardWith = {

@@ -37,6 +37,7 @@ let
         )
       );
       containment = { };
+      cuts = { };
     } scopes;
   scopeAt = src: {
     members = [ "q" ];
@@ -76,6 +77,7 @@ let
           ${src}.host = "h1";
         };
         containment = { };
+        cuts = { };
       }
       {
         n1 = {
@@ -199,6 +201,7 @@ in
               ${entityOf "entity"}.host = "h1";
             };
             containment = { };
+            cuts = { };
           }
           {
             n1 = {

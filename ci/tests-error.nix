@@ -296,9 +296,129 @@ in
         null;
     expectedError = {
       type = "ThrownError";
-      msg = exactly "gen-aspects: keySemantics key 'bad' has unknown category 'bogus' (expected class|channel|facet)";
+      msg = exactly "gen-aspects: keySemantics key 'bad' has unknown category 'bogus' (expected class|channel|facet|cut)";
     };
   };
+
+  # A cut names an aspect of this tree. What names none is refused with the aspect, the key and the position,
+  # when a visit reads the list; what a scope cuts, with the scope.
+  flake.testsError.cuts =
+    let
+      cnf.keySemantics = {
+        classOne.category = "class";
+        without.category = "cut";
+      };
+      relation =
+        {
+          without ? [ ],
+          env ? {
+            cuts = { };
+          },
+        }:
+        aspects.instancesFor cnf
+          (mkSchemaEval (
+            cnf
+            // {
+              modules = [
+                {
+                  config.aspects = {
+                    a = {
+                      inherit without;
+                      includes = [ "x" ];
+                    };
+                    x = { };
+                  };
+                }
+              ];
+            }
+          )).config.aspects
+          (
+            {
+              suppliers = { };
+              containment = { };
+            }
+            // env
+          )
+          {
+            h = {
+              members = [ "a" ];
+              sources = { };
+            };
+          };
+      said = msg: args: {
+        expr = builtins.deepSeq (relation args).cut.h.decided null;
+        expectedError = {
+          type = "ThrownError";
+          msg = exactly msg;
+        };
+      };
+      names = "A cut names an aspect of this tree: by its key, by its value, or by a `keyRef` of this tree's origin.";
+      at = "gen-aspects: aspect `a`, `without`, position 0: ";
+    in
+    {
+      test-a-key-of-no-aspect =
+        said (refusals.unknownReference "gen-aspects: aspect `a`, `without`, position 0" "nowhere")
+          { without = [ "nowhere" ]; };
+      test-a-number = said "${at}a int names no aspect. ${names}" { without = [ 1 ]; };
+      test-content-written-in-place = said "${at}content written in place has no name. ${names}" {
+        without = [ { classOne.k = 1; } ];
+      };
+      test-a-guard-written-in-place =
+        said "${at}the function or guard written here is no declared aspect. ${names}"
+          {
+            without = [ (aspects.guard aspects.pred.always { }) ];
+          };
+      test-another-origin =
+        said "${at}the reference names origin 'elsewhere', which this tree does not hold. ${names}"
+          {
+            without = [
+              (aspects.keyRef {
+                origin = [ "elsewhere" ];
+                path = [ "x" ];
+              })
+            ];
+          };
+      test-a-reference-to-no-aspect = said "${at}no aspect is declared at 'nowhere'. ${names}" {
+        without = [ (aspects.keyRef { path = [ "nowhere" ]; }) ];
+      };
+      test-a-scope-that-was-not-handed =
+        said
+          "gen-aspects.instancesFor: `cuts` names 'k', which `scopes` does not hand; what a scope cuts is written under that scope's own name."
+          { env.cuts.k = [ "x" ]; };
+      test-a-scope-names-no-aspect =
+        said
+          "gen-aspects.instancesFor (`cuts.h`): 'nowhere' is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
+          { env.cuts.h = [ "nowhere" ]; };
+      test-a-scopes-list-is-a-list =
+        said "gen-aspects.instancesFor (`cuts.h`): must be a list of facts ids, not a string."
+          { env.cuts.h = "x"; };
+      test-cuts-is-a-set =
+        said
+          "gen-aspects.instancesFor: `cuts` must be an attrset `<scope> = [ <aspect id> ]` of what each scope does not visit, `{ }` when nothing is cut, not a list."
+          { env.cuts = [ "x" ]; };
+      test-cuts-left-out = said (refusals.missingField "gen-aspects.instancesFor" [
+        "suppliers"
+        "containment"
+        "cuts"
+      ] "cuts") { env = { }; };
+      test-cuts-misspelt = said (refusals.missingField "gen-aspects.instancesFor" [
+        "suppliers"
+        "containment"
+        "cuts"
+      ] "cuts") { env.cust.h = [ "x" ]; };
+      test-its-own-option = {
+        expr = aspects.keyCategory {
+          keySemantics.without = {
+            category = "cut";
+            option = { };
+          };
+        } "without";
+        expectedError = {
+          type = "ThrownError";
+          msg = exactly "gen-aspects: keySemantics key 'without' is a cut and declares its own 'option'; a cut is always a list of references to aspects, so write `{ category = \"cut\"; }` alone";
+        };
+      };
+    };
 
   # den-hoag-plm1h: `aspectsRoot(port) ∥ aspectsRoot(int)` merges and is met (den-hoag-rmxbx), so a
   # value `port` rejects is refused BY NAME at the value, naming the element option.
@@ -1257,6 +1377,7 @@ in
         aspects.instancesFor { } tree {
           inherit suppliers;
           inherit containment;
+          cuts = { };
         } { a = scope; };
       relWith = suppliers: relC suppliers { };
       rel = relWith sup;
@@ -1291,6 +1412,7 @@ in
           (aspects.instancesFor { } placed {
             suppliers = sup;
             containment = { };
+            cuts = { };
           } { a = ok; }).vertices
       );
       ownRefused =
@@ -1302,6 +1424,7 @@ in
                 ${src}.host = "h2";
               };
               containment = { };
+              cuts = { };
             }
             {
               a = ok;
@@ -1331,7 +1454,9 @@ in
       );
       # The previous surface's call (scopes in the input's place) names the missing field.
       test-input-missing-suppliers = thrown (aspects.instancesFor { } tree { containment = { }; }) (
-        exactly (refusals.missingField "gen-aspects.instancesFor" [ "suppliers" "containment" ] "suppliers")
+        exactly (
+          refusals.missingField "gen-aspects.instancesFor" [ "suppliers" "containment" "cuts" ] "suppliers"
+        )
       );
       test-suppliers-not-attrs = thrown (relWith [ ] ok) (
         exactly "gen-aspects.instancesFor: `suppliers` must be an attrset `<source identity>.<key> = <value>`, not a list."
@@ -1340,6 +1465,7 @@ in
         {
           suppliers = sup;
           containment = { };
+          cuts = { };
         }
         [ ]
       ) (exactly "gen-aspects.instancesFor: `scopes` must be an attrset of node scopes, not a list.");
@@ -1417,7 +1543,7 @@ in
       # OMIT: `containment` is required (`{ }` when there is none).
       test-containment-missing = thrown (aspects.instancesFor { } tree { suppliers = sup; }) (
         exactly (
-          refusals.missingField "gen-aspects.instancesFor" [ "suppliers" "containment" ] "containment"
+          refusals.missingField "gen-aspects.instancesFor" [ "suppliers" "containment" "cuts" ] "containment"
         )
       );
       test-containment-not-attrs = thrown (relCont [ ]) (
@@ -1560,6 +1686,7 @@ in
               x1 = rec0 null "host" "q";
               x2 = rec0 null "host" "q";
             };
+            cuts = { };
           } { })
           (
             exactly "gen-aspects.instancesFor: containment entities 'x1', 'x2' carry one identity; an entity has one identifier."
@@ -2134,6 +2261,7 @@ in
               ${src}.host = "h1";
             };
             containment = { };
+            cuts = { };
           }
           {
             n = {
@@ -3003,6 +3131,7 @@ in
               {
                 suppliers.${src}.host = "h";
                 containment = { };
+                cuts = { };
               }
               {
                 n = {
@@ -3338,6 +3467,7 @@ in
               host = "h";
             };
             containment = { };
+            cuts = { };
           }
           {
             n = {
@@ -3358,6 +3488,7 @@ in
                   host = "h";
                 };
                 containment = { };
+                cuts = { };
               }
               {
                 n = {
@@ -3531,6 +3662,7 @@ in
               h1 = rec0 null "host" "h1";
               u1 = rec0 "h1" "user" "u1";
             };
+            cuts = { };
           }
           {
             a = {
@@ -3567,6 +3699,7 @@ in
             }
             // extra;
             containment = { };
+            cuts = { };
           }
           {
             n = {

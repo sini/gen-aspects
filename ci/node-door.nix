@@ -67,12 +67,18 @@ let
               "h"
             ]
       );
-      relation = aspects.instancesFor { } { } { inherit containment suppliers; } {
-        a = {
-          members = [ ];
-          inherit sources;
-        };
-      };
+      relation =
+        aspects.instancesFor { } { }
+          {
+            inherit containment suppliers;
+            cuts = { };
+          }
+          {
+            a = {
+              members = [ ];
+              inherit sources;
+            };
+          };
     in
     if shape == "poison" then suppliers.${arg "ann"}.env else relation.innermost.a;
   conflicts = key: {

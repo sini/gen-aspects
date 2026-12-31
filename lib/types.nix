@@ -1591,6 +1591,7 @@ let
     "class"
     "channel"
     "facet"
+    "cut"
   ];
 
   # checkCategory k e -> e.category — the ONE validation a keySemantics entry must pass before its
@@ -1603,11 +1604,15 @@ let
   checkCategory =
     k: e:
     if !(builtins.isAttrs e) then
-      throw "gen-aspects: keySemantics key '${k}' must be an attrset with a 'category' field (got ${builtins.typeOf e}); expected { category = \"class\" | \"channel\" | \"facet\"; … }"
+      throw "gen-aspects: keySemantics key '${k}' must be an attrset with a 'category' field (got ${builtins.typeOf e}); expected { category = \"class\" | \"channel\" | \"facet\" | \"cut\"; … }"
     else if !(e ? category) then
-      throw "gen-aspects: keySemantics key '${k}' is missing its 'category' field (expected class|channel|facet)"
+      throw "gen-aspects: keySemantics key '${k}' is missing its 'category' field (expected class|channel|facet|cut)"
     else if !(builtins.elem e.category validCategories) then
-      throw "gen-aspects: keySemantics key '${k}' has unknown category '${e.category}' (expected class|channel|facet)"
+      throw "gen-aspects: keySemantics key '${k}' has unknown category '${e.category}' (expected class|channel|facet|cut)"
+    else if e.category == "cut" && (e ? option || e ? module) then
+      throw "gen-aspects: keySemantics key '${k}' is a cut and declares its own '${
+        if e ? option then "option" else "module"
+      }'; a cut is always a list of references to aspects, so write `{ category = \"cut\"; }` alone"
     else
       e.category;
 
@@ -1793,7 +1798,7 @@ let
           { member = builtins.elemAt alternatives 1; };
     };
 
-  # keyCategory cnf key : "structural" | "class" | "channel" | "facet" | null. The single classification
+  # keyCategory cnf key : "structural" | "class" | "channel" | "facet" | "cut" | null. The single classification
   # surface — a consumer reads a key's category from HERE, never a parallel membership list. null = the key is
   # neither native-structural nor a declared keySemantics key (a typo, a freeform nested-aspect child, or an
   # option declared by a schema extension or `aspectModules`; the closed gate distinguishes the first
@@ -1827,6 +1832,8 @@ let
       "typed"
     else if kind == "raw" then
       "raw"
+    else if kind == "cut" then
+      "cut"
     else if k == "name" || k == "description" then
       "str"
     else if k == "key" || k == "id_hash" then
@@ -1871,6 +1878,8 @@ let
         "typed"
       else if e.category == "channel" then
         "raw"
+      else if e.category == "cut" then
+        "cut"
       else
         "module"
     ) (prelude.filterAttrs (_: e: builtins.isAttrs e && e ? category) cnf.keySemantics);
@@ -2139,6 +2148,8 @@ let
   #   class   → deferredModule option (lazy class content; inspectable before forcing)
   #   channel → raw passthrough (mkOption { type = raw; default = null; }); value rides verbatim
   #   facet   → the entry's own bare `option`, or a full `module` mounted via imports
+  #   cut     → a list of references, the aspects not visited below this one (lib/instance.nix, THE CUTS);
+  #             every enabled definition counts, so the lists join after the option priorities
   # A key that isn't declared and isn't structural falls through the freeform fallback → a nested
   # aspect (gets identity). No hardcoded class arm: a class is just a keySemantics category.
   # cnf.aspectModules still extends with pipeline-specific options AND carries gen-schema's
@@ -2152,7 +2163,7 @@ let
     keyLaws: cnf: nesting:
     let
       ks = cnf.keySemantics;
-      # categoryOf e : "class" | "channel" | "facet" | null — the TOTAL classifier the option
+      # categoryOf e : "class" | "channel" | "facet" | "cut" | null — the TOTAL classifier the option
       # construction partitions on; null = malformed. Validation is LAZY and PER KEY (den-hoag-2ejx):
       # a malformed entry must refuse where its key is read, never while reading an unrelated
       # aspect's `name` — a deepSeq of checkCategory over every entry made one bad declaration poison
@@ -2200,6 +2211,14 @@ let
           default = null;
           type = t.raw;
         })
+      );
+      cutOptions = prelude.genAttrs (keyOf "cut") (
+        _:
+        merge.mkOption {
+          description = "Aspects that are not visited below this one";
+          default = [ ];
+          type = t.listOf t.raw;
+        }
       );
       facetOptions = prelude.mapAttrs (_: e: e.option) (
         prelude.filterAttrs (_: e: categoryOf e == "facet" && e ? option) ks
@@ -2382,6 +2401,7 @@ let
             }
             // classOptions
             // channelOptions
+            // cutOptions
             // facetOptions
             // refusedOptions;
           }

@@ -66,6 +66,7 @@ let
                 ${entity "h1"}.host = "h1";
               };
               containment = { };
+              cuts = { };
             }
             {
               n = {

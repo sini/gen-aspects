@@ -96,6 +96,7 @@ in
               marked = false;
               bindings = bindingsOf n;
             }) keyOf;
+            cuts = { };
             suppliers =
               builtins.listToAttrs (
                 map (n: {

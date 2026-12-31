@@ -203,6 +203,7 @@ let
       {
         inherit suppliers;
         containment = cEdit containment;
+        cuts = { };
       }
       (
         builtins.listToAttrs (
@@ -280,6 +281,7 @@ in
               containment = containment // {
                 s0 = rec0 null "site" "s0";
               };
+              cuts = { };
             }
             {
               n = {
@@ -781,6 +783,7 @@ in
                   };
                 };
                 containment = zoned containment;
+                cuts = { };
               }
               {
                 nz = {

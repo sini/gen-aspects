@@ -139,6 +139,7 @@
           # Unread too: only `graphFacts`' named-content rung and its applied sightings read them.
           algebra = null;
           hashIdentity = null;
+          mergedList = null;
           namedSegment = null;
           # Unread too: only `graphFacts`' walk reads it.
           walker = null;

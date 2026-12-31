@@ -69,6 +69,8 @@ let
                     merge.mergeDefs at classContentType ds
                   else if kd == "includes" then
                     merge.mergeDefs at includesType (if flip then prelude.reverseList ds else ds)
+                  else if kd == "cut" then
+                    merge.mergeDefs at includesType ds
                   else if kd == "typed" then
                     merge.mkMerge (map (d: asDefinition d.file d.value) ds)
                   else if kd == "raw" then

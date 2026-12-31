@@ -77,12 +77,18 @@ let
   )
   // (if delayed then { delay = guard (condition 1) { includes = [ (hop 0) ]; }; } else { });
   tree = (mkSchemaEval (cnf // { modules = [ { config.aspects = defs; } ]; })).config.aspects;
-  r = aspects.instancesFor cnf tree { inherit containment suppliers; } {
-    n = {
-      members = if root then [ (hop 0) ] else map holder active;
-      sources.host = src "h";
-    };
-  };
+  r =
+    aspects.instancesFor cnf tree
+      {
+        inherit containment suppliers;
+        cuts = { };
+      }
+      {
+        n = {
+          members = if root then [ (hop 0) ] else map holder active;
+          sources.host = src "h";
+        };
+      };
   targets = builtins.filter (id: r.instantiates.${id} == [ "target" ]) (
     builtins.attrNames r.vertices
   );

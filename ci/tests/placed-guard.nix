@@ -34,6 +34,7 @@ let
       {
         suppliers.${src "box"}.host = "hbox";
         containment = { };
+        cuts = { };
       }
       {
         box = {
@@ -95,6 +96,7 @@ let
           u1 = rec0 "a" "user" "u1";
           u2 = rec0 "a" "user" "u2";
         };
+        cuts = { };
       }
       {
         n = {

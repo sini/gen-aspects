@@ -265,6 +265,7 @@ let
   r = aspects.instancesFor { } rel {
     suppliers = relSuppliers;
     containment = relContainment;
+    cuts = { };
   } relScopes;
   desc = id: r.vertices.${id}.entry.description;
   descs = map desc;
@@ -306,6 +307,7 @@ let
     aspects.instancesFor idCnf tree {
       suppliers = idSuppliers;
       containment = { };
+      cuts = { };
     } scopes;
   vertexCount = rr: builtins.length (builtins.attrNames rr.vertices);
   marksAt =
@@ -376,6 +378,7 @@ let
           ${innerEntity "selvage"}.edge = "selvage";
         };
         containment = innerContainment;
+        cuts = { };
       }
       {
         loom = innerAt { };
@@ -712,6 +715,7 @@ in
           aspects.instancesFor { } rel {
             suppliers = relSuppliers;
             containment = cont;
+            cuts = { };
           } { a = relScope "h1" null [ "w" ]; };
         users = rr: map (id: rr.vertices.${id}.formals.user) rr.reaches.a.u;
         canonical = relWith relContainment;
@@ -866,6 +870,7 @@ in
         rA = aspects.instancesFor { } rel {
           suppliers = relSuppliers;
           containment = relContainment;
+          cuts = { };
         } { inherit (relScopes) a; };
         # an id the other relation lacks reads null, so a mismatch is a false cell, never an abort
         slice =
@@ -1156,6 +1161,7 @@ in
             {
               suppliers = sup;
               containment = { };
+              cuts = { };
             }
             (
               builtins.mapAttrs (_: s: {
@@ -1229,6 +1235,7 @@ in
                 h2 = rec0 null "host" "h2" { };
                 u1 = rec0 "h2" "user" "u1" { };
               };
+              cuts = { };
             }
             {
               n = {

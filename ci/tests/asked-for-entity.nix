@@ -123,6 +123,7 @@ let
         aspects.instancesFor cnf tree
           {
             containment = containmentOf { inherit env home; } // guests;
+            cuts = { };
             suppliers =
               builtins.listToAttrs (
                 map (v: {

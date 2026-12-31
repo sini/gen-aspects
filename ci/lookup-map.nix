@@ -98,9 +98,10 @@ let
           value.${v.key} = v.identity;
         }) (builtins.attrValues containment)
       );
-      r = aspects.instancesFor cnf tree { inherit containment suppliers; } (
-        builtins.mapAttrs (_: v: v // { inherit members; }) nodes
-      );
+      r = aspects.instancesFor cnf tree {
+        inherit containment suppliers;
+        cuts = { };
+      } (builtins.mapAttrs (_: v: v // { inherit members; }) nodes);
       names = builtins.listToAttrs (
         map (n: {
           name = src n;

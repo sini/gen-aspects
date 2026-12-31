@@ -34,6 +34,7 @@ let
           {
             suppliers.${user}.user = "tux";
             containment = { };
+            cuts = { };
           }
           {
             tux = {

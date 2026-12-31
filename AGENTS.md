@@ -81,12 +81,19 @@ The id reads only the sources, so a mismatch mints one id with two different ent
 cannot be handed that input, since it derives each context from one `suppliers` map.
 Tests: `ci/tests/instances.nix`, `ci/tests/instance-scope.nix`; `instance-doors.*` and `instance-scope.*` in `ci/tests-error.nix`.
 
-`instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; undecided; containment; innermost; outranked; }` is the
+`instancesFor cnf aspects { suppliers; containment; cuts; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; undecided; cut; containment; innermost; outranked; }` is the
 instance relation (0cmbt spec §2.6; den-hoag-8g2rn), with `suppliers.<source>.<key> = <value>`,
 `scopes.<node> = { members; sources; }` and the entity graph's one-step containment
 `containment.<identifier> = { parent; key; identity; marked; bindings; }` (required, `{ }` when there is none). A tuple's context is derived,
 `mapAttrs (k: src: suppliers.${src}.${k}) sources`, so one source names one value per key and one scope
 never reads another's content.
+`cuts.<node> = [ <facts id> ]` (required, `{ }` when nothing is cut) is what a scope does not visit; an aspect
+says the same of what is below it under a key of category `"cut"`. `cut` is `null` where neither is there, else
+`cut.<node> = { decided; pending; }` by place. The walk that carries the cuts is `lib/cuts.nix`, chosen once per
+relation (`cutting`): it goes over visits (element, tuple, set of cuts), one scope at a time, and `final`, `all`
+and `byNode` read it instead of `expanded`. A change to `expanded` owes the same change there: run the whole
+suite with `cutting = true` planted, which must give the same answers. Tests: `ci/tests/cuts.nix`, `cuts.*` in
+`ci/tests-error.nix`, and gen-delivery's `ci/tests/cuts.nix` for what is delivered.
 `containment` is carried unchanged and `innermost.<node> = [ <identifier> ]` is published per handed
 scope, identifier order: the entities its sources bind BY IDENTITY that no other bound entity contains
 (the neighbourhood's `inner`, one definition, `innerOf`). Cells `instance-relation.test-innermost-*`.
@@ -138,8 +145,8 @@ once per declaration; a body's static targets resolve at node
 scope. A first-order guard mints where its condition holds at the tuple's context (`holdsAt`; an
 absent coordinate mints nothing, decided or refused, as a missing required formal gives no edge).
 Reading any field forces every pass. Refused by
-name: the input not `{ suppliers; scopes; containment; }`; `suppliers`, `scopes` or `containment` not an
-attrset; a scope not `{ members; sources; }` (a retired `context` or `descendants` is an unknown field); a
+name: the input not `{ suppliers; containment; cuts; }` and the scopes; one of the four not an attrset; a
+scope in `cuts` that is not handed, or a list there that names no node (both when a scope's cuts are read); a scope not `{ members; sources; }` (a retired `context` or `descendants` is an unknown field); a
 member that is not a node id; a non-attrset `sources`; a containment record not exactly its five fields, of
 their types, a dangling parent, a cycle, a record keyed by its own identity, two identifiers with one identity,
 an entity key bound twice along a chain; a node binding an entity under another key, or a key against the
@@ -251,7 +258,7 @@ named `__defsModule`, the key `mkType` writes onto the kind value, refuses by na
 `imports-route-refusals.*` in `ci/tests-error.nix`, `ci/tests/construction-formals.nix`.
 
 **`cnf` contract** (consumed, not exported). Every type constructor takes one `cnf` attrset, through a `prelude.door` closed over `cnfKeys` (den-hoag-7gp66 P2 L5: an unknown key refused by name with the recognised set, `__contract` published; a class is a `keySemantics` entry of category `"class"`, and a `classes` key is an unknown key, den-hoag-c54n4):
-`keySemantics : { <key> = { category = "class" | "channel" | "facet"; option ? ; module ? ; }; }`
+`keySemantics : { <key> = { category = "class" | "channel" | "facet" | "cut"; option ? ; module ? ; }; }` (a cut takes neither)
 (an attrset whose names are never one of `structuralKeys` nor a key the module engine owns in every
 aspect's option tree: a non-attrset, a name of a structural option, and a name gen-merge publishes
 for the aspect's own shape, a freeform `merge.submodule` (`_module`, `_freeformOptions`; read off

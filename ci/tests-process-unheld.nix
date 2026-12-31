@@ -171,6 +171,7 @@ let
               marked = false;
               bindings = { };
             }) entities;
+            cuts = { };
           }
           (
             builtins.listToAttrs (
@@ -289,6 +290,7 @@ let
               marked = false;
               bindings = { };
             }) entities;
+            cuts = { };
           }
           (
             builtins.listToAttrs (

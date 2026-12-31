@@ -97,6 +97,7 @@ let
       {
         suppliers.${source}.host = "h";
         containment = { };
+        cuts = { };
       }
       {
         h = {

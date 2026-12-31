@@ -62,6 +62,14 @@ let
       walker
       ;
     inherit (identity) hashIdentity;
+    mergedList =
+      loc: value:
+      merge.mergeDefs loc (merge.types.listOf merge.types.raw) [
+        {
+          file = "<a function's result>";
+          inherit value;
+        }
+      ];
     inherit (types)
       includesDefault
       namedSegment
@@ -151,8 +159,8 @@ in
   # mint: a guard record or carrier applied to a context is a node of its own, identified by
   # its aspect and by the sources of the keys it receives there (0cmbt spec §2.5). See lib/instance.nix.
   inherit (instanceModule) instanceOf;
-  # `instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates;
-  # reaches; nestedAt; declined; containment; innermost; outranked; }` — the instance relation: one vertex per minted instance, its
+  # `instancesFor cnf aspects { suppliers; containment; cuts; } scopes` → `{ vertices; instantiates;
+  # reaches; nestedAt; declined; cut; containment; innermost; outranked; }` — the instance relation: one vertex per minted instance, its
   # `instantiates` edge to its declaration, scope → instance edges and, per reading node, nested edges
   # from vertices, each fanning out over the containment descendants derived from `containment`
   # (den-hoag-8g2rn), minted in depth passes over reached pairs only (0cmbt spec §2.6), with the walked

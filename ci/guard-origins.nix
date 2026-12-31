@@ -29,6 +29,7 @@ let
           {
             suppliers.${host}.host.name = "igloo";
             containment = { };
+            cuts = { };
           }
           {
             igloo = {

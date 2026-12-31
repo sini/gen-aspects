@@ -118,6 +118,7 @@ let
     aspects.instancesFor cnf tree
       {
         containment = builtins.listToAttrs ([ (entity "host" null "h") ] ++ map (entity "user" "h") users);
+        cuts = { };
         suppliers = {
           ${src "h"}.host = "h";
         }

@@ -723,6 +723,7 @@ in
           {
             suppliers.${entity "x"}.host = "x";
             containment = { };
+            cuts = { };
           }
           {
             x = {
