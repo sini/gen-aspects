@@ -216,25 +216,57 @@ in
         held = says "c-x";
       };
     };
-    # A name of the framework's that nobody supplies: for nobody. RED (one rule for every name): refused. A
-    # framework that declares `class` makes the name its own.
+    # A name of the framework's that nobody supplies: for nobody. RED (one rule for every name): refused.
     test-a-name-of-the-framework-nobody-supplies-gives-nothing = {
-      expr = {
-        env = table { } ({ env, ... }: mark "e-${env}");
-        class = table {
-          nodeKinds = {
-            cluster = true;
-            host = true;
-            user = true;
-            class = false;
-          };
-        } ofClass;
-      };
-      expected = {
-        env = nothing;
-        class = nothing;
-      };
+      expr = table { } ({ env, ... }: mark "e-${env}");
+      expected = nothing;
     };
+    # A framework that declares `class` or `tags` makes that name its own, marked or listed, and the other
+    # stays the library's. RED (the name judged by its spelling): every `own` row is refused.
+    test-a-framework-that-declares-the-name-owns-it =
+      let
+        kinds = {
+          cluster = true;
+          host = true;
+          user = true;
+        };
+        declaring = name: {
+          marked = kinds // {
+            ${name} = false;
+          };
+          listed = builtins.attrNames kinds ++ [ name ];
+        };
+        read = f: builtins.mapAttrs (_: nodeKinds: table { inherit nodeKinds; } f);
+      in
+      {
+        expr = {
+          class = {
+            own = read ofClass (declaring "class");
+            other = read ofTags (declaring "class");
+          };
+          tags = {
+            own = read ofTags (declaring "tags");
+            other = read ofClass (declaring "tags");
+          };
+        };
+        expected =
+          let
+            both = {
+              own = {
+                marked = nothing;
+                listed = nothing;
+              };
+              other = {
+                marked = refused;
+                listed = refused;
+              };
+            };
+          in
+          {
+            class = both;
+            tags = both;
+          };
+      };
     test-a-name-with-a-default-is-served = {
       expr = table { } (
         {
