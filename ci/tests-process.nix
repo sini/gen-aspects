@@ -278,14 +278,14 @@
           [ -z "$cutOver" ] || die cut-question "one more value costs more the more there are:$cutOver"
           # The same question over the sets a holder is kept with: its places are read once, not once per set, so
           # one part more costs a small share of the walk without it. At `n` values under `n` sets the two arms
-          # are compared, in thunks and in attributed bytes: a walk per set reads 2.7x in thunks at 128.
+          # are compared, in thunks, attributed bytes and function calls: a walk per set reads 2.7x in thunks at 128.
           for k in 64 128; do
             cutAt setsbare-used "$k"
-            bt=$thunks bb=$bytes
+            bt=$thunks bb=$bytes bc=$calls
             cutAt sets-used "$k"
-            echo "cut-sets: thunks $thunks with a part and $bt without, bytes $bytes and $bb, at $k values under $k sets"
-            [ $((100 * thunks)) -le $((125 * bt)) ] && [ $((100 * bytes)) -le $((125 * bb)) ] \
-              || die cut-sets "a part costs a walk of its holder's values for each set: n=$k, thunks $thunks against $bt, bytes $bytes against $bb"
+            echo "cut-sets: thunks $thunks with a part and $bt without, bytes $bytes and $bb, calls $calls and $bc, at $k values under $k sets"
+            [ $((100 * thunks)) -le $((125 * bt)) ] && [ $((100 * bytes)) -le $((125 * bb)) ] && [ $((100 * calls)) -le $((125 * bc)) ] \
+              || die cut-sets "a part costs a walk of its holder's values for each set: n=$k, thunks $thunks against $bt, bytes $bytes against $bb, calls $calls against $bc"
           done
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
