@@ -702,8 +702,11 @@ let
         inherit m;
         cuts = reachedWith m.id;
       }) holding;
-      # walked before by a walk that asks for no function in a static list: these are visited once more
-      again = builtins.filter (id: leads seen.${id}) (builtins.attrNames reached);
+      # Walked before by a walk that asks for no function in a static list: these are visited once more. One that
+      # cuts is not among them: it is walked by visits in this pass, and what it cuts is not opened.
+      again = builtins.filter (id: seen.${id}.clear or true && leads seen.${id}) (
+        builtins.attrNames reached
+      );
     };
   partKey =
     m:
@@ -1014,7 +1017,8 @@ let
   # then the function leaves what the relation lists, and the reason is kept. Asked of the finished walk, once for
   # each function and set. The question follows the set through what the scope has, so it opens no list that the
   # walk did not open. `mint` and `isOff`: what a holder's request for an aspect gives, and whether its condition
-  # is false; `partsOf`: the inner parts of an instance for whom it was reached, as the walk reads them.
+  # is false, the scope's own where the holder is `null`; `partsOf`: the inner parts of an instance for whom it was
+  # reached, as the walk reads them.
   coveredIn =
     n:
     {
@@ -1046,7 +1050,17 @@ let
           key = if st.seen.${id}.parts == [ ] then id else partKey m;
           plan = state.asked.${id}.plan or (planIn n id (bodyOf st.seen.${id}));
           led = ledTo n has id plan.entries [ cuts ];
-          asks = map (m: m // { mints = mint id m.target; }) (led.on.right ++ led.exits.wrong);
+          # A function in a static list is asked for at the scope, any other by the holder.
+          ask =
+            holder: a: mints: m:
+            m
+            // {
+              inherit mints;
+              isGone = if mints == [ ] then !(isOff holder a) else !(builtins.all isHere mints);
+            };
+          asks =
+            map (m: ask id m.target (mint id m.target) m) (led.on.right ++ led.exits.wrong)
+            ++ map (e: ask null e.x (edges.${e.x.key} or (mint null e.x)) e) led.exits.right;
           parts = partsOf m;
         in
         {
@@ -1064,14 +1078,11 @@ let
             {
               on =
                 concat (m: arrive m.cuts (builtins.filter isHere m.mints)) asks
-                ++ concat (e: arrive e.cuts (edges.${e.x.key} or [ ])) led.exits.right
                 ++ concat (
                   p: arrive (join cuts (cutsAtPart plan.cutAt p.id)) (builtins.filter isHere p.mints)
                 ) parts;
               gone =
-                builtins.filter (
-                  m: if m.mints == [ ] then !(isOff id m.target) else !(builtins.all isHere m.mints)
-                ) asks
+                builtins.filter (m: m.isGone) asks
                 ++ builtins.filter (m: !(m.stopped || has ? ${m.target} || isParam (m.x or { key = m.target; }))) (
                   led.ms ++ concat (w: w.moves) led.below
                 )

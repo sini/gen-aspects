@@ -33,6 +33,8 @@ let
     inherit inc cut m;
     undecided = aspects.guard (aspects.pred.has "someone");
     off = aspects.guard (aspects.pred.not (aspects.pred.has "host"));
+    on = aspects.guard (aspects.pred.has "host");
+    inList = a: "${a}/includes/[\"a:2\",\"aspects\",\"${a}\",\"includes\",0]";
   };
   rev =
     xs: builtins.genList (i: builtins.elemAt xs (builtins.length xs - 1 - i)) (builtins.length xs);
@@ -233,6 +235,7 @@ let
   uncovered =
     { by, brings }:
     "gen-aspects.instancesFor (node 'h'): function-uncovered: the function at 'rel/includes/[\"a:2\",\"aspects\",\"rel\",\"includes\",0]' is reached on a way of this node's own, and also below an instance that received what the node does not hold, where other aspects are cut. It is decided for the node, and ${by}. Cut '${brings}' on both ways, or include it where the node's own way reaches it.";
+  below = "k/includes/[\"a:2\",\"aspects\",\"k\",\"includes\",0]";
   # the reasons with the ids of instances taken out
   idless =
     t:
@@ -299,6 +302,10 @@ in
       expr = {
         a-plain-aspect = idless (onlyReason unlike);
         a-function-nothing-decides = idless (onlyReason (asWritten programs.plain.x-is-undecided));
+        a-function-in-a-list = idless (onlyReason (asWritten programs.plain.a-function-in-a-list));
+        a-function-in-a-list-nothing-decides = idless (
+          onlyReason (asWritten programs.plain.a-function-in-a-list-nothing-decides)
+        );
         an-inner-function = idless (onlyReason (asWritten programs.plain.an-inner-function-for-one-user));
         undecided = onlyReason (asWritten programs.ways.undecided);
       };
@@ -310,6 +317,14 @@ in
         a-function-nothing-decides = uncovered {
           by = "'x', included at '<instance>', is reached on the other way alone, where nothing decides its condition";
           brings = "x";
+        };
+        a-function-in-a-list = uncovered {
+          by = "'${below}', included at 'k', would be missing, since only the other way brings it";
+          brings = below;
+        };
+        a-function-in-a-list-nothing-decides = uncovered {
+          by = "'${below}', included at 'k', is reached on the other way alone, where nothing decides its condition";
+          brings = below;
         };
         an-inner-function = uncovered {
           by = "the function at '<instance>/includes/0', inside 'y', would be missing, since only the other way brings it";
@@ -414,6 +429,13 @@ in
           };
           foreign = all 1;
         };
+    };
+    # An aspect names what it cuts, and a function in a list has no name: its id is refused there, never ignored.
+    test-an-aspect-cannot-cut-a-function-in-a-list-by-its-id = {
+      expr = tried (
+        attrNames (run true (over unlike { cutter = cut [ below ] // inc [ "rel" ]; } { })).row.reaches
+      );
+      expected = "THROWS";
     };
     # `x` stands nowhere uncut, so the scope opened neither its cuts nor what stands below it, nor does the question.
     test-the-cuts-of-what-is-lost-stay-closed = {

@@ -2693,7 +2693,7 @@ let
                     builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
                 );
               in
-              (step (
+              step (
                 st
                 // {
                   inherit seen frontier;
@@ -2729,7 +2729,7 @@ let
                   else
                     { }
                 )
-              ));
+              );
           # What the scope `n` reached on ways of its own: from what its members ask for, through its own instances.
           ownAt =
             st: n:
@@ -2811,7 +2811,15 @@ let
               asksOf =
                 st: n:
                 let
-                  kidOf = id: st.kids.${n}.${id};
+                  kidOf =
+                    id:
+                    if id == null then
+                      {
+                        meet = sc.${n};
+                        children = [ ];
+                      }
+                    else
+                      st.kids.${n}.${id};
                 in
                 {
                   mint =

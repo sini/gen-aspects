@@ -12,6 +12,8 @@
 #           list, in the relation without cuts (`null`: of the host alone)
 #   want    the names each scope must have, or `REFUSED <why>`
 #
+# `undecided`, `off` and `on` make a guard of that decision, and `inList` gives the id of the function that stands
+# first in an aspect's list, by which it can be cut; both are the reader's.
 # `lower` hands the functions in the lists to the door (`closure-door.nix`), as a framework does: `closures` are they, by
 # where they stand, and `tree` is the program's with the door's nodes in their places.
 {
@@ -20,6 +22,8 @@
   m,
   undecided,
   off,
+  on,
+  inList,
 }:
 let
   sealed = "REFUSED sealed";
@@ -137,6 +141,18 @@ let
     let
       row = meet kind;
       cutter = at: if kind == "plain" then [ "cutter" ] else at "cutter" null;
+      cutInList =
+        extra: stands: want:
+        row [ ] (
+          {
+            inherit want;
+            tree = below (inc [ "k" ]) // {
+              k = inc [ stands ];
+            };
+            cuts = at: handed (inList "k") (cutter at);
+          }
+          // extra
+        );
     in
     {
       z = row [ "z" ] { want = "other r x"; };
@@ -235,6 +251,13 @@ let
           k = inc [ (leaf "below") ];
         };
       };
+      # The function in `k`'s list is cut itself, and `k` is there. It has no name to write in an aspect, so the scope
+      # hands the cut, by the function's id. Where the scope reaches `k` uncut the function is there; one that is off
+      # is no loss.
+      a-function-in-a-list = cutInList { } (leaf "below") uncovered;
+      a-function-in-a-list-that-is-there = cutInList { also = [ "k" ]; } (leaf "below") "below other r";
+      a-function-in-a-list-that-is-off = cutInList { } (off (m "below")) "other r";
+      a-function-in-a-list-nothing-decides = cutInList { } (undecided (m "below")) uncovered;
       # `x` stands below the function in `k`'s list, and `k` is there
       behind-a-list-below = row [ "x" ] {
         want = uncovered;
@@ -309,6 +332,27 @@ let
       inherit want;
       cuts = at: handed "x" (places at);
     };
+  # `v` cuts `bad`, or the scope does at `mid`
+  closed =
+    members: extra: o:
+    one members "mid side v" o
+    // {
+      tree = {
+        mid =
+          m "mid"
+          // inc (o [
+            "bad"
+            "side"
+          ]);
+        side = m "side";
+        bad = inc [ (on { T = throw "what is cut was opened"; }) ];
+      };
+      fns = {
+        first = to "v";
+        v = { host, ... }: m "v" // inc [ "mid" ] // (if extra ? cuts then { } else cut [ "bad" ]);
+      };
+    }
+    // extra;
   # a scope that meets its first cut a pass after it reached `first`
   metLate =
     first: want: o:
@@ -454,6 +498,10 @@ in
     a-cut-met-late = metLate "fn" "of-h slow";
     a-cut-met-late-below-a-user = metLate "ofUser" sealed;
     a-cut-met-late-below-a-user-then-an-own-instance = metLate "ofUserFree" sealed;
+    # What is cut stays closed where the first cut stands on an instance: `bad` holds a guard whose content throws
+    what-is-cut-stays-closed = closed [ "v" ] { };
+    what-is-cut-stays-closed-a-pass-later = closed [ "first" ] { };
+    what-is-cut-stays-closed-handed = closed [ "first" ] { cuts = _: handed "bad" [ "mid" ]; };
     # a cut elsewhere in the scope, on no way to the function
     below-a-user-beside-a-cut =
       o:
