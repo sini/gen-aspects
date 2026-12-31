@@ -163,6 +163,12 @@ let
         want = "other r x";
         also = [ "x" ];
       };
+      # a second way of the scope's own, through a function, that does not cut `x`: it brings it
+      x-on-another-way-of-its-own = row [ "x" ] {
+        want = "other r x";
+        also = [ "lister" ];
+        fns.lister = to "rel";
+      };
       # by a function whose own walk has met nothing that is cut
       x-by-another-function = row [ "x" ] {
         want = "other r x";
