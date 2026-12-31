@@ -238,6 +238,7 @@
           # content once, so one more value in what a function returns costs the same at every width, in thunks
           # and in attributed bytes. Every shape at five widths, with the cut key absent, declared and unused,
           # and in force: the cost of one value from 64 to 128 is bounded by 1.02x its cost from 8 to 16.
+          # Function calls are bounded with them: a comparison of every value with every other shows there first.
           # `unserved` is bounded in thunks alone: without a cut key too, choosing among the parts nothing
           # supplies compares each with every other (lib/instance.nix `fewest`), in calls and their bytes.
           cutAt() {
@@ -250,19 +251,20 @@
             [ -s "$TMPDIR/stats" ] || die "$1" "n=$2: could not measure, no statistics written"
             thunks=$(jq .nrThunks "$TMPDIR/stats")
             bytes=$(jq '.envs.bytes + .list.bytes + .sets.bytes + .values.bytes + .symbols.bytes' "$TMPDIR/stats")
+            calls=$(jq .nrFunctionCalls "$TMPDIR/stats")
           }
           cutOver=""
           for shape in flat anonymous inside paired cutting static parts unserved; do
             for mode in keyless unused used; do
               # no key is declared to read an aspect's `without`, and these values write it
               [ "$shape-$mode" != cutting-keyless ] || continue
-              arm="$shape-$mode" ts="" bs=""
+              arm="$shape-$mode" ts="" bs="" cs=""
               for k in 8 16 32 64 128; do
                 cutAt "$arm" "$k"
-                ts="$ts $thunks" bs="$bs $bytes"
+                ts="$ts $thunks" bs="$bs $bytes" cs="$cs $calls"
               done
-              echo "$arm: thunks$ts, bytes$bs at 8 16 32 64 128 values"
-              bounded=("$ts" "$bs")
+              echo "$arm: thunks$ts, bytes$bs, calls$cs at 8 16 32 64 128 values"
+              bounded=("$ts" "$bs" "$cs")
               [ "$shape" != unserved ] || bounded=("$ts")
               for series in "''${bounded[@]}"; do
                 read -r c8 c16 _ c64 c128 <<<"$series"
@@ -274,6 +276,17 @@
             done
           done
           [ -z "$cutOver" ] || die cut-question "one more value costs more the more there are:$cutOver"
+          # The same question over the sets a holder is kept with: its places are read once, not once per set, so
+          # one part more costs a small share of the walk without it. At `n` values under `n` sets the two arms
+          # are compared, in thunks and in attributed bytes: a walk per set reads 2.7x in thunks at 128.
+          for k in 64 128; do
+            cutAt setsbare-used "$k"
+            bt=$thunks bb=$bytes
+            cutAt sets-used "$k"
+            echo "cut-sets: thunks $thunks with a part and $bt without, bytes $bytes and $bb, at $k values under $k sets"
+            [ $((100 * thunks)) -le $((125 * bt)) ] && [ $((100 * bytes)) -le $((125 * bb)) ] \
+              || die cut-sets "a part costs a walk of its holder's values for each set: n=$k, thunks $thunks against $bt, bytes $bytes against $bb"
+          done
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -991,7 +1004,7 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "335" ] || die runner "expected 335 evaluations, ran $ran"
+          [ "$ran" = "339" ] || die runner "expected 339 evaluations, ran $ran"
           echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

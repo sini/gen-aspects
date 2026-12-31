@@ -536,6 +536,13 @@ let
           value = h;
         }) inner
       );
+      # one per holder, however many sets it is kept with
+      cutAtOf = builtins.listToAttrs (
+        map (h: {
+          name = h.holder;
+          value = (bodyOf seen.${h.holder}).cutAt;
+        }) inner
+      );
     in
     {
       held = a.kept;
@@ -543,7 +550,7 @@ let
         q:
         let
           h = read.${q.key};
-          inherit (bodyOf seen.${h.holder}) cutAt;
+          cutAt = cutAtOf.${h.holder};
         in
         concat (p: under (join q.cuts (cutsAtPart cutAt p.id)) p.mints) h.parts
       ) a.fresh;

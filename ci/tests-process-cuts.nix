@@ -2,7 +2,8 @@
 # their own (every attribute of a cell file is a thunk of that file's evaluation). Read by
 # `tests-process.nix`, which runs each arm at five sizes and bounds what one more value costs.
 #
-# One host, one function of the host, `n` values in what it returns. The value is the number of edges and of
+# One host, one function of the host, `n` values in what it returns; in the `sets` shapes, `n` static aspects
+# too that include the function, each cutting an aspect of its own, so it is kept with `n` sets. The value is the number of edges and of
 # stopped targets the relation publishes, with every one of them forced.
 {
   arm,
@@ -87,6 +88,10 @@ let
     parts = map (_: { user, ... }: { }) ix;
     # `n` named values in a static aspect the function includes
     static = [ "w" ];
+    # `n` named values and one part, reached under `n` sets
+    sets = map named ix ++ [ ({ user, ... }: { }) ];
+    # the same with no part
+    setsbare = map named ix;
     # `n` class values no way to their holder serves
     unserved = map (_: {
       writtenAtClassKey = "classOne";
@@ -99,6 +104,14 @@ let
   parsed = builtins.match "([a-z]+)-([a-z]+)" arm;
   shape = builtins.elemAt parsed 0;
   mode = builtins.elemAt parsed 1;
+  # The host's members: `top`, or in the `sets` shapes one aspect per set.
+  many = shape == "sets" || shape == "setsbare";
+  tops = builtins.listToAttrs (
+    map (i: {
+      name = "t${i}";
+      value = inc [ "f" ] // cut [ "z${i}" ];
+    }) ix
+  );
 
   door = doorOver { f = { host, ... }: inc shapes.${shape}; };
   cnf = {
@@ -116,6 +129,7 @@ let
         aspects =
           targets
           // door.nodes
+          // (if many then tops else { })
           // {
             z = { };
             w = if shape == "static" then inc (map named ix) else { };
@@ -145,7 +159,7 @@ let
       }
       {
         h = {
-          members = [ "top" ];
+          members = if many then map (i: "t${i}") ix else [ "top" ];
           sources.host = src "h";
         };
       };
