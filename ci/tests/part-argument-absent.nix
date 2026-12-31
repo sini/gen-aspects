@@ -412,6 +412,57 @@ in
         suppliers.h = [ "s" ];
       };
     };
+    # Whether anybody holds the name opens every entry of `suppliers`, so it is asked where the answer needs
+    # it and nowhere else. RED (asked wherever the name is tested): every row but `noFunction` is refused.
+    test-only-a-missing-formal-opens-the-suppliers =
+      let
+        beside = program: received (program // { others.unread = throw "a supplier nobody reads"; });
+      in
+      {
+        expr = {
+          noFunction = beside (guarded (has "host") (_: mark "g"));
+          notHeld = beside (guarded (not (has "tags")) (_: mark "g"));
+          beforeAField = beside (
+            guarded (all [
+              (has "tags")
+              cold
+            ]) (_: mark "g")
+          );
+          held = builtins.mapAttrs (_: p: (beside (p // { class.h = "x"; })).h) (spellings ofClass);
+          off = beside (guarded (not (has "host")) (nodes: nodes.low));
+          ofTheFramework = beside {
+            fns.part = { host, ... }: with' (mark "s") [ ({ env, ... }: mark "e") ];
+          };
+          atAClassKey = beside {
+            fns.part =
+              { host, ... }:
+              with' (mark "s") [ (atClass ({ class, config, ... }: { marks = [ "c-${class}" ]; })) ];
+            class.h = "x";
+          };
+          # the ones that need the answer: the asked entity lacks the name, whoever else has it
+          missing = attempt (beside {
+            fns.part = ofClass;
+          });
+          missingHere = attempt (beside {
+            fns.part = { host, ... }: with' (mark "s") [ ofClass ];
+            class.ann = "x";
+          });
+        };
+        expected = {
+          noFunction.h = [ "g" ];
+          notHeld.h = [ "g" ];
+          beforeAField.h = [ ];
+          held = says "c-x";
+          off.h = [ ];
+          ofTheFramework.h = [ "s" ];
+          atAClassKey.h = [
+            "c-x"
+            "s"
+          ];
+          missing = "refused";
+          missingHere = "refused";
+        };
+      };
     # The refusal: one text, naming the aspect, the place, the name and what to write. A reach undecided for
     # another reason, here a name of an undeclared world, has no entry, and one that is decided has none.
     test-the-refusal-says-what-is-missing-and-what-to-write =

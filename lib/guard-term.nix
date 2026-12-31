@@ -1218,10 +1218,8 @@ let
   # that absence is FALSE). Any other refusal throws. The instance
   # relation's minting pre-filter (`holdsAt`) asks for `true`, so an undecided guard mints nothing.
   # `supplied`: the relation's supplied set (above), `null` where the caller holds none. A condition
-  # testing a name no supplier supplies stays undecided. Under a declared set an absent name is FALSE, with
-  # one exception: a FUNCTION that requires `class` or `tags` as a formal, which no supplier holds
-  # (`supplied.lacks`). The rest of its condition decides first, link by link in the order written; where that
-  # holds, the guard is undecided. A condition that only asks whether the name is there is answered.
+  # testing a name no supplier supplies stays undecided. `supplied.over` is the declared set as the relation
+  # reads it, built once for all its decisions.
   decide =
     cnf: supplied: context: g:
     let
@@ -1236,23 +1234,6 @@ let
     in
     if !(isRefusal c) then
       c.right
-    # reached only where a name of this library that nobody holds is met: `over` leaves it out of D
-    else if c.left.code == "undeclared-name" && supplied != null then
-      let
-        declared = declaredFor cnf;
-        holds =
-          t:
-          let
-            r = T.resolveTerm (env // { inherit declared; }) t;
-          in
-          if isRefusal r then throw (render "condition" r.left) else r.right;
-      in
-      if supplied.lacks g == [ ] then
-        holds g.condition
-      else if builtins.all holds (supplied.beside g) then
-        null
-      else
-        false
     else if c.left.code != "absent-coordinate" then
       throw (render "condition" c.left)
     else if supplied == null then

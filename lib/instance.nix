@@ -230,67 +230,85 @@ let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
-      # THE STATUS OF A COORDINATE (ADR-0019), the one place that decides whose a name is and whether anybody
-      # holds it. Under the open world a name some supplier supplies is FALSE where it is absent, and one that
-      # nobody does is undecided. Under a declared set the framework stated its names, and one that is absent is
-      # FALSE; `class` and `tags`, which this library adds, no framework stated, so they are asked as under
-      # the open world.
-      #   `names`     what the suppliers hold: reading it forces every entry to its names, and no value
-      #   `over`      what a decision lays over its environment (`GT.decide`): D, with a field of this
-      #               library in it only where it is held. The spine is built without `names`, and the
-      #               framework's names come first, so a test of one of them asks nothing of the suppliers
-      #   `unheld k`  whether `k` is a field of this library that nobody holds
-      #   `lacks g`   those the function `g` stands for requires as formals. A door node's own condition, the
-      #               last link of its guard chain, tests the formals without a default; the links before it
-      #               are the author's, and what they ask of a name is a question, never a demand
-      #   `beside g`  what is left of its condition without those formals, link by link in the order written
-      suppliedNames =
-        let
-          declared = GT.declaredFor cnf;
-          # what the library adds to a framework that declares nothing
-          added = GT.declaredFor { nodeKinds = [ ]; };
-          own =
-            if cnf.nodeKinds == null then
-              added
+      # THE SUPPLIED SET, under the open world: every name some supplier supplies, read where a guard tests
+      # a coordinate its tuple lacks (lib/guard-term.nix). Reading `names` forces every entry to its names, and
+      # no value. Under a declared set the framework stated its names, and one question alone reads it
+      # (`demanded`, below). `over` is what a decision lays over its environment, the declared set (`null` under
+      # the open world), and opens no supplier.
+      suppliedNames = {
+        names = builtins.zipAttrsWith (_: _: null) (
+          map (
+            src:
+            let
+              entry = suppliers.${src};
+            in
+            if builtins.isAttrs entry then
+              entry
             else
-              builtins.filter (
-                k: !(cnf.nodeKinds ? ${k} || builtins.isList cnf.nodeKinds && builtins.elem k cnf.nodeKinds)
-              ) added;
-          linksOf = g: g.__tests or [ g.condition ];
-          conjuncts = t: if t.__bodyTerm == "All" then builtins.concatMap conjuncts t.items else [ t ];
-        in
-        rec {
-          names = builtins.zipAttrsWith (_: _: null) (
-            map (
-              src:
-              let
-                entry = suppliers.${src};
-              in
-              if builtins.isAttrs entry then
-                entry
-              else
-                throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
-            ) (builtins.attrNames suppliers)
-          );
-          over.declared =
-            if declared == null then
-              null
-            else
-              map (k: if builtins.elem k added && unheld k then null else k) declared;
-          unheld = k: builtins.elem k own && !(names ? ${k});
-          lacks =
-            g:
-            if GT.isDoorId (g.body.id or "") then
-              builtins.filter unheld (
-                unique (map (t: t.name) (builtins.filter (t: t ? name) (conjuncts (prelude.last (linksOf g)))))
-              )
-            else
-              [ ];
-          beside =
-            g:
-            prelude.init (linksOf g)
-            ++ builtins.filter (t: !(t ? name && unheld t.name)) (conjuncts (prelude.last (linksOf g)));
-        };
+              throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
+          ) (builtins.attrNames suppliers)
+        );
+        over.declared = GT.declaredFor cnf;
+      };
+      # A FUNCTION THAT REQUIRES A NAME OF THIS LIBRARY'S OWN (ADR-0019), the one place that decides whose a
+      # name is and whether anybody holds it. A framework states its declared names, so one that is absent is
+      # FALSE. `class` and `tags` are this library's, and no framework that leaves them out stated that nobody has
+      # them: a function that requires one is undecided while no supplier holds it, and off once one does.
+      # Whether one does is asked where a reach without an edge is about to be declined, and only once the
+      # function's own tuple lacks the formal and all else in its condition holds. No other question opens a
+      # supplier: a condition that asks for the name is answered, and a function that has it is served.
+      demanded = rec {
+        own = builtins.filter (
+          k:
+          !(
+            builtins.isAttrs cnf.nodeKinds && cnf.nodeKinds ? ${k}
+            || builtins.isList cnf.nodeKinds && builtins.elem k cnf.nodeKinds
+          )
+        ) (GT.declaredFor { nodeKinds = [ ]; });
+        unheld = k: !(suppliedNames.names ? ${k});
+        linksOf = g: g.__tests or [ g.condition ];
+        conjuncts = t: if t.__bodyTerm == "All" then builtins.concatMap conjuncts t.items else [ t ];
+        # A door node's own condition, the last link of its guard chain, tests the formals without a default.
+        # The links before it are the author's: what they ask of a name is a question, never a demand.
+        requires =
+          g:
+          if GT.isDoorId (g.body.id or "") then
+            let
+              tested = builtins.filter (t: t ? name) (conjuncts (prelude.last (linksOf g)));
+            in
+            builtins.filter (k: builtins.any (t: t.name == k) tested) own
+          else
+            [ ];
+        # Whether `g`, which does not hold at `t`, lacks nothing there but formals nobody holds. The links are read
+        # again in the order written, so nothing is read that the decision did not read.
+        lacksAt =
+          t: g:
+          let
+            missing = builtins.filter (k: !(t.context ? ${k})) (requires g);
+            others =
+              prelude.init (linksOf g)
+              ++ builtins.filter (t: !(t ? name && builtins.elem t.name missing)) (
+                conjuncts (prelude.last (linksOf g))
+              );
+          in
+          missing != [ ]
+          && builtins.all (condition: holdsAt t.context { inherit condition; }) others
+          && builtins.all unheld missing;
+        # A decline: decided FALSE, and not for want of a formal nobody holds.
+        offAt = t: g: decideAt t.context g == false && !(lacksAt t g);
+        # The definitions of an aspect that require one, by aspect.
+        among = builtins.mapAttrs (
+          _: builtins.filter (g: g != null && !(g ? writtenAtClassKey) && requires g != [ ])
+        ) defsOf;
+        # One of several definitions that holds at no tuple it is tried at, and is undecided at one.
+        openFor =
+          s: g:
+          let
+            tried = [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants;
+          in
+          !(builtins.any (t: holdsAt t.context g) tried) && builtins.any (t: lacksAt t g) tried;
+        open = s: a: builtins.any (openFor s) among.${a};
+      };
       decideAt = GT.decide cnf suppliedNames;
       holdsAt = context: g: decideAt context g == true;
       mintAt = mint alike cnf suppliedNames;
@@ -1043,7 +1061,7 @@ let
               // prelude.genAttrs absent (
                 k:
                 throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${aspect}` writes a function at class key `${class}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, ${
-                  if suppliedNames.unheld k then
+                  if builtins.elem k demanded.own then
                     "or give the argument a default."
                   else
                     "give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
@@ -1113,17 +1131,13 @@ let
             in
             {
               inherit names;
+              guard = g;
             }
             // (
               if cnf.nodeKinds == null then
                 { }
               else
-                # `class` and `tags` are in no framework's declaration: held by nobody, a formal is an argument
-                sorted (
-                  k:
-                  !(suppliedNames.unheld k && builtins.elem k (suppliedNames.lacks g))
-                  && (builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true)
-                ) names
+                sorted (k: builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true) names
             );
           sorted =
             isKind: names:
@@ -1162,8 +1176,27 @@ let
             let
               ask = if asked ? kinds then asked else asked // undeclared asked.names reaches s;
               found = copiesWith ask.kinds ask.arguments own reaches s.descendants;
+              apart = if s.descendants == [ ] then [ ] else copiesApart ask reaches s;
             in
-            if found != [ ] || s.descendants == [ ] then found else copiesApart ask reaches s;
+            if found != [ ] then
+              found
+            else if apart != [ ] then
+              apart
+            else
+              copiesDemanding ask own reaches s;
+          # `class` and `tags` are in no framework's declaration, so none says that they are kinds: a formal
+          # that no tuple has and nobody holds is an argument, a hole in a module that is delivered.
+          copiesDemanding =
+            ask: own: reaches: s:
+            let
+              holes = builtins.filter (k: builtins.elem k ask.kinds && !(s.context ? ${k})) (
+                demanded.requires ask.guard
+              );
+              handed = copiesWith (builtins.filter (k: !(builtins.elem k holes)) ask.kinds) (
+                ask.arguments ++ holes
+              ) own reaches s.descendants;
+            in
+            if holes != [ ] && handed != [ ] && builtins.all demanded.unheld holes then handed else [ ];
           # The reader's own tuple where it holds the kinds, else the descendants that do; a tuple that lacks
           # fewer arguments comes first, so an argument somebody holds there is never a hole.
           copiesWith =
@@ -1451,12 +1484,12 @@ let
                       }
                     ) copies;
                 }
-              else if builtins.all (d: decideAt d.context value == false) ([ meet ] ++ tried) then
+              else if builtins.all (d: demanded.offAt d value) ([ meet ] ++ tried) then
                 null
               else
                 {
                   inherit loc;
-                  lacks = suppliedNames.lacks value;
+                  lacks = builtins.filter demanded.unheld (demanded.requires value);
                 };
           }
         ) holder.parts;
@@ -1499,7 +1532,7 @@ let
             ms = rivals local target p;
           in
           ms
-          ++ prelude.optional (p.heldByNone && !modulesInert && !(openAmong s target)) (
+          ++ prelude.optional (p.heldByNone && !modulesInert && !(demanded.open s target)) (
             unheldPart s target ms p.parts
           )
         else
@@ -1601,20 +1634,6 @@ let
         _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) core.walkNodeData);
       holdsIn = t: g: g == null || holdsAt t.context g;
-      # The definitions that require `class` or `tags` where nobody holds the name, by aspect.
-      asksUnheld = builtins.mapAttrs (
-        _: builtins.filter (g: g != null && !(g ? writtenAtClassKey) && suppliedNames.lacks g != [ ])
-      ) defsOf;
-      openAmong = s: a: builtins.any (undecidedFor s) asksUnheld.${a};
-      # No tuple admits it, and at one of them it has no decision.
-      undecidedFor =
-        s: g:
-        let
-          answers = map (t: decideAt t.context g) (
-            [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
-          );
-        in
-        !(builtins.elem true answers) && builtins.elem null answers;
       crossesFor =
         s: t: g:
         !(t ? levels)
@@ -1777,7 +1796,7 @@ let
             if away == [ ] then
               [ whole ]
             # one of several definitions is undecided, so the reach is: none of them is served without it
-            else if asksUnheld.${a} != [ ] && openAmong s a then
+            else if demanded.among.${a} != [ ] && demanded.open s a then
               [ ]
             else
               prelude.optional (builtins.length away != builtins.length all) whole ++ further ++ owed;
@@ -2694,7 +2713,7 @@ let
           # A walked first-order guard with no edge whose condition was decided FALSE at every tuple it was
           # tried at (lib/guard-term.nix `decide`); a refused condition is in neither set (THE DECISION).
           # One of several definitions is judged as a guard of its own, and all of them must be false.
-          falseAt = t: a: termGuard (guardValue a) && decideAt t.context (guardValue a) == false;
+          falseAt = t: a: termGuard (guardValue a) && demanded.offAt t (guardValue a);
           # A function written at a class key is decided wherever it was tried (`classAsks`), under the open
           # world too: with no edge, it is for nobody.
           falseFor =
@@ -2702,7 +2721,7 @@ let
             g != null
             && (
               g ? writtenAtClassKey
-              || builtins.all (t: decideAt t.context g == false) (
+              || builtins.all (t: demanded.offAt t g) (
                 [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
               )
             );
@@ -2737,12 +2756,16 @@ let
                     if edges ? ${id} || declinedOf edges s [ a ] != [ ] then
                       [ ]
                     else if v ? fragments then
-                      builtins.filter (undecidedFor s) asksUnheld.${id}
+                      builtins.filter (demanded.openFor s) demanded.among.${id}
                     else if termGuard v && !(v ? writtenAtClassKey) then
                       [ v ]
                     else
                       [ ];
-                  lacks = unique (builtins.concatMap suppliedNames.lacks (builtins.concatMap asked meets));
+                  lacks = unique (
+                    builtins.concatMap (g: builtins.filter demanded.unheld (demanded.requires g)) (
+                      builtins.concatMap asked meets
+                    )
+                  );
                 in
                 if lacks == [ ] then null else text n id (v.meta.loc or [ id ]) lacks;
               said = prelude.filterAttrs (_: t: t != null);
@@ -2963,7 +2986,7 @@ in
   # value bound on it reads that value as FALSE. `eq` over an absent coordinate does not fire, FALSE in
   # both worlds. `class` and `tags` are in no framework's declaration, so under a declared set too a function
   # that requires one no supplier holds is undecided where the rest of its condition holds
-  # (`suppliedNames`), in every spelling, and for one of several definitions as for the only one. `undecided`
+  # (`demanded`), in every spelling, and for one of several definitions as for the only one. `undecided`
   # says why for such a reach and no other, in the words its reader refuses with; only a refusal reads it.
   # A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
