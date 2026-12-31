@@ -186,6 +186,96 @@ in
             };
           };
       };
+    # Two ways lead to one holder: the scope's own, where the module lacks both its arguments, and one through
+    # a function of the rack and the user, where it lacks one. The way that lacks the fewest serves it alone;
+    # RED (every way serves it): two copies, one of which refuses a user that is there.
+    test-the-way-that-lacks-the-fewest-arguments-serves-a-module =
+      let
+        T = genAlgebra.term genIdentity.hashIdentity;
+        door = import ../fixtures/closure-door.nix { inherit aspects T; } {
+          holder =
+            { host, ... }:
+            {
+              includes = [
+                {
+                  writtenAtClassKey = "classOne";
+                  fn = { user, nobody, ... }: { marks = [ user ]; };
+                }
+              ];
+            };
+          inner = { rack, user, ... }: { includes = [ "holder" ]; };
+        };
+        cnf = {
+          inherit (door) ref;
+          keySemantics.classOne.category = "class";
+          nodeKinds = {
+            host = true;
+            rack = true;
+            user = false;
+            nobody = false;
+          };
+        };
+        src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+        entity = parent: key: n: {
+          inherit parent key;
+          identity = src n;
+          marked = false;
+          bindings = { };
+        };
+        copiesAt =
+          members:
+          let
+            r =
+              aspects.instancesFor cnf
+                (mkSchemaEval (cnf // { modules = [ { config.aspects = door.nodes; } ]; })).config.aspects
+                {
+                  suppliers = {
+                    ${src "h"}.host = "h";
+                    ${src "r"}.rack = "r";
+                    ${src "ann"}.user = "ann";
+                  };
+                  containment = {
+                    h = entity null "host" "h";
+                    r = entity "h" "rack" "r";
+                    ann = entity "r" "user" "ann";
+                  };
+                  cuts = { };
+                }
+                {
+                  h = {
+                    inherit members;
+                    sources.host = src "h";
+                  };
+                };
+            holders = builtins.filter (id: r.instantiates.${id} == [ "holder" ]) (
+              builtins.attrNames r.nestedAt.h
+            );
+            parts = builtins.concatMap (id: r.nestedAt.h.${id}.holder or [ ]) holders;
+          in
+          map (id: builtins.attrNames r.vertices.${id}.formals) parts;
+        short = map (builtins.filter (k: k == "user"));
+      in
+      {
+        expr = {
+          both-ways = copiesAt [
+            "holder"
+            "inner"
+          ];
+          the-scopes-own = builtins.length (copiesAt [ "holder" ]);
+          known = short (copiesAt [ "inner" ]);
+        };
+        expected = {
+          both-ways = [
+            [
+              "host"
+              "nobody"
+              "user"
+            ]
+          ];
+          the-scopes-own = 1;
+          known = [ [ "user" ] ];
+        };
+      };
     # One option reads the argument and the other does not: only the first is refused.
     test-only-the-option-that-reads-it-is-refused = {
       expr =

@@ -1414,7 +1414,7 @@ let
               ;
             made =
               t:
-              if !local then
+              if !local || cutting && cut.isOwn.${holder.aspect} or false then
                 s.build t
               else
                 let
@@ -2076,7 +2076,7 @@ let
             as: q:
             if q ? absent then
               classMint a as q
-            else if !local then
+            else if !local || cutting && cut.isOwn.${a} or false then
               mintPart a as q.id q.value q.t
             else
               let
@@ -2323,7 +2323,7 @@ let
                       v = st.seen.${id};
                       meet = meetAt n v;
                     in
-                    if cutting && cut.isLoud st.cuts.${n} v then
+                    if cutting && (st.cuts.${n} != null || !(v.clear or true)) && cut.isLoud st.cuts.${n} v then
                       cut.holder {
                         state = st.cuts.${n};
                         inherit v;
@@ -2707,14 +2707,32 @@ let
           placedRequests
           paramsFrom
           names
+          byIdentity
           nodeNames
           byNode
           ;
+        # what each parametric aspect reads of its context
+        readsOf = builtins.mapAttrs (
+          a: v:
+          let
+            names = if cnf.nodeKinds == null then suppliedNames.names else { };
+          in
+          if v ? fragments then
+            readsFor v
+          else
+            GT.derivedReads cnf names (GT.checkGuardIn null (v.meta.loc or [ a ]) cnf "aspect `${a}`" v)
+        ) (prelude.filterAttrs (_: mintable) core.walkNodeData);
         walkOf = n: asked [ n ] { ${n} = sc.${n}; };
       };
       final = expanded false mintOne nodeNames sc;
       all = project null final nodeNames;
-      asked = expanded true askedMint;
+      # Two scopes share a mint only where both can reach it. Asked where the full maps are the scopes' own
+      # walks, so that a function which no two of them can share is minted as it is in one walk of all.
+      asked =
+        if cutting then
+          expanded true (a: t: if cut.isOwn.${a} or false then mintOne a t else askedMint a t)
+        else
+          expanded true askedMint;
       byNode = builtins.mapAttrs (
         n: coordinate:
         let

@@ -43,6 +43,8 @@
   placedRequests,
   paramsFrom,
   names,
+  byIdentity,
+  readsOf,
   nodeNames,
   byNode,
   walkOf,
@@ -302,36 +304,47 @@ let
         v.sites or [ ]
     );
   # Whether neither the instance nor a static include of it cuts: the one question an instance is asked
-  # before a cut is met.
+  # before a cut is met. What an include leads to is one fact per declaration (`plainTarget`); inline
+  # content can cut for itself, so its elements are asked too.
+  plainTarget = builtins.mapAttrs (a: v: isGuardLeaf v || cutless.${a}) core.walkNodeData;
   clear =
     entry: sites:
     builtins.all (k: (entry.${k} or [ ]) == [ ]) core.cutKeys
     && builtins.all (
       s:
-      s.kind != "local" && s.kind != "content"
-      || s.kind == "local" && (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
-      || s.kind == "content" && clearIn entry sites
-    ) sites;
-  # The same through inline content, whose elements can cut for themselves.
-  clearIn =
+      if s.kind == "local" then
+        plainTarget.${s.target} or (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
+      else
+        s.kind != "content" || (bodyPlan entry sites).cuts == { }
+    ) sites
+    && (
+      builtins.all (s: s.kind != "content") sites
+      || builtins.all (
+        e: plainTarget.${e.target} or (isGuardLeaf (valueAt e.target) || cutlessAt e.target)
+      ) (bodyPlan entry sites).entries
+    );
+  bodyPlan =
     entry: sites:
+    planOf "" "" entry (
+      if builtins.any (s: s.kind == "content") sites then core.partSites "" entry else sites
+    );
+  # The aspects no two scopes can share an instance of: one that reads a coordinate which every scope binds
+  # to an entity of its own. A tuple of a scope's walk carries that entity, so an instance of the aspect is
+  # that scope's alone. Decided where the aspect is minted: an unreached one is not opened.
+  isOwn =
     let
-      go =
-        elems: sites:
-        builtins.all (x: x) (
-          prelude.imap0 (
-            i: s:
-            if s.kind == "content" then
-              let
-                e = if i < builtins.length elems then builtins.elemAt elems i else { };
-              in
-              builtins.all (k: (e.${k} or [ ]) == [ ]) core.cutKeys && go (e.includes or [ ]) s.sites
-            else
-              s.kind != "local" || isGuardLeaf (valueAt s.target) || cutlessAt s.target
-          ) sites
-        );
+      first = sc.${builtins.head nodeNames}.sources;
+      apart = builtins.filter (
+        k:
+        let
+          srcs = map (n: sc.${n}.sources.${k} or null) nodeNames;
+        in
+        builtins.all (src: src != null && byIdentity ? ${src}) srcs
+        && builtins.length (builtins.attrNames (set srcs)) == builtins.length nodeNames
+      ) (if nodeNames == [ ] then [ ] else builtins.attrNames first);
     in
-    go (entry.includes or [ ]) sites;
+    builtins.mapAttrs (_: reads: builtins.any (k: builtins.elem k apart) reads) readsOf;
+
   # Whether an instance reached at a scope with this state has to be walked by visits.
   isLoud = state: v: state != null && state.now.${v.id} != [ { } ] || !(v.clear or true);
   # The instance under each set it is visited with: the parametric aspects its own places ask for, those its
@@ -766,6 +779,7 @@ in
     clear
     holder
     idsOf
+    isOwn
     isLoud
     late
     membersUnder

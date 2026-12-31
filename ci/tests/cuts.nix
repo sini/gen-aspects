@@ -60,9 +60,13 @@ let
         (mkSchemaEval (
           cnf
           // {
-            modules = map (d: { config.aspects = d; }) (
-              (if builtins.isList defs then defs else [ defs ]) ++ [ door.nodes ]
-            );
+            modules = map (
+              d:
+              if builtins.isFunction d then
+                ({ config, ... }: { config.aspects = d config.aspects; })
+              else
+                { config.aspects = d; }
+            ) ((if builtins.isList defs then defs else [ defs ]) ++ [ door.nodes ]);
           }
         )).config.aspects;
       relation =
@@ -659,6 +663,29 @@ in
               };
             }).stopped
               "h";
+          # a function nobody reaches, broken by an edit
+          beside-a-broken-guard =
+            (run {
+              scopes = at [
+                "a"
+                "g"
+              ];
+              defs = [
+                (
+                  leaves
+                  // {
+                    a = inc [ "x" ];
+                    g = guard on (inc [ "x" ]);
+                  }
+                )
+                (tree: {
+                  unreached = tree.g // {
+                    body = throw "opened";
+                  };
+                })
+              ];
+            }).edges
+              "h";
           beside-a-broken-declaration =
             (aspects.instancesFor { keySemantics.bad = throw "opened"; }
               {
@@ -686,6 +713,7 @@ in
         k = true;
         l = true;
         beside-a-peers-own-list.a = [ "x" ];
+        beside-a-broken-guard.g = 1;
         beside-a-broken-declaration.h = { };
       };
     };
