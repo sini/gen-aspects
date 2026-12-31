@@ -90,7 +90,7 @@ never reads another's content.
 `cuts.<node> = [ <facts id> ]` (required, `{ }` when nothing is cut) is what a scope does not visit; an aspect
 says the same of what is below it under a key of category `"cut"`. `cuts.<node>` is a map as well,
 `{ <place> = [ <facts id> ]; }`, for a cut at a place inside an aspect in that scope alone; a list means `{ "" = list; }`.
-A place is `""`, a declaration that is no function, or an instance id (`aspect-instance:` and 64 hex digits), the last two with `/includes/<i>` for
+A place is `""`, a declaration that is no function and no guard, or an instance id (`aspect-instance:` and 64 hex digits), the last two with `/includes/<i>` for
 each level of inline content, `<i>` in the merged list: the names `cut.<node>.decided` publishes. `placeRefusal` checks them by name when a walk
 of the scope begins, so nothing is opened; a position an element does not have is refused where the element is visited.
 An element's places are read from one plan (`staticPlan`, `bodyOf`), and `planIn` joins the scope's lists into it once for each scope and element: `planOn` for a

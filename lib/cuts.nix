@@ -112,7 +112,7 @@ let
       first
     else
       ownerOf (around place);
-  # THE SPELLINGS OF A PLACE, a closed list: `""`, a declaration that is no function, and an instance id, the
+  # THE SPELLINGS OF A PLACE, a closed list: `""`, a declaration that is no function and no guard, and an instance id, the
   # last two with `/includes/<i>` for each level of inline content below them.
   placeRefusal =
     n:
@@ -125,7 +125,7 @@ let
     if isInstanceId owner || aspect != null && !(mintable aspect) then
       null
     else if aspect != null then
-      "'${place}' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.${n}.instantiates`)"
+      "'${place}' is the declaration of a function or a guard. A cut stands at its instances, each by its own id (`byNode.${n}.instantiates`)"
     else if inline != null then
       "'${place}' is the node id of inline content. Write its place by position: `${builtins.head inline}${
         builtins.concatStringsSep "" (

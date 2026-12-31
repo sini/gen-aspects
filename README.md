@@ -191,7 +191,7 @@ nothing to cut, so a misspelt one is refused instead of being ignored.
 ```nix
 cuts.laptop1 = {
   base = [ "desktop-fonts" ];          # below `base`, for this host alone
-  "base/includes/2" = [ "shell" ];     # below the third entry of `base`'s list, written in place
+  "base/includes/2" = [ "shell" ];     # below content written in place, were it the third entry of `base`'s list
   "" = [ "printing" ];                 # the scope itself, what a plain list means
 };
 ```
@@ -200,13 +200,13 @@ cuts.laptop1 = {
 rule is the one above, as if the aspect had written the list itself, for this scope only. A place is one of:
 
 - `""`, the scope itself;
-- the id of an aspect that is no function;
-- the id of an instance, for a function: its own id, not the function's name;
+- the id of an aspect that is no function and no guard;
+- the id of an instance, for one that is: its own id, not the aspect's name;
 - one of the last two, followed by `/includes/<i>` for each level of content written in place. `<i>` counts from 0 in
   the *merged* list, so a module that adds an entry can move it.
 
 These are the names `cut.<scope>.decided` uses. Every other spelling is refused by name as soon as the scope's cuts are
-read, visited or not: a misspelt aspect, the name of a function, the node id that `graphFacts` gives content written in place
+read, visited or not: a misspelt aspect, the name of a function or a guard, the node id that `graphFacts` gives content written in place
 (the refusal says how its place is written). A position the aspect does not have is refused when the scope visits
 the aspect. A list is opened only when its place is visited, and another scope's map is never read.
 

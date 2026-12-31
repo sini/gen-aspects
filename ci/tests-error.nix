@@ -413,8 +413,8 @@ in
       test-a-place-with-a-short-instance-id = noPlace "aspect-instance:00";
       test-a-place-with-more-than-a-position = noPlace "a/includes/0x";
       test-a-place-at-another-key = noPlace "a/without/0";
-      test-the-declaration-of-a-function = placed "'f' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f";
-      test-a-place-below-a-function = placed "'f/includes/0' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f/includes/0";
+      test-the-declaration-of-a-function = placed "'f' is the declaration of a function or a guard. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f";
+      test-a-place-below-a-function = placed "'f/includes/0' is the declaration of a function or a guard. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f/includes/0";
       test-the-node-id-of-inline-content =
         let
           id = builtins.head (
