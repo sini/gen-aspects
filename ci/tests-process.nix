@@ -253,7 +253,7 @@
             thunks=$(jq .nrThunks "$TMPDIR/stats")
             bytes=$(jq '.envs.bytes + .list.bytes + .sets.bytes + .values.bytes + .symbols.bytes' "$TMPDIR/stats")
             calls=$(jq .nrFunctionCalls "$TMPDIR/stats")
-            }
+          }
           cutAt() {
             cellsFile=$cutCells countedAt "$1" "$2"
             [ "$val" -gt 0 ] || die "$1" "n=$2: could not measure, the relation publishes no edge"
@@ -295,7 +295,9 @@
 
           # den-hoag-s3xjx: the components of an instance's refused values are built once for each name position
           # and §2 key, and each sighting's id is read off them. Identical values and values under names of
-          # their own cost the same at every width (bound as above). `n` DIFFERENT values under one name are
+          # their own cost the same at every width: from 64 to 128 one value costs at most 1.25x what it costs from
+          # 8 to 16 (the component is a list grown value by value, and the three evaluators count its first steps
+          # differently; built once per sighting it is over 5x). `n` DIFFERENT values under one name are
           # compared pair by pair, which is what tells them apart, so there the cost of one value from 64 to
           # 128 is bounded by 3x its cost from 8 to 16; asked once per sighting it is over 20x.
           classOver=""
@@ -309,7 +311,7 @@
               ts="$ts $thunks" bs="$bs $bytes"
             done
             echo "classes-$arm: thunks$ts, bytes$bs at 8 16 32 64 128 values"
-            bound=102
+            bound=125
             [ "$arm" != differ ] || bound=300
             for series in "$ts" "$bs"; do
               read -r c8 c16 _ c64 c128 <<<"$series"
