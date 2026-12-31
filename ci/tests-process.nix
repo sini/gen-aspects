@@ -253,6 +253,7 @@
             thunks=$(jq .nrThunks "$TMPDIR/stats")
             bytes=$(jq '.envs.bytes + .list.bytes + .sets.bytes + .values.bytes + .symbols.bytes' "$TMPDIR/stats")
             calls=$(jq .nrFunctionCalls "$TMPDIR/stats")
+            primops=$(jq .nrPrimOpCalls "$TMPDIR/stats")
           }
           cutAt() {
             cellsFile=$cutCells countedAt "$1" "$2"
@@ -292,6 +293,55 @@
             [ $((100 * thunks)) -le $((125 * bt)) ] && [ $((100 * bytes)) -le $((125 * bb)) ] && [ $((100 * calls)) -le $((125 * bc)) ] \
               || die cut-sets "a part costs a walk of its holder's values for each set: n=$k, thunks $thunks against $bt, bytes $bytes against $bb, calls $calls against $bc"
           done
+
+          # den-hoag-sjfxa: what a scope cuts at places costs what the same cuts written in the tree cost, since an
+          # element's places are joined once for the scope and read by every visit. `written` against `place`, in
+          # thunks, attributed bytes, function calls and primop calls: within 5%, and within 10% where the
+          # difference is the walk by visits itself (`passes`, `hosts`: one place, `n` functions or hosts beside it).
+          # A join for each visit reads 1.11x in thunks and 1.14x in bytes in `visits`. `place` is bounded along
+          # its own axis too, as above, but for `depth`, whose places are strings of `n` levels.
+          placeOver=""
+          declare -A grown=()
+          for shape in visits values owned again depth many passes hosts; do
+            limit=105
+            case "$shape" in passes | hosts) limit=110 ;; esac
+            ts="" bs="" cs="" ps=""
+            for k in 8 16 64 128; do
+              cutAt "$shape-place" "$k"
+              ts="$ts $thunks" bs="$bs $bytes" cs="$cs $calls" ps="$ps $primops"
+              [ "$k" -ge 64 ] || continue
+              pv=$val placed=("$thunks" "$bytes" "$calls" "$primops")
+              cutAt "$shape-written" "$k"
+              written=("$thunks" "$bytes" "$calls" "$primops")
+              echo "cut-places $shape: ''${placed[*]} by the scope and ''${written[*]} written (thunks bytes calls primops) at $k"
+              [ "$pv" = "$val" ] || die cut-places "$shape, n=$k: the scope's cuts publish $pv edges and stopped targets, the written ones $val"
+              for i in 0 1 2 3; do
+                [ $((100 * placed[i])) -le $((limit * written[i])) ] || placeOver="$placeOver $shape:$k"
+              done
+            done
+            [ "$shape" != depth ] || continue
+            for series in "$ts" "$bs" "$cs" "$ps"; do
+              read -r c8 c16 c64 c128 <<<"$series"
+              first=$((c16 - c8)) last=$((c128 - c64))
+              [ "$first" -gt 0 ] || die "$shape-place" "could not measure, 8 more places cost $first"
+              [ $((100 * last)) -le $((103 * 8 * first)) ] || placeOver="$placeOver $shape:slope"
+              grown[$shape]="''${grown[$shape]:-} $last"
+            done
+          done
+          [ -z "$placeOver" ] || die cut-places "a scope's cuts at places cost more than the same cuts written in the tree, or more the more there are:$placeOver"
+          # A function reached 16 times, each a pass later, is still read once for the scope: one value more in it
+          # costs at most 1.4x what it costs reached once. Its places joined again in each pass read 1.8x.
+          read -ra once <<<"''${grown[values]}"
+          read -ra more <<<"''${grown[again]}"
+          echo "cut-places: 64 more values cost ''${more[*]} reached 16 times and ''${once[*]} reached once"
+          for i in 0 1 2 3; do
+            [ $((100 * more[i])) -le $((140 * once[i])) ] \
+              || die cut-places "a function's places are joined again in each pass that reaches it: 64 more values cost ''${more[*]} against ''${once[*]}"
+          done
+          # Two scopes of one host, one of which cuts below a function that both reach: the function is applied once.
+          cutAt twice-place 1
+          n=$(traced)
+          [ "$n" = 1 ] || die cut-places "a function that two scopes share is applied $n times, not once, where one of them cuts below it"
 
           # den-hoag-s3xjx: the components of an instance's refused values are built once for each name position
           # and §2 key, and each sighting's id is read off them. Identical values and values under names of
@@ -1064,9 +1114,10 @@
           # `-inert-own` (2 sizes, with and without); plus 4 for the mint's `mint-width` (den-hoag-ftmcn: 2
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
-          # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "358" ] || die runner "expected 358 evaluations, ran $ran"
-          echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
+          # (8 shapes at 4 sizes, 2 of them written too) and 1 for `twice`.
+          [ "$ran" = "407" ] || die runner "expected 407 evaluations, ran $ran"
+          echo "tests-process: 63 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

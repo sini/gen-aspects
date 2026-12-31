@@ -12,6 +12,10 @@
 #   - an inner part is its holder's own content: it takes the set of the place it is written at and is
 #     never tested against it, though its edge names the holder's aspect.
 #
+# A scope can cut at a PLACE inside an aspect as well (`cuts.<scope>.<place>`). That is one more list at that
+# place, for this scope alone: every reader here takes an element's places from one plan, and `planOn` and
+# `planIn` are that plan with the scope's lists joined in.
+#
 # The test reads data the visit carries, never an answer of the walk, so the visits have one least
 # solution, finite and the same in every list order. A mint is one per id and tuple, as without cuts:
 # the visits decide which edges there are, never how often a function is applied.
@@ -62,13 +66,15 @@ let
       c // d;
   concat = f: xs: builtins.concatLists (map f xs);
 
-  # ── a scope's own cuts ──
+  # ── what a scope cuts, by place ──
   strayScopes = builtins.filter (k: !(sc ? ${k})) (builtins.attrNames cuts);
-  rootCutsOf =
-    n:
+  # What the scope `n` cuts at one place: `""` is the scope itself, and a list is that place alone.
+  cutsAt =
+    n: place:
     let
-      door = "${rdoor} (`cuts.${n}`)";
-      list = cuts.${n} or [ ];
+      said = cuts.${n} or [ ];
+      door = "${rdoor} (`cuts.${n}`${if builtins.isAttrs said then ", at '${place}'" else ""})";
+      list = if builtins.isAttrs said then said.${place} or [ ] else said;
       unknown = builtins.filter (
         m: !(builtins.isString m && (core.walkNodeData ? ${m} || nodeData ? ${m}))
       ) list;
@@ -88,6 +94,96 @@ let
       } is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
     else
       set list;
+  isInstanceId = id: builtins.match "aspect-instance:[0-9a-f]{64}" id != null;
+  # The element a place stands in. Names are all that is read here and in `placeRefusal`, so the check of a
+  # scope's map opens nothing. The levels are taken off in one step; one by one only where that names no
+  # element, since under an origin `<origin>/includes/0` can be an aspect.
+  ownerOf =
+    place:
+    let
+      first = builtins.head (builtins.split "/includes/[0-9]+" place);
+      below = builtins.substring (builtins.stringLength first) (-1) place;
+    in
+    if
+      core.walkNodeData ? ${place} || below == "" || builtins.match "(/includes/[0-9]+)*" below == null
+    then
+      place
+    else if core.walkNodeData ? ${first} || isInstanceId first then
+      first
+    else
+      ownerOf (around place);
+  # THE SPELLINGS OF A PLACE, a closed list: `""`, a declaration that is no function, and an instance id, the
+  # last two with `/includes/<i>` for each level of inline content below them.
+  placeRefusal =
+    n:
+    { place, owner }:
+    let
+      aspect = core.walkNodeData.${owner} or null;
+      # the node id of inline content is `<aspect>/includes/[…]`, one string `"includes"` in it for each level
+      inline = builtins.match "(.*)/includes/(\\[.*)" owner;
+    in
+    if isInstanceId owner || aspect != null && !(mintable aspect) then
+      null
+    else if aspect != null then
+      "'${place}' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.${n}.instantiates`)"
+    else if inline != null then
+      "'${place}' is the node id of inline content. Write its place by position: `${builtins.head inline}${
+        builtins.concatStringsSep "" (
+          map (_: "/includes/<i>") (
+            builtins.filter builtins.isList (builtins.split "\"includes\"" (builtins.elemAt inline 1))
+          )
+        )
+      }`, `<i>` counted from 0 in the merged list"
+    else
+      "'${place}' is no place of this tree. A place is `\"\"` for the scope itself, an aspect's id or an instance's id, with `/includes/<i>` for each level of inline content below it";
+  # The places a scope names, by the element they stand in.
+  placesOf = builtins.mapAttrs (
+    n: _:
+    if !(cuts ? ${n} && builtins.isAttrs cuts.${n}) then
+      { }
+    else
+      let
+        places = map (place: {
+          inherit place;
+          owner = ownerOf place;
+        }) (builtins.attrNames (removeAttrs cuts.${n} [ "" ]));
+        wrong = builtins.filter (x: x != null) (map (placeRefusal n) places);
+      in
+      if wrong != [ ] then
+        throw "${rdoor} (`cuts.${n}`): ${builtins.head wrong}."
+      else
+        builtins.groupBy (x: x.owner) places
+  ) sc;
+  hasPlaces = n: placesOf.${n} != { };
+  # THE PLAN OF AN ELEMENT AS THE SCOPE `n` HAS IT, joined once and read by every visit: each place takes what
+  # the scope cuts at the places around it and adds its own. A list is opened with the element it stands in.
+  planIn =
+    n: owner: plan:
+    if !(placesOf.${n} ? ${owner}) then
+      plan
+    else
+      let
+        named = set (map (x: x.place) placesOf.${n}.${owner});
+        unknown = builtins.filter (p: !(plan.cutAt ? ${p})) (builtins.attrNames named);
+        by = builtins.mapAttrs (
+          place: _:
+          join (if place == owner then { } else by.${around place}) (
+            if named ? ${place} then cutsAt n place else { }
+          )
+        ) plan.cutAt;
+        cutAt = builtins.mapAttrs (place: join by.${place}) plan.cutAt;
+      in
+      if unknown != [ ] then
+        throw "${rdoor} (`cuts.${n}`): '${builtins.head unknown}' is no place of '${owner}': no inline content stands there."
+      else
+        {
+          inherit cutAt;
+          cuts = unionOf (builtins.attrValues cutAt);
+          entries = map (e: e // { cuts = cutAt.${e.place}; }) plan.entries;
+        };
+  around = place: builtins.head (builtins.match "(.*)/includes/[0-9]+" place);
+  # one union over all the places: joining them one by one copies the set once for each place that cuts
+  unionOf = builtins.zipAttrsWith (_: _: null);
 
   # ── what an element says at each of its places ──
   # `places`: each place with all that is cut there by the element itself; reading it opens the lists.
@@ -144,8 +240,7 @@ let
     in
     builtins.seq (builtins.length all) {
       cutAt = builtins.listToAttrs places;
-      # one union over all the places: joining them one by one copies the set once for each place that cuts
-      cuts = builtins.zipAttrsWith (_: _: null) (builtins.catAttrs "value" places);
+      cuts = unionOf (builtins.catAttrs "value" places);
       entries = concat (x: if x ? entry then [ x.entry ] else [ ]) all;
     };
   # An include of a static declaration carries the request `lib/facts.nix` made of it (a placed guard's
@@ -163,6 +258,17 @@ let
   valueAt = id: core.walkNodeData.${id} or (nodeData.${id} or (missingTarget id));
   isParam = x: x ? guard || mintable (valueAt x.key);
   planAt = id: staticPlan.${id} or (missingTarget id);
+  # as a scope has it: only the declarations it names stand in the table
+  joinedPlan = builtins.mapAttrs (
+    n: places:
+    builtins.mapAttrs (a: _: planIn n a staticPlan.${a}) (builtins.intersectAttrs staticPlan places)
+  ) placesOf;
+  planOn =
+    n:
+    let
+      joined = joinedPlan.${n};
+    in
+    id: joined.${id} or (staticPlan.${id} or (missingTarget id));
   # Whether nothing below a declaration cuts, as far as a visit with no cut goes: the walk stops where a
   # cut is written. One fact per declaration, shared by every scope.
   cutless = builtins.mapAttrs (
@@ -182,11 +288,12 @@ let
     d: k:
     within k.cuts d
     || (k ? tested && k.tested != null && within (builtins.intersectAttrs k.tested k.cuts) d);
+  # `planAt` in what follows is `planOn` of the scope that walks, taken once for a walk.
   # The targets tested below the static `id` when it is visited with `c`, or null where that cannot be
   # seen: at a guard or a function, whose content is not there yet, decided or not. It gives up as well at
   # a target that a cut found on the way names, so it opens nothing that the visit does not.
   testedBelow =
-    id: c:
+    planAt: id: c:
     let
       go =
         st:
@@ -245,10 +352,15 @@ let
         }) (prelude.genList (i: builtins.elemAt lists.${id} (old + i)) (builtins.length lists.${id} - old))
       ) (builtins.attrNames lists);
     };
-  staticVisit = id: q: {
-    inherit (q) cuts;
-    tested = testedBelow id q.cuts;
-  };
+  staticVisit =
+    planAt:
+    let
+      below = testedBelow planAt;
+    in
+    id: q: {
+      inherit (q) cuts;
+      tested = below id q.cuts;
+    };
   # What a visit does with each include of its element.
   moves =
     at: c: entries:
@@ -265,15 +377,17 @@ let
       }
     ) entries;
   staticWalk =
-    visits:
+    n: visits:
     let
+      planAt = planOn n;
+      record = staticVisit planAt;
       go =
         st:
         if st.queue == [ ] then
           st
         else
           let
-            a = admit staticVisit st.kept st.queue;
+            a = admit record st.kept st.queue;
             ms = concat (q: moves q.key q.cuts (planAt q.key).entries) a.fresh;
             on = builtins.partition (m: isParam m.x) (builtins.filter (m: !m.stopped) ms);
           in
@@ -357,12 +471,16 @@ let
     in
     builtins.mapAttrs (_: reads: builtins.any (k: builtins.elem k apart) reads) readsOf;
 
-  # Whether an instance reached at a scope with this state has to be walked by visits.
-  isLoud = state: v: state != null && state.now.${v.id} != [ { } ] || !(v.clear or true);
+  # Whether an instance reached at a scope with this state has to be walked by visits. In a scope that cuts at
+  # places all are, and none is asked for `clear`, which walks what it holds.
+  isLoud =
+    n: state: v:
+    state != null && state.now.${v.id} != [ { } ] || placesOf.${n} != { } || !(v.clear or true);
   # The instance under each set it is visited with: the parametric aspects its own places ask for, those its
   # static includes lead to, and what happened at each place. A placed guard is not minted on a vertex's
   # account (lib/instance.nix `vertexAt`).
   holder =
+    n:
     {
       state,
       v,
@@ -370,7 +488,7 @@ let
       requestOf,
     }:
     let
-      plan = bodyOf v;
+      plan = before.plan or (planIn n v.id (bodyOf v));
       sets = if state == null then [ { } ] else state.now.${v.id};
       before = if state == null then { } else state.asked.${v.id} or { };
       ms = concat (c: moves v.id c plan.entries) sets;
@@ -378,7 +496,7 @@ let
       direct = builtins.filter (m: mintable (valueAt m.target)) on;
       below = map (
         m:
-        staticWalk [
+        staticWalk n [
           {
             key = m.target;
             inherit (m) cuts;
@@ -387,6 +505,8 @@ let
       ) (builtins.filter (m: !(isGuardLeaf (valueAt m.target))) on);
       exits = builtins.filter (e: !(e.x ? guard)) (concat (w: w.exits) below);
       asked = {
+        # made once for the scope and the instance, whichever pass reads it again
+        inherit plan;
         direct = unique ((before.direct or [ ]) ++ map (m: m.target) direct);
         exits = unique ((before.exits or [ ]) ++ map (m: m.target) exits);
       };
@@ -424,11 +544,12 @@ let
     });
 
   # ── a scope's members ──
-  # `null` where the scope cuts nothing and nothing static below its members does.
+  # `null` where the scope cuts nothing and nothing static below its members does. Every walk of a scope begins
+  # here, so a wrong place is refused before a list is opened.
   rootsOf = builtins.mapAttrs (
     n: s:
     let
-      c = rootCutsOf n;
+      c = cutsAt n "";
       ms = moves "" c (
         map (target: {
           place = "";
@@ -438,14 +559,14 @@ let
         }) s.members
       );
       on = builtins.partition (m: isParam m.x) (builtins.filter (m: !m.stopped) ms);
-      below = staticWalk (
+      below = staticWalk n (
         map (m: {
           key = m.target;
           inherit (m) cuts;
         }) on.wrong
       );
     in
-    if c == { } && builtins.all (m: cutlessAt m.target) on.wrong then
+    if !(hasPlaces n) && c == { } && builtins.all (m: cutlessAt m.target) on.wrong then
       null
     else
       {
@@ -518,11 +639,15 @@ let
       m.fired.t.sources
     ];
   # `cutAt` is the holder's body's, made once for all its parts: it walks every inline value.
-  cutsAtPart = cutAt: part: cutAt.${builtins.head (builtins.match "(.*)/includes/[0-9]+" part)};
+  cutsAtPart = cutAt: part: cutAt.${around part};
+  # The places of a holder: of the plan it was walked with, or of its body's where no visit had to read it.
+  cutAtFor =
+    n: asked: seen: id:
+    (asked.${id}.plan or (planIn n id (bodyOf seen.${id}))).cutAt;
   # The parts of the holders that arrived, led on from under every set the holder is kept with at that tuple,
   # in this pass or a later one. `inner`: what was read of them, once per holder and tuple.
   partsUnder =
-    state: seen: inner:
+    n: state: asked: seen: inner:
     let
       a = admit visit state.held (
         map (q: {
@@ -540,7 +665,7 @@ let
       cutAtOf = builtins.listToAttrs (
         map (h: {
           name = h.holder;
-          value = (bodyOf seen.${h.holder}).cutAt;
+          value = cutAtFor n asked seen h.holder;
         }) inner
       );
     in
@@ -556,6 +681,7 @@ let
       ) a.fresh;
     };
   arrive =
+    n:
     {
       state,
       reached,
@@ -568,22 +694,23 @@ let
     }:
     let
       now = if state != null then state else met reached inner holding;
-      parts = partsUnder now seen (inner ++ new);
+      parts = partsUnder n now asked seen (inner ++ new);
       loud = builtins.filter (h: h ? under) holders;
+      asked =
+        now.asked
+        // builtins.listToAttrs (
+          map (h: {
+            inherit (h) name;
+            value = h.asked;
+          }) loud
+        );
     in
     admitted
       (
         now
         // {
           inherit (parts) held;
-          asked =
-            now.asked
-            // builtins.listToAttrs (
-              map (h: {
-                inherit (h) name;
-                value = h.asked;
-              }) loud
-            );
+          inherit asked;
           moves = now.moves ++ concat (h: h.under.moves) loud;
           tried = now.tried ++ concat (h: h.under.tried) loud;
         }
@@ -601,13 +728,13 @@ let
       );
   # The parts minted last take the sets of the ways that owe them.
   late =
-    state: seen: made:
+    n: state: seen: made:
     let
       # one per holder, however many of its parts are owed
       cutAtOf = builtins.listToAttrs (
         map (x: {
           name = x.holder;
-          value = (bodyOf seen.${x.holder}).cutAt;
+          value = cutAtFor n state.asked seen x.holder;
         }) made
       );
     in
@@ -670,7 +797,7 @@ let
         id:
         (walk.seen.${id}.clear or true)
         && (state == null || builtins.any (k: k.cuts == { }) (state.kept.${id} or [ ]));
-      quiet = builtins.filter isQuiet (builtins.attrNames walk.reached.${n});
+      quiet = if hasPlaces n then [ ] else builtins.filter isQuiet (builtins.attrNames walk.reached.${n});
       # the static members of a scope that neither cuts nor lists what does
       plainMembers =
         if rootsOf.${n} != null then
@@ -745,7 +872,7 @@ let
               targetsIn (if x ? guard then core.sitesOfEntry x.key x.guard else core.walkSitesOf.${x.key} or [ ])
             )
         else
-          (planAt x.key).entries;
+          (planOn n x.key).entries;
       go =
         st:
         if st.queue == [ ] then

@@ -88,14 +88,24 @@ instance relation (0cmbt spec §2.6; den-hoag-8g2rn), with `suppliers.<source>.<
 `mapAttrs (k: src: suppliers.${src}.${k}) sources`, so one source names one value per key and one scope
 never reads another's content.
 `cuts.<node> = [ <facts id> ]` (required, `{ }` when nothing is cut) is what a scope does not visit; an aspect
-says the same of what is below it under a key of category `"cut"`. `cut` is `null` where neither is there, else
+says the same of what is below it under a key of category `"cut"`. `cuts.<node>` is a map as well,
+`{ <place> = [ <facts id> ]; }`, for a cut at a place inside an aspect in that scope alone; a list means `{ "" = list; }`.
+A place is `""`, a declaration that is no function, or an instance id (`aspect-instance:` and 64 hex digits), the last two with `/includes/<i>` for
+each level of inline content, `<i>` in the merged list: the names `cut.<node>.decided` publishes. `placeRefusal` checks them by name when a walk
+of the scope begins, so nothing is opened; a position an element does not have is refused where the element is visited.
+An element's places are read from one plan (`staticPlan`, `bodyOf`), and `planIn` joins the scope's lists into it once for each scope and element: `planOn` for a
+declaration, `asked.<id>.plan` of the scope's state for an instance. Every reader takes that plan (`staticWalk`, `testedBelow`, `holder`, `partsUnder`, `late`,
+`cutOf`); one that takes the bare plan is a fault the random trees do not show, and each has a program in `ci/fixtures/cuts-at-a-place.nix`.
+Two listings in ONE list share one way, so a cut there acts on both; to tell them apart, each stands in an inline part of its own.
+An instance's id is learned from an earlier relation (`instanceOf` gives another one); an id this scope does not reach cuts nothing and is not refused, and
+the check is `byNode.<node>.instantiates ? <id>`. `cut` is `null` where neither is there, else
 `cut.<node> = { decided; pending; }` by place. There is one walk, `expanded` in `lib/instance.nix`; `cutting`, asked
 once per relation, lets its step carry visits (element, tuple, set of cuts), and `lib/cuts.nix` holds what the step
 asks then: the sets, the places, the static part under a set, what is needless, and what is published. A scope has a
 state there only from the pass that meets its first cut. Under `cutting` each scope is walked alone and the walk of
 all of them is their states side by side, so `byNode` and the full maps read one walk; an instance that two scopes can both reach is minted once for them (`isOwn`).
 What is dropped as needless is decided in `covers` and `admit` alone, apart from the step. To see both paths agree, plant
-`cutting = true`, and then `isLoud` true for every instance: the suites must give the same answers. Tests: `ci/tests/cuts.nix`, `cuts.*` in
+`cutting = true`, and then `isLoud` true for every instance: the suites must give the same answers. Tests: `ci/tests/cuts.nix`, `ci/tests/cuts-at-a-place.nix`, `cuts.*` in
 `ci/tests-error.nix`, and gen-delivery's `ci/tests/cuts.nix` for what is delivered.
 `containment` is carried unchanged and `innermost.<node> = [ <identifier> ]` is published per handed
 scope, identifier order: the entities its sources bind BY IDENTITY that no other bound entity contains
@@ -149,7 +159,7 @@ scope. A first-order guard mints where its condition holds at the tuple's contex
 absent coordinate mints nothing, decided or refused, as a missing required formal gives no edge).
 Reading any field forces every pass. Refused by
 name: the input not `{ suppliers; containment; cuts; }` and the scopes; one of the four not an attrset; a
-scope in `cuts` that is not handed, or a list there that names no node (both when a scope's cuts are read); a scope not `{ members; sources; }` (a retired `context` or `descendants` is an unknown field); a
+scope in `cuts` that is not handed, a place there that is none, or a list there that names no node (all when a scope's cuts are read); a scope not `{ members; sources; }` (a retired `context` or `descendants` is an unknown field); a
 member that is not a node id; a non-attrset `sources`; a containment record not exactly its five fields, of
 their types, a dangling parent, a cycle, a record keyed by its own identity, two identifiers with one identity,
 an entity key bound twice along a chain; a node binding an entity under another key, or a key against the

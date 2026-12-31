@@ -5,6 +5,9 @@
 # One host, one function of the host, `n` values in what it returns; in the `sets` shapes, `n` static aspects
 # too that include the function, each cutting an aspect of its own, so it is kept with `n` sets. The value is the number of edges and of
 # stopped targets the relation publishes, with every one of them forced.
+#
+# The shapes of `placed` cut at places inside an aspect: `written` has the cuts in the tree, `place` has the
+# scope say the same ones (`cuts.<scope>.<place>`), and what the second costs over the first is read.
 {
   arm,
   libSrc,
@@ -19,6 +22,7 @@
   genAlgebraSrc,
   genAspectsAlgebraSrc,
   n ? "0",
+  label ? "",
   ...
 }:
 let
@@ -99,21 +103,160 @@ let
     }) ix;
   };
 
+  # WHAT A SCOPE CUTS AT PLACES. `w` is what a static aspect lists, `f` what the function returns, `fns` further
+  # functions, `aspects` further aspects, `first` the one the host's own aspect lists; `tops`: how many aspects with a cut of their own lead there;
+  # `hosts`: how many scopes ask; `cuts`: the scope's map, given the id of the function's instance.
+  # `z` cut where this is written, in the arm that writes it.
+  here = x: x // (if mode == "written" then cut [ "z" ] else { });
+  piece = i: here (named i // inc [ "z" ]);
+  each =
+    place:
+    builtins.listToAttrs (
+      map (i: {
+        name = "${place}/includes/${i}";
+        value = [ "z" ];
+      }) ix
+    );
+  last = toString (builtins.length ix - 1);
+  placed = {
+    # `n` places in one static aspect, reached under 16 sets
+    visits = {
+      w = map piece ix;
+      tops = 16;
+      cuts = _: each "w";
+    };
+    # `n` places in one function's result
+    values = {
+      f = map piece ix;
+      cuts = each;
+    };
+    # the same with a part in every value, reached under 8 sets
+    owned = {
+      f = map (
+        i:
+        piece i
+        // inc [
+          "z"
+          ({ user, ... }: inc [ "z" ])
+        ]
+      ) ix;
+      tops = 8;
+      cuts = each;
+    };
+    # `n` places in one function's result with a part in it, reached 16 times, each a pass later and under a set
+    # of its own
+    again = {
+      f = map piece ix ++ [ ({ user, ... }: inc [ "z" ]) ];
+      first = "g0";
+      fns = builtins.listToAttrs (
+        builtins.genList (i: {
+          name = "g${toString i}";
+          value =
+            { host, ... }: inc ([ "k${toString i}" ] ++ (if i == 15 then [ ] else [ "g${toString (i + 1)}" ]));
+        }) 16
+      );
+      aspects = builtins.listToAttrs (
+        builtins.concatLists (
+          builtins.genList (i: [
+            {
+              name = "k${toString i}";
+              value = cut [ "s${toString i}" ] // inc [ "f" ];
+            }
+            {
+              name = "s${toString i}";
+              value = { };
+            }
+          ]) 16
+        )
+      );
+      cuts = each;
+    };
+    # `n` places one inside the other, each cutting an aspect of its own
+    depth = {
+      w = builtins.foldl' (inner: i: [
+        (named i // inc (inner ++ [ "z${i}" ]) // (if mode == "written" then cut [ "z${i}" ] else { }))
+      ]) [ ] ix;
+      cuts =
+        _:
+        builtins.listToAttrs (
+          builtins.genList (j: {
+            name = "w${builtins.concatStringsSep "" (builtins.genList (_: "/includes/0") (j + 1))}";
+            value = [ "z${toString (builtins.length ix - 1 - j)}" ];
+          }) (builtins.length ix)
+        );
+    };
+    # `n` aspects, a place in each
+    many = {
+      w = map (i: "m${i}") ix;
+      aspects = builtins.listToAttrs (
+        map (i: {
+          name = "m${i}";
+          value = here (inc [ "z" ]);
+        }) ix
+      );
+      cuts =
+        _:
+        builtins.listToAttrs (
+          map (i: {
+            name = "m${i}";
+            value = [ "z" ];
+          }) ix
+        );
+    };
+    # one place, behind `n` functions that each run a pass later
+    passes = {
+      f = [ "g0" ];
+      fns = builtins.listToAttrs (
+        map (i: {
+          name = "g${i}";
+          value =
+            { host, ... }: inc [ (if i == last then "w" else "g${toString (1 + builtins.fromJSON i)}") ];
+        }) ix
+      );
+      w = [ "z" ];
+      whole = true;
+      cuts = _: { w = [ "z" ]; };
+    };
+    # one place, for each of `n` hosts
+    hosts = {
+      f = [ "w" ];
+      w = [ "z" ];
+      whole = true;
+      hosts = builtins.length ix;
+      cuts = _: { w = [ "z" ]; };
+    };
+    # one place, for the first of two scopes of one host, below a function that says when it is applied
+    twice = {
+      first = "f";
+      fns.f = { host, ... }: builtins.trace label (inc [ "w" ]);
+      w = [ "z" ];
+      whole = true;
+      peer = true;
+      cuts = _: { w = [ "z" ]; };
+    };
+  };
+  byPlace = placed.${shape} or { };
+
   # `<shape>-<mode>`: `keyless` declares no cut key, `unused` declares one that nothing writes, `used` has
   # an aspect above the function cut something.
   parsed = builtins.match "([a-z]+)-([a-z]+)" arm;
   shape = builtins.elemAt parsed 0;
   mode = builtins.elemAt parsed 1;
   # The host's members: `top`, or in the `sets` shapes one aspect per set.
-  many = shape == "sets" || shape == "setsbare";
+  many = shape == "sets" || shape == "setsbare" || byPlace ? tops;
+  sets = if byPlace ? tops then builtins.genList toString byPlace.tops else ix;
   tops = builtins.listToAttrs (
     map (i: {
       name = "t${i}";
-      value = inc [ "f" ] // cut [ "z${i}" ];
-    }) ix
+      value =
+        inc [ (if byPlace ? w then "w" else "f") ]
+        // cut [ (if byPlace ? tops then "t${i}z" else "z${i}") ];
+    }) sets
   );
 
-  door = doorOver { f = { host, ... }: inc shapes.${shape}; };
+  door = doorOver (
+    { f = { host, ... }: inc (shapes.${shape} or (byPlace.f or [ ])); } // byPlace.fns or { }
+  );
   cnf = {
     nodeKinds = null;
     inherit (door) ref;
@@ -130,10 +273,30 @@ let
           targets
           // door.nodes
           // (if many then tops else { })
+          // (
+            if byPlace ? tops then
+              builtins.listToAttrs (
+                map (i: {
+                  name = "t${i}z";
+                  value = { };
+                }) sets
+              )
+            else
+              { }
+          )
+          // byPlace.aspects or { }
           // {
             z = { };
-            w = if shape == "static" then inc (map named ix) else { };
-            top = inc [ "f" ] // (if mode == "used" then cut [ "z" ] else { });
+            w =
+              if shape == "static" then
+                inc (map named ix)
+              else if byPlace.whole or false then
+                here (inc byPlace.w)
+              else
+                inc (byPlace.w or [ ]);
+            top =
+              inc [ (byPlace.first or (if byPlace ? w && !(byPlace ? f) then "w" else "f")) ]
+              // (if mode == "used" then cut [ "z" ] else { });
           };
       }
     ]).config.aspects;
@@ -144,30 +307,105 @@ let
     marked = false;
     bindings = { };
   };
-  relation =
+  hosts = builtins.genList (i: "h${toString i}") (byPlace.hosts or 1);
+  relationWith =
+    cuts:
     ga.instancesFor cnf tree
       {
-        suppliers = {
-          ${src "h"}.host = "h";
-          ${src "ann"}.user = "ann";
-        };
-        containment = {
-          h = entity null "host" "h";
-          ann = entity "h" "user" "ann";
-        };
-        cuts = { };
+        suppliers =
+          builtins.listToAttrs (
+            map (h: {
+              name = src h;
+              value.host = h;
+            }) hosts
+          )
+          // {
+            ${src "ann"}.user = "ann";
+          };
+        containment =
+          builtins.listToAttrs (
+            map (name: {
+              inherit name;
+              value = entity null "host" name;
+            }) hosts
+          )
+          // {
+            ann = entity "h0" "user" "ann";
+          };
+        inherit cuts;
       }
-      {
-        h = {
-          members = if many then map (i: "t${i}") ix else [ "top" ];
-          sources.host = src "h";
-        };
+      (
+        builtins.listToAttrs (
+          map (name: {
+            inherit name;
+            value = {
+              members = if many then map (i: "t${i}") sets else [ "top" ];
+              sources.host = src name;
+            };
+          }) hosts
+        )
+        // (
+          if byPlace.peer or false then
+            {
+              peer = {
+                members = [ "top" ];
+                sources.host = src "h0";
+              };
+            }
+          else
+            { }
+        )
+      );
+  # An instance's id is known from a relation, and content is no part of it: it is read from one in which the
+  # function returns nothing. Both arms ask for it, so both pay the same for it.
+  instance =
+    let
+      empty = doorOver { f = { host, ... }: { }; };
+      cnf' = cnf // {
+        inherit (empty) ref;
       };
-  edges = attrs: builtins.foldl' (a: k: a + builtins.length attrs.${k}) 0 (builtins.attrNames attrs);
-  nested = builtins.foldl' (a: k: a + edges relation.nestedAt.h.${k}) 0 (
-    builtins.attrNames relation.nestedAt.h
+    in
+    if byPlace ? f && !(byPlace ? w) then
+      builtins.head
+        (ga.instancesFor cnf'
+          (merge.evalModuleTree { } [
+            { options.aspects = (ga.mkAspectSchema cnf').mkAspectOption { }; }
+            { aspects = empty.nodes; }
+          ]).config.aspects
+          {
+            suppliers.${src "h0"}.host = "h0";
+            containment.h0 = entity null "host" "h0";
+            cuts = { };
+          }
+          {
+            h0 = {
+              members = [ "f" ];
+              sources.host = src "h0";
+            };
+          }
+        ).reaches.h0.f
+    else
+      null;
+  relation = relationWith (
+    if mode == "place" then
+      prelude.genAttrs hosts (_: byPlace.cuts instance)
+    else
+      builtins.seq instance { }
   );
+  edges = attrs: builtins.foldl' (a: k: a + builtins.length attrs.${k}) 0 (builtins.attrNames attrs);
+  published =
+    h:
+    edges relation.reaches.${h}
+    + builtins.foldl' (a: k: a + edges relation.nestedAt.${h}.${k}) 0 (
+      builtins.attrNames relation.nestedAt.${h}
+    )
+    + (
+      if relation.cut == null then
+        0
+      else
+        edges relation.cut.${h}.decided + edges relation.cut.${h}.pending
+    );
 in
-edges relation.reaches.h
-+ nested
-+ (if relation.cut == null then 0 else edges relation.cut.h.decided + edges relation.cut.h.pending)
+builtins.foldl' (a: h: a + published h) 0 (
+  hosts ++ (if byPlace.peer or false then [ "peer" ] else [ ])
+)

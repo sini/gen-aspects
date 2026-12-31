@@ -2323,8 +2323,8 @@ let
                       v = st.seen.${id};
                       meet = meetAt n v;
                     in
-                    if cutting && (st.cuts.${n} != null || !(v.clear or true)) && cut.isLoud st.cuts.${n} v then
-                      cut.holder {
+                    if cutting && (st.cuts.${n} != null || !(v.clear or true)) && cut.isLoud n st.cuts.${n} v then
+                      cut.holder n {
                         state = st.cuts.${n};
                         inherit v;
                         mint = mintsAt n meet;
@@ -2372,7 +2372,7 @@ let
                   # what the pass leads on to; under a cut, visits (lib/cuts.nix)
                   frontier =
                     if cutting && (st.cuts.${n} != null || builtins.any (h: h ? under) holders) then
-                      cut.arrive {
+                      cut.arrive n {
                         state = st.cuts.${n};
                         reached = st.reached.${n};
                         inner = st.inner.${n} or [ ];
@@ -2619,7 +2619,7 @@ let
                 frontier = prelude.genAttrs nodeNames (
                   n:
                   if cutting && st.cuts.${n} != null then
-                    cut.late st.cuts.${n} seen (at.${n} or [ ])
+                    cut.late n st.cuts.${n} seen (at.${n} or [ ])
                   else
                     builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
                 );
@@ -3085,7 +3085,8 @@ in
   #   suppliers   = { <source identity> = { <key> = <value>; … }; … }
   #   scopes      = { <node> = { members; sources; lookup ? {}; }; }
   #   containment = { <identifier> = { parent; key; identity; marked; bindings; }; }
-  #   cuts        = { <node> = [ <facts id> … ]; }     what a scope itself does not visit, `{ }` for nothing
+  #   cuts        = { <node> = [ <facts id> … ]; }     what a scope itself does not visit, `{ }` for nothing;
+  #               | { <node> = { <place> = [ <facts id> … ]; }; }   the same at places inside its aspects
   #   ⇒ { vertices.<iid> = { formals; entry; scope; };          one content cell per instance id
   #                                                            (`parts = true` where a node is served
   #                                                            its inner parts, below)

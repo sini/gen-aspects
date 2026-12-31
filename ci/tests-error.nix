@@ -308,6 +308,36 @@ in
         classOne.category = "class";
         without.category = "cut";
       };
+      treeWith =
+        without:
+        (mkSchemaEval (
+          cnf
+          // {
+            modules = [
+              {
+                config.aspects = {
+                  a = {
+                    inherit without;
+                    includes = [ "x" ];
+                  };
+                  x = { };
+                  # reached by nobody: a function, and content inside content
+                  f = aspects.guard aspects.pred.always { };
+                  c.includes = [ { includes = [ { includes = [ "x" ]; } ]; } ];
+                };
+              }
+            ];
+          }
+        )).config.aspects;
+      # the node id of inline content, the one with the longer way inside included
+      inlineIds =
+        builtins.filter (i: builtins.match "c/includes/.*" i != null)
+          (aspects.graphFacts cnf (treeWith [ ])).nodes;
+      placed =
+        msg: place: said "gen-aspects.instancesFor (`cuts.h`): ${msg}" { env.cuts.h.${place} = [ "x" ]; };
+      noPlace =
+        place:
+        placed "'${place}' is no place of this tree. A place is `\"\"` for the scope itself, an aspect's id or an instance's id, with `/includes/<i>` for each level of inline content below it." place;
       relation =
         {
           without ? [ ],
@@ -315,23 +345,7 @@ in
             cuts = { };
           },
         }:
-        aspects.instancesFor cnf
-          (mkSchemaEval (
-            cnf
-            // {
-              modules = [
-                {
-                  config.aspects = {
-                    a = {
-                      inherit without;
-                      includes = [ "x" ];
-                    };
-                    x = { };
-                  };
-                }
-              ];
-            }
-          )).config.aspects
+        aspects.instancesFor cnf (treeWith without)
           (
             {
               suppliers = { };
@@ -392,6 +406,48 @@ in
       test-a-scopes-list-is-a-list =
         said "gen-aspects.instancesFor (`cuts.h`): must be a list of facts ids, not a string."
           { env.cuts.h = "x"; };
+      # A place is checked by its name when the scope's map is read, whether anybody visits it or not.
+      test-a-place-that-names-nothing = noPlace "aa";
+      test-a-place-below-what-names-nothing = noPlace "aa/includes/0";
+      test-a-place-below-the-scope = noPlace "/includes/0";
+      test-a-place-with-a-short-instance-id = noPlace "aspect-instance:00";
+      test-a-place-with-more-than-a-position = noPlace "a/includes/0x";
+      test-a-place-at-another-key = noPlace "a/without/0";
+      test-the-declaration-of-a-function = placed "'f' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f";
+      test-a-place-below-a-function = placed "'f/includes/0' is the declaration of a function. A cut stands at its instances, each by its own id (`byNode.h.instantiates`)." "f/includes/0";
+      test-the-node-id-of-inline-content =
+        let
+          id = builtins.head (
+            builtins.sort (a: b: builtins.stringLength a < builtins.stringLength b) inlineIds
+          );
+        in
+        placed "'${id}' is the node id of inline content. Write its place by position: `c/includes/<i>`, `<i>` counted from 0 in the merged list." id;
+      test-the-node-id-of-content-inside-content =
+        let
+          id = builtins.head (
+            builtins.sort (a: b: builtins.stringLength a > builtins.stringLength b) inlineIds
+          );
+        in
+        placed "'${id}' is the node id of inline content. Write its place by position: `c/includes/<i>/includes/<i>`, `<i>` counted from 0 in the merged list." id;
+      test-a-position-the-element-does-not-have = placed "'a/includes/7' is no place of 'a': no inline content stands there." "a/includes/7";
+      test-a-position-of-a-reference = placed "'a/includes/0' is no place of 'a': no inline content stands there." "a/includes/0";
+      # a wrong name is said before any list is opened
+      test-a-wrong-place-beside-a-list-that-throws =
+        said
+          "gen-aspects.instancesFor (`cuts.h`): 'aa' is no place of this tree. A place is `\"\"` for the scope itself, an aspect's id or an instance's id, with `/includes/<i>` for each level of inline content below it."
+          {
+            env.cuts.h = {
+              "" = throw "opened";
+              aa = throw "opened";
+            };
+          };
+      test-a-place-lists-no-aspect =
+        said
+          "gen-aspects.instancesFor (`cuts.h`, at 'a'): 'nowhere' is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
+          { env.cuts.h.a = [ "nowhere" ]; };
+      test-a-places-list-is-a-list =
+        said "gen-aspects.instancesFor (`cuts.h`, at 'a'): must be a list of facts ids, not a string."
+          { env.cuts.h.a = "x"; };
       test-cuts-is-a-set =
         said
           "gen-aspects.instancesFor: `cuts` must be an attrset `<scope> = [ <aspect id> ]` of what each scope does not visit, `{ }` when nothing is cut, not a list."
