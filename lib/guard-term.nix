@@ -1218,9 +1218,10 @@ let
   # that absence is FALSE). Any other refusal throws. The instance
   # relation's minting pre-filter (`holdsAt`) asks for `true`, so an undecided guard mints nothing.
   # `supplied`: the relation's supplied set (above), `null` where the caller holds none. A condition
-  # testing a name no supplier supplies stays undecided. Under a declared set that is asked of `class` and
-  # `tags` alone (the relation's `suppliedNames`), and an answer they do not change stands: a function of `user` and `class` is
-  # for nobody where there is no user. What stays undecided is a FALSE that would be TRUE if they were held.
+  # testing a name no supplier supplies stays undecided. Under a declared set an absent name is FALSE, with
+  # one exception: a FUNCTION that requires `class` or `tags` as a formal, which no supplier holds
+  # (`supplied.lacks`). The rest of its condition decides first, link by link in the order written; where that
+  # holds, the guard is undecided. A condition that only asks whether the name is there is answered.
   decide =
     cnf: supplied: context: g:
     let
@@ -1235,23 +1236,23 @@ let
     in
     if !(isRefusal c) then
       c.right
+    # reached only where a name of this library that nobody holds is met: `over` leaves it out of D
     else if c.left.code == "undeclared-name" && supplied != null then
       let
         declared = declaredFor cnf;
-        at = context: T.resolveTerm (env // { inherit context declared; }) g.condition;
-        # a value nothing is equal to: a held field answers `has`, and no `eq` over it fires
-        held = builtins.foldl' (cs: k: cs ++ map (c: c // { ${k} = _: null; }) cs) [ context ] (
-          supplied.lacks g
-        );
-        answers = map at held;
-        r = builtins.head answers;
+        holds =
+          t:
+          let
+            r = T.resolveTerm (env // { inherit declared; }) t;
+          in
+          if isRefusal r then throw (render "condition" r.left) else r.right;
       in
-      if isRefusal r then
-        throw (render "condition" r.left)
-      else if !r.right && builtins.any (a: a.right or false) answers then
+      if supplied.lacks g == [ ] then
+        holds g.condition
+      else if builtins.all holds (supplied.beside g) then
         null
       else
-        r.right
+        false
     else if c.left.code != "absent-coordinate" then
       throw (render "condition" c.left)
     else if supplied == null then
@@ -1285,6 +1286,6 @@ in
     isDoorId
     render
     maxLiftDepth
-    nodes
+    maxIdLength
     ;
 }

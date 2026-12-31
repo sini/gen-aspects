@@ -30,7 +30,13 @@ let
     run
     ;
   inherit (aspects) guard;
-  inherit (aspects.pred) has not;
+  inherit (aspects.pred)
+    all
+    any
+    eq
+    has
+    not
+    ;
   mark = s: { classOne.marks = [ s ]; };
   with' = o: includes: o // { inherit includes; };
   attempt =
@@ -174,6 +180,18 @@ let
   ofClass = { class, ... }: mark "c-${class}";
   ofTags = { tags, ... }: mark "tags";
   ofUserAndClass = { user, class, ... }: mark "${user}-${class}";
+  # a comparison nobody may read: the host's own `bad` throws
+  cold = eq [
+    "host"
+    "bad"
+  ] "x";
+  # one aspect under a written condition; `body` takes the door's nodes
+  guarded = condition: body: {
+    fns.low = ofClass;
+    definitions = nodes: [ { low = guard condition (body nodes); } ];
+    members = [ "low" ];
+    valueOf = n: if n == "h" then { bad = throw "cold"; } else n;
+  };
   # another entity of the fleet holds a `class`, and no node reads it
   elsewhere.others."elsewhere:${builtins.hashString "sha256" "x"}".class = "x";
 in
@@ -277,30 +295,88 @@ in
       );
       expected = says "c-none";
     };
-    # A condition `class` does not change is decided. RED (a condition is refused as a whole for one name
-    # nobody holds): `nobodyBelow` is refused, and so is `notHeld`.
-    test-an-answer-the-name-does-not-change-stands =
-      let
-        guarded = condition: {
-          fns = { };
-          definitions = _: [ { low = guard condition (mark "g"); } ];
-          members = [ "low" ];
-        };
-      in
-      {
-        expr = {
-          nobodyBelow = table { } ({ guest, class, ... }: mark "${guest}-${class}");
-          test = received (guarded (aspects.pred.class "x"));
-          notHeld = received (guarded (not (has "class")));
-          held = received (guarded (has "class"));
-        };
-        expected = {
-          nobodyBelow = nothing;
-          test.h = [ ];
-          notHeld.h = [ "g" ];
-          held.h = "refused";
-        };
+    # A written condition asks whether the name is there, and is answered as for any absent name: no function
+    # requires `class`. It reads no operand after the one that settled it. RED (the condition tried again as if
+    # `class` were held): `contradiction` and `beforeAField` throw "cold", `held` is refused.
+    test-a-question-about-the-name-is-answered = {
+      expr = builtins.mapAttrs (_: condition: received (guarded condition (_: mark "g"))) {
+        held = has "class";
+        notHeld = not (has "class");
+        test = aspects.pred.class "x";
+        beforeAField = all [
+          (has "class")
+          cold
+        ];
+        contradiction = all [
+          (has "class")
+          cold
+          (not (has "class"))
+        ];
+        orElse = any [
+          (all [
+            (has "class")
+            cold
+          ])
+          (has "host")
+        ];
       };
+      expected = {
+        held.h = [ ];
+        notHeld.h = [ "g" ];
+        test.h = [ ];
+        beforeAField.h = [ ];
+        contradiction.h = [ ];
+        orElse.h = [ "g" ];
+      };
+    };
+    # A function that requires `class` and stands under a condition: the condition decides first, and what it
+    # does not read stays unread. RED (the condition tried again as if `class` were held): `asked` and
+    # `askedBeforeAField` are refused or throw "cold". RED (every function refused): all but `holds`.
+    test-a-condition-round-the-function-decides-first = {
+      expr =
+        builtins.mapAttrs (_: condition: received (guarded condition (nodes: nodes.low))) {
+          holds = has "host";
+          off = not (has "host");
+          offBeforeAField = all [
+            (not (has "host"))
+            cold
+          ];
+          asked = has "class";
+          askedBeforeAField = all [
+            (has "class")
+            cold
+          ];
+        }
+        // {
+          # another formal of the same function that nobody has
+          nobodyBelow = table { } ({ guest, class, ... }: mark "${guest}-${class}");
+          # the name asked for by the author, and taken with a default
+          askedWithADefault =
+            let
+              program = guarded (has "class") (nodes: nodes.low);
+            in
+            received (
+              program
+              // {
+                fns.low =
+                  {
+                    class ? "none",
+                    ...
+                  }:
+                  mark "c-${class}";
+              }
+            );
+        };
+      expected = {
+        holds.h = "refused";
+        off.h = [ ];
+        offBeforeAField.h = [ ];
+        asked.h = [ ];
+        askedBeforeAField.h = [ ];
+        nobodyBelow = nothing;
+        askedWithADefault.h = [ ];
+      };
+    };
     # Nobody asks: an aspect no node lists, the nodes that do not list it, and the names of the suppliers,
     # which only the absence of `class` or `tags` reads.
     test-what-nobody-asks-for-refuses-nothing = {

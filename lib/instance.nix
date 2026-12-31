@@ -240,7 +240,10 @@ let
       #               library in it only where it is held. The spine is built without `names`, and the
       #               framework's names come first, so a test of one of them asks nothing of the suppliers
       #   `unheld k`  whether `k` is a field of this library that nobody holds
-      #   `lacks g`   those the condition of `g` tests. An `eq` over one is no demand: it answers
+      #   `lacks g`   those the function `g` stands for requires as formals. A door node's own condition, the
+      #               last link of its guard chain, tests the formals without a default; the links before it
+      #               are the author's, and what they ask of a name is a question, never a demand
+      #   `beside g`  what is left of its condition without those formals, link by link in the order written
       suppliedNames =
         let
           declared = GT.declaredFor cnf;
@@ -253,6 +256,8 @@ let
               builtins.filter (
                 k: !(cnf.nodeKinds ? ${k} || builtins.isList cnf.nodeKinds && builtins.elem k cnf.nodeKinds)
               ) added;
+          linksOf = g: g.__tests or [ g.condition ];
+          conjuncts = t: if t.__bodyTerm == "All" then builtins.concatMap conjuncts t.items else [ t ];
         in
         rec {
           names = builtins.zipAttrsWith (_: _: null) (
@@ -275,9 +280,16 @@ let
           unheld = k: builtins.elem k own && !(names ? ${k});
           lacks =
             g:
-            builtins.filter unheld (
-              unique (map (n: n.name) (builtins.filter (n: n.__bodyTerm == "Has") (GT.nodes g.condition)))
-            );
+            if GT.isDoorId (g.body.id or "") then
+              builtins.filter unheld (
+                unique (map (t: t.name) (builtins.filter (t: t ? name) (conjuncts (prelude.last (linksOf g)))))
+              )
+            else
+              [ ];
+          beside =
+            g:
+            prelude.init (linksOf g)
+            ++ builtins.filter (t: !(t ? name && unheld t.name)) (conjuncts (prelude.last (linksOf g)));
         };
       decideAt = GT.decide cnf suppliedNames;
       holdsAt = context: g: decideAt context g == true;
@@ -1106,9 +1118,11 @@ let
               if cnf.nodeKinds == null then
                 { }
               else
-                # `class` and `tags` are in no framework's declaration: held by nobody, one is an argument
+                # `class` and `tags` are in no framework's declaration: held by nobody, a formal is an argument
                 sorted (
-                  k: !(suppliedNames.unheld k) && (builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true)
+                  k:
+                  !(suppliedNames.unheld k && builtins.elem k (suppliedNames.lacks g))
+                  && (builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true)
                 ) names
             );
           sorted =
@@ -1587,7 +1601,7 @@ let
         _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) core.walkNodeData);
       holdsIn = t: g: g == null || holdsAt t.context g;
-      # The definitions that ask for `class` or `tags` where nobody holds the name, by aspect.
+      # The definitions that require `class` or `tags` where nobody holds the name, by aspect.
       asksUnheld = builtins.mapAttrs (
         _: builtins.filter (g: g != null && !(g ? writtenAtClassKey) && suppliedNames.lacks g != [ ])
       ) defsOf;
@@ -2947,8 +2961,8 @@ in
   # is under the open world where some supplier supplies the name (`suppliedNames`): the set is derived
   # from the suppliers, so what they hold must be known before the relation, and a scope handed without a
   # value bound on it reads that value as FALSE. `eq` over an absent coordinate does not fire, FALSE in
-  # both worlds. `class` and `tags` are in no framework's declaration, so under a declared set too one that
-  # no supplier holds leaves the reach undecided where holding it could have made the condition TRUE
+  # both worlds. `class` and `tags` are in no framework's declaration, so under a declared set too a function
+  # that requires one no supplier holds is undecided where the rest of its condition holds
   # (`suppliedNames`), in every spelling, and for one of several definitions as for the only one. `undecided`
   # says why for such a reach and no other, in the words its reader refuses with; only a refusal reads it.
   # A carrier is declined where each of its definitions is. A guard never walked at a scope is

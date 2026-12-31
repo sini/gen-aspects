@@ -53,6 +53,8 @@ in
       env ? { },
       # the argument `class`, likewise
       class ? { },
+      # what an entity supplies under its key, by its name
+      valueOf ? (n: n),
       # entries of `suppliers` that no node reads from
       others ? { },
       specialArgs ? { },
@@ -98,7 +100,7 @@ in
               builtins.listToAttrs (
                 map (n: {
                   name = src "entity" n;
-                  value.${keyOf.${n}} = n;
+                  value.${keyOf.${n}} = valueOf n;
                 }) (builtins.attrNames keyOf)
                 ++ map (v: {
                   name = src "argument" v;
