@@ -330,6 +330,7 @@ in
           "nestedAt"
           "outranked"
           "reaches"
+          "undecided"
           "vertices"
         ];
         total = true;

@@ -47,9 +47,14 @@ in
         "bob"
       ],
       members ? [ "part" ],
+      membersAt ? (_: members),
       definitions ? (nodes: [ nodes ]),
       # the argument `env`, by the entity that declares it
       env ? { },
+      # the argument `class`, likewise
+      class ? { },
+      # entries of `suppliers` that no node reads from
+      others ? { },
       specialArgs ? { },
       modules ? [ ],
       extraNodes ? { },
@@ -75,7 +80,10 @@ in
         (mkSchemaEval (
           cnf // { modules = map (value: { config.aspects = value; }) (definitions door.nodes); }
         )).config.aspects;
-      bindingsOf = n: if env ? ${n} then { env = src "argument" env.${n}; } else { };
+      bindingsOf =
+        n:
+        (if env ? ${n} then { env = src "argument" env.${n}; } else { })
+        // (if class ? ${n} then { class = src "class" class.${n}; } else { });
       relation =
         aspects.instancesFor cnf tree
           {
@@ -86,23 +94,29 @@ in
               marked = false;
               bindings = bindingsOf n;
             }) keyOf;
-            suppliers = builtins.listToAttrs (
-              map (n: {
-                name = src "entity" n;
-                value.${keyOf.${n}} = n;
-              }) (builtins.attrNames keyOf)
-              ++ map (v: {
-                name = src "argument" v;
-                value.env = v;
-              }) (builtins.attrValues env)
-            );
+            suppliers =
+              builtins.listToAttrs (
+                map (n: {
+                  name = src "entity" n;
+                  value.${keyOf.${n}} = n;
+                }) (builtins.attrNames keyOf)
+                ++ map (v: {
+                  name = src "argument" v;
+                  value.env = v;
+                }) (builtins.attrValues env)
+                ++ map (v: {
+                  name = src "class" v;
+                  value.class = v;
+                }) (builtins.attrValues class)
+              )
+              // others;
           }
           (
             builtins.listToAttrs (
               map (name: {
                 inherit name;
                 value = {
-                  inherit members;
+                  members = membersAt name;
                   sources = builtins.foldl' (acc: x: acc // { ${keyOf.${x}} = src "entity" x; } // bindingsOf x) { } (
                     chainOf name
                   );
