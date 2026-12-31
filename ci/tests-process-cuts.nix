@@ -235,7 +235,57 @@ let
       cuts = _: { w = [ "z" ]; };
     };
   };
-  byPlace = placed.${shape} or { };
+  # `n` functions of a user that lead to one function in a plain aspect's list, with a chain of plain aspects below
+  # it. The host's own way to that function cuts what every link includes, so what the others would bring is
+  # followed down the chain. `unlike`: each of them cuts an aspect of its own as well.
+  ways =
+    { chain, unlike }:
+    let
+      links = builtins.genList toString chain;
+    in
+    {
+      first = "all";
+      fns = builtins.listToAttrs (
+        map (i: {
+          name = "u${i}";
+          value = { host, user, ... }: inc [ "rel" ] // (if unlike then cut [ "z${i}" ] else { });
+        }) ix
+      );
+      aspects = {
+        all = inc ([ "own" ] ++ map (i: "u${i}") ix ++ [ "x" ]);
+        own = cut [ "x" ] // inc [ "rel" ];
+        rel = inc [ (ga.guard (ga.pred.has "host") (inc [ "c0" ])) ];
+        x = { };
+      }
+      // builtins.listToAttrs (
+        map (i: {
+          name = "c${i}";
+          value = inc (
+            [ "x" ] ++ (if i == toString (chain - 1) then [ ] else [ "c${toString (1 + builtins.fromJSON i)}" ])
+          );
+        }) links
+      );
+    };
+  byPlace =
+    placed.${shape} or {
+      alikeshort = ways {
+        chain = 8;
+        unlike = false;
+      };
+      alikelong = ways {
+        chain = 32;
+        unlike = false;
+      };
+      unlikeshort = ways {
+        chain = 8;
+        unlike = true;
+      };
+      unlikelong = ways {
+        chain = 32;
+        unlike = true;
+      };
+    }
+    .${shape} or { };
 
   # `<shape>-<mode>`: `keyless` declares no cut key, `unused` declares one that nothing writes, `used` has
   # an aspect above the function cut something.

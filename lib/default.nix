@@ -95,7 +95,7 @@ let
       ;
   };
   instanceModule = import ./instance.nix {
-    inherit prelude cnfDoor;
+    inherit prelude cnfDoor T;
     inherit (identity) hashIdentity;
     inherit (guardModule) guardVocabOf;
     inherit (types) GT;

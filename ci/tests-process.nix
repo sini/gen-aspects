@@ -1089,8 +1089,9 @@
 
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
-          # four shapes read what they read before the judgement existed, or less; the last read 11664.
-          for pin in no-guard:28312 one-guard:9384 two-guards:17648 beside:11240 beside-nested:11904; do
+          # four shapes read 2 thunks an aspect more than before the judgement existed, or less: an instance is asked
+          # whether it leads to a function in a static list. The last read 11664.
+          for pin in no-guard:28312 one-guard:9400 two-guards:17664 beside:11256 beside-nested:11920; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
@@ -1109,6 +1110,27 @@
             [ "$d1" = "$p" ] || die guard-plain "$shape: moved: $d1 thunks over 8 aspects, pinned at $p"
           done
 
+          # What a function in a static list would bring on ways that are not the scope's own is asked once for each
+          # set of cuts, not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
+          # they cost with 1, where a question for each way reads 1.4x; and with a set for each way, from 16 to 32 ways
+          # no more than twice what they grow from 8 to 16.
+          linksCost() {
+            cutAt "$1short-written" "$2"; short=$thunks
+            cutAt "$1long-written" "$2"; links=$((thunks - short))
+            [ "$links" -gt 0 ] || die ways "$1, $2 ways: could not measure, 24 more links cost $links"
+          }
+          linksCost alike 1; one=$links
+          linksCost alike 16; alike=$links
+          linksCost unlike 8; u8=$links
+          linksCost unlike 16; u16=$links
+          linksCost unlike 32; u32=$links
+          echo "ways: 24 more links cost $one thunks below 1 way and $alike below 16 alike; $u8, $u16 and $u32 below 8, 16 and 32 unlike"
+          [ $((100 * alike)) -le $((110 * one)) ] \
+            || die ways "what stands below a function is followed for each way that leads to it: $alike thunks for 16 ways against $one for 1"
+          [ "$u16" -gt "$u8" ] || die ways "could not measure: 8 more sets of cuts cost nothing"
+          [ $((u32 - u16)) -le $((2 * (u16 - u8) * 101 / 100)) ] \
+            || die ways "the cost of a set of cuts grows with the sets: $((u16 - u8)) thunks from 8 to 16, $((u32 - u16)) from 16 to 32"
+
           # 0/0 is a false pass: the runner must have executed every cell above. 128, plus the instance
           # relation's module-question cells (den-hoag-7z9yc (b)): 12 for `unheld-question` and `-said`
           # (2 arms x 2 sizes, with and without) and `-own` (2 sizes, with and without), 4 for
@@ -1116,9 +1138,10 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
-          # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`.
-          [ "$ran" = "407" ] || die runner "expected 407 evaluations, ran $ran"
-          echo "tests-process: 63 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
+          # and 10 for the ways to one function (2 chains at 5 counts of ways).
+          [ "$ran" = "417" ] || die runner "expected 417 evaluations, ran $ran"
+          echo "tests-process: 64 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"
