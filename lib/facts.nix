@@ -1272,7 +1272,8 @@ rec {
       # dependencies become graph edges (den-hoag-gkrtw): the rung is Nix `==`, which ignores string
       # context, so a class collapsing `==`-equal sightings that differ in context keeps ONE sighting's
       # context, not their union.
-      # `applied`: null on the static stratum; on the applied one, a vertex's own records (`localOf`) and
+      # `applied`: null on the static stratum; on the applied one, a map over each vertex's own records
+      # (`perVertex`) and
       # the declaration node a sighting's value was declared at (`declNodeOf`).
       classing =
         applied: prior: recs:
@@ -1291,10 +1292,14 @@ rec {
                 # classes sit at the key. A DECLARED PRICE (ADR-0025 item 1, P1's residue): wherever a static
                 # class sits at a sighting's key, the join reads the sighting's digest and every static
                 # member's at that key.
-                cs = prior.classesAt.${r.s2} or [ ];
                 d = digestOf r;
-                cands = if cs == [ ] || d == null then [ ] else prior.digestIxAt.${r.s2}.${d} or [ ];
-                hits = builtins.filter (k: builtins.any (m: same m r) (builtins.elemAt cs k)) cands;
+                # Whether a static sighting sits at the key is asked of the key alone, so a sighting the mint
+                # refuses, and one at a key no static sighting shares, builds no static class.
+                cands =
+                  if !(prior.classesAt ? ${r.s2}) || d == null then [ ] else prior.digestIxAt.${r.s2}.${d} or [ ];
+                hits = builtins.filter (
+                  k: builtins.any (m: same m r) (builtins.elemAt prior.classesAt.${r.s2} k)
+                ) cands;
                 ids = map (builtins.elemAt prior.classIds.${r.s2}) hits;
               in
               if ids == [ ] then null else builtins.head (builtins.sort builtins.lessThan ids);
@@ -1421,22 +1426,33 @@ rec {
               d = digestOf r;
             in
             if d != null then "${qualify "@/includes/${r.s2}"}/${escape d}" else localIdOf r;
-          localIdOf =
-            r:
-            let
-              rs = builtins.filter (
-                c:
-                (c.nm.pk or null) == (r.nm.pk or null)
-                && c.named
-                && c.s2 == r.s2
-                && joinFor c == null
-                && digestOf c == null
-              ) (applied.localOf r.host);
-              c = builtins.head (
-                builtins.filter (c: builtins.any (m: m.addr == r.addr) c) (componentsOf rs) ++ [ [ r ] ]
-              );
-            in
-            "${qualify "@/includes/${r.s2}"}/${escape (siteOfRec (leastOf c))}";
+          componentId = s2: c: "${qualify "@/includes/${s2}"}/${escape (siteOfRec (leastOf c))}";
+          # THE COMPONENTS OF A VERTEX'S REFUSED SIGHTINGS, built once for each vertex, `name` position and §2
+          # key, and each sighting's id read off its own by address. Lazy at every level: a reader of one key
+          # reads no `name` at another position and builds no other key's components. A sighting the mint
+          # refuses joins no static class (`joinFor`), so the mint alone says which sightings these are.
+          localIds = applied.perVertex (
+            own:
+            builtins.mapAttrs (
+              _: atPos:
+              builtins.mapAttrs (
+                s2: cs:
+                builtins.listToAttrs (
+                  builtins.concatMap (
+                    c:
+                    let
+                      id = componentId s2 c;
+                    in
+                    map (m: {
+                      name = m.addr;
+                      value = id;
+                    }) c
+                  ) (componentsOf (builtins.filter (c: digestOf c == null) cs))
+                )
+              ) (builtins.groupBy (c: c.s2) (builtins.filter (c: c.named) atPos))
+            ) (builtins.groupBy (c: c.nm.pk or "") own)
+          );
+          localIdOf = r: localIds.${r.host}.${r.nm.pk or ""}.${r.s2}.${r.addr} or (componentId r.s2 [ r ]);
           parentIdOf = r: if r.parent == null then r.host else idOfRec r.parent;
           idOfRec =
             r:
@@ -1580,7 +1596,7 @@ rec {
       appliedClassing =
         vertices: instantiates: localOf:
         classing {
-          inherit localOf;
+          perVertex = f: builtins.mapAttrs (iid: _: f (localOf iid)) vertices;
           declNodeOf =
             r:
             let

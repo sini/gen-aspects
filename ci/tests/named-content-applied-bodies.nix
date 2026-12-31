@@ -842,4 +842,55 @@ in
         joinedApart = true;
       };
     };
+
+  # A sighting the mint refuses joins no static class, so it builds none: two static copies at its key,
+  # built apart, on aspects nobody lists, are not compared to class it. RED where the join asks the key's
+  # static classes before the digest: the reader aborts with "attribute 'gone' missing". CONTROL: the same
+  # two without the static copies.
+  flake.tests.named-content-applied-bodies.test-a-refused-sighting-builds-no-static-class =
+    let
+      # one constructor, so one `name` position; the path is refused by the mint and equal to itself
+      v = leaf: {
+        name = "r";
+        T = {
+          marks = [ "r" ];
+          a = ./named-content-applied-bodies.nix;
+          big = [ leaf ];
+        };
+      };
+      # each call builds its own value: two that are one value are never read to compare them
+      unreadable = _: v ({ }).gone;
+      one = v 1;
+      here = {
+        g = g {
+          includes = [
+            one
+            one
+          ];
+        };
+      };
+      targets = defs: (run defs { h = [ "g" ]; }).t.h.g;
+      both =
+        defs:
+        let
+          t = targets defs;
+        in
+        builtins.length t == 2 && builtins.elemAt t 0 == builtins.elemAt t 1 && suffixed "r" (first t);
+    in
+    {
+      expr = {
+        besideStatics = both (
+          here
+          // {
+            x.includes = [ (unreadable 0) ];
+            y.includes = [ (unreadable 1) ];
+          }
+        );
+        alone = both here;
+      };
+      expected = {
+        besideStatics = true;
+        alone = true;
+      };
+    };
 }

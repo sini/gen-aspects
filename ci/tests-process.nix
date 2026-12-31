@@ -36,6 +36,8 @@
           # What a cut key costs a function of many inline values, in a file of their own; the whole directory,
           # since it imports a fixture beside it.
           export cutCells=${./.}/tests-process-cuts.nix
+          # What the classes of refused named values cost, likewise.
+          export classCells=${./.}/tests-process-classes.nix
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -241,17 +243,20 @@
           # Function calls are bounded with them: a comparison of every value with every other shows there first.
           # `unserved` is bounded in thunks alone: without a cut key too, choosing among the parts nothing
           # supplies compares each with every other (lib/instance.nix `fewest`), in calls and their bytes.
-          cutAt() {
+          countedAt() {
             rm -f "$TMPDIR/stats"
             export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
-            cellsFile=$cutCells evalArm "$1" "$2"
+            evalArm "$1" "$2"
             unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
             [ "$rc" -eq 0 ] || die "$1" "n=$2: expected exit 0, got $rc"
-            [ "$val" -gt 0 ] || die "$1" "n=$2: could not measure, the relation publishes no edge"
             [ -s "$TMPDIR/stats" ] || die "$1" "n=$2: could not measure, no statistics written"
             thunks=$(jq .nrThunks "$TMPDIR/stats")
             bytes=$(jq '.envs.bytes + .list.bytes + .sets.bytes + .values.bytes + .symbols.bytes' "$TMPDIR/stats")
             calls=$(jq .nrFunctionCalls "$TMPDIR/stats")
+            }
+          cutAt() {
+            cellsFile=$cutCells countedAt "$1" "$2"
+            [ "$val" -gt 0 ] || die "$1" "n=$2: could not measure, the relation publishes no edge"
           }
           cutOver=""
           for shape in flat anonymous inside paired cutting static parts unserved; do
@@ -287,6 +292,33 @@
             [ $((100 * thunks)) -le $((125 * bt)) ] && [ $((100 * bytes)) -le $((125 * bb)) ] \
               || die cut-sets "a part costs a walk of its holder's values for each set: n=$k, thunks $thunks against $bt, bytes $bytes against $bb"
           done
+
+          # den-hoag-s3xjx: the components of an instance's refused values are built once for each name position
+          # and §2 key, and each sighting's id is read off them. Identical values and values under names of
+          # their own cost the same at every width (bound as above). `n` DIFFERENT values under one name are
+          # compared pair by pair, which is what tells them apart, so there the cost of one value from 64 to
+          # 128 is bounded by 3x its cost from 8 to 16; asked once per sighting it is over 20x.
+          classOver=""
+          for arm in same twice differ; do
+            ts="" bs=""
+            for k in 8 16 32 64 128; do
+              cellsFile=$classCells countedAt "$arm" "$k"
+              want=$k
+              [ "$arm" != same ] || want=1
+              [ "$val" = "$want" ] || die "classes-$arm" "n=$k: expected $want classes, got '$val'"
+              ts="$ts $thunks" bs="$bs $bytes"
+            done
+            echo "classes-$arm: thunks$ts, bytes$bs at 8 16 32 64 128 values"
+            bound=102
+            [ "$arm" != differ ] || bound=300
+            for series in "$ts" "$bs"; do
+              read -r c8 c16 _ c64 c128 <<<"$series"
+              first=$((c16 - c8)) last=$((c128 - c64))
+              [ "$first" -gt 0 ] || die "classes-$arm" "could not measure, 8 more values cost $first"
+              [ $((100 * last)) -le $((bound * 8 * first)) ] || classOver="$classOver $arm"
+            done
+          done
+          [ -z "$classOver" ] || die refused-classes "one more value costs more the more there are:$classOver"
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -567,22 +599,34 @@
           echo "applied-mixed: the width costs the classes $w1 / $w2 thunks at 16 / 32 hosts"
           [ $((100 * w2)) -le $((100 * w1 + 50)) ] \
             || die applied-mixed "a value's width costs the classes per host: $w1 / $w2 thunks at 16 / 32 hosts"
-          # n static classes at the applied key, minted and refused: what the applied stratum adds (the arm
+          # n static classes at the applied key. MINTED (`sfactory`): what the applied stratum adds (the arm
           # less `-static`, the same relation's static costs read alone, in its own process) is linear in n,
           # its index and its join both. Main's static classing (quadratic in classes at one key) is paid
           # in both arms. A scan of every static class at the key, per sighting or once per key, is
           # quadratic.
-          for arm in applied-sfactory applied-sfnfactory; do
-            for k in 100 200 400; do
-              appliedAt "$arm" "$k"; a=$thunks
-              appliedAt "$arm-static" "$k"; b=$thunks
-              eval "j$k=$((a - b))"
-            done
-            echo "$arm: the applied stratum costs $j100 / $j200 / $j400 thunks over the static at n = 100 / 200 / 400"
-            [ $((j200 - j100)) -gt 0 ] || die "$arm" "could not measure: the increment does not grow ($j100 / $j200)"
-            [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
-              || die "$arm" "the applied stratum over n static classes grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
+          for k in 100 200 400; do
+            appliedAt applied-sfactory "$k"; a=$thunks
+            appliedAt applied-sfactory-static "$k"; b=$thunks
+            eval "j$k=$((a - b))"
           done
+          echo "applied-sfactory: the applied stratum costs $j100 / $j200 / $j400 thunks over the static at n = 100 / 200 / 400"
+          [ $((j200 - j100)) -gt 0 ] || die applied-sfactory "could not measure: the increment does not grow ($j100 / $j200)"
+          [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
+            || die applied-sfactory "the applied stratum over n static classes grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
+          # REFUSED (`sfnfactory`): a sighting the mint refuses joins no static class and builds none
+          # (den-hoag-s3xjx), so the applied arm does not pay the static classing at all: it is linear in n on
+          # its own, and costs less than the static read alone. A join that asks the static classes first pays
+          # them and reds both.
+          for k in 100 200 400; do
+            appliedAt applied-sfnfactory "$k"; eval "a$k=$thunks"
+            appliedAt applied-sfnfactory-static "$k"; eval "b$k=$thunks"
+          done
+          echo "applied-sfnfactory: thunks $a100 / $a200 / $a400, the static read alone $b100 / $b200 / $b400, at n = 100 / 200 / 400"
+          [ $((a200 - a100)) -gt 0 ] || die applied-sfnfactory "could not measure: the cost does not grow ($a100 / $a200)"
+          [ $((100 * (a400 - a200))) -le $((210 * (a200 - a100))) ] \
+            || die applied-sfnfactory "the applied stratum over n refused values grows faster than linear: $a100 / $a200 / $a400 at n = 100 / 200 / 400"
+          [ "$a400" -lt "$b400" ] \
+            || die applied-sfnfactory "a refused sighting pays the static classing: $a400 thunks, the static read alone $b400"
           # Two classes at one key, each shared by every host, cost a constant per host whether the mint
           # takes the values or not: a class is its representative's own row, never a closure over the rest.
           for arm in applied-mixed-w16 applied-fnmixed; do
@@ -1004,7 +1048,7 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "339" ] || die runner "expected 339 evaluations, ran $ran"
+          [ "$ran" = "354" ] || die runner "expected 354 evaluations, ran $ran"
           echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
