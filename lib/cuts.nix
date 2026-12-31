@@ -629,6 +629,12 @@ let
         (walk.seen.${id}.clear or true)
         && (state == null || builtins.any (k: k.cuts == { }) (state.kept.${id} or [ ]));
       quiet = builtins.filter isQuiet (builtins.attrNames walk.reached.${n});
+      # the static members of a scope that neither cuts nor lists what does
+      plainMembers =
+        if rootsOf.${n} != null then
+          [ ]
+        else
+          builtins.filter (m: !(isGuardLeaf (valueAt m))) sc.${n}.members;
       staticsOf =
         id: builtins.filter (r: !(isGuardLeaf (valueAt r))) (targetsIn (walk.seen.${id}.sites or [ ]));
       free =
@@ -636,7 +642,7 @@ let
         // set (
           map (x: x.key) (
             builtins.genericClosure {
-              startSet = map (key: { inherit key; }) (unique (concat staticsOf quiet));
+              startSet = map (key: { inherit key; }) (unique (plainMembers ++ concat staticsOf quiet));
               operator = x: if isParam x then [ ] else placedRequests.${x.key};
             }
           )
