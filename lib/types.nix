@@ -2163,7 +2163,7 @@ let
     keyLaws: cnf: nesting:
     let
       ks = cnf.keySemantics;
-      # categoryOf e : "class" | "channel" | "facet" | "cut" | null — the TOTAL classifier the option
+      # categoryOf e : "class" | "channel" | "facet" | null — the TOTAL classifier the option
       # construction partitions on; null = malformed. Validation is LAZY and PER KEY (den-hoag-2ejx):
       # a malformed entry must refuse where its key is read, never while reading an unrelated
       # aspect's `name` — a deepSeq of checkCategory over every entry made one bad declaration poison
@@ -2172,7 +2172,8 @@ let
       categoryOf =
         e:
         if builtins.isAttrs e && e ? category && builtins.elem e.category validCategories then
-          e.category
+          # a cut's option is built in the channels' pass, so that a cnf without one pays for no pass of its own
+          if e.category == "cut" then "channel" else e.category
         else
           null;
       keyOf = category: builtins.attrNames (prelude.filterAttrs (_: e: categoryOf e == category) ks);
@@ -2206,19 +2207,20 @@ let
       );
       channelOptions = prelude.genAttrs (keyOf "channel") (
         name:
-        ks.${name}.option or (merge.mkOption {
-          description = "Channel `${name}` (default raw passthrough)";
-          default = null;
-          type = t.raw;
-        })
-      );
-      cutOptions = prelude.genAttrs (keyOf "cut") (
-        _:
-        merge.mkOption {
-          description = "Aspects that are not visited below this one";
-          default = [ ];
-          type = t.listOf t.raw;
-        }
+        if ks.${name}.category == "cut" then
+          builtins.seq (checkCategory name ks.${name}) (
+            merge.mkOption {
+              description = "Aspects that are not visited below this one";
+              default = [ ];
+              type = t.listOf t.raw;
+            }
+          )
+        else
+          ks.${name}.option or (merge.mkOption {
+            description = "Channel `${name}` (default raw passthrough)";
+            default = null;
+            type = t.raw;
+          })
       );
       facetOptions = prelude.mapAttrs (_: e: e.option) (
         prelude.filterAttrs (_: e: categoryOf e == "facet" && e ? option) ks
@@ -2401,7 +2403,6 @@ let
             }
             // classOptions
             // channelOptions
-            // cutOptions
             // facetOptions
             // refusedOptions;
           }
