@@ -359,7 +359,7 @@ in
       test-a-key-of-no-aspect =
         said (refusals.unknownReference "gen-aspects: aspect `a`, `without`, position 0" "nowhere")
           { without = [ "nowhere" ]; };
-      test-a-number = said "${at}a int names no aspect. ${names}" { without = [ 1 ]; };
+      test-a-number = said "${at}a value of type int names no aspect. ${names}" { without = [ 1 ]; };
       test-content-written-in-place = said "${at}content written in place has no name. ${names}" {
         without = [ { classOne.k = 1; } ];
       };

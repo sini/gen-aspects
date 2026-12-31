@@ -43,6 +43,8 @@ let
       keyed ? true,
       suppliers ? { },
       nodeKinds ? null,
+      # users below the host, beside ann and bob
+      more ? [ ],
     }:
     let
       door = doorOver fns;
@@ -79,12 +81,24 @@ let
                 ${src "ann"}.user = "ann";
                 ${src "bob"}.user = "bob";
               }
+              // builtins.listToAttrs (
+                map (u: {
+                  name = src u;
+                  value.user = u;
+                }) more
+              )
               // suppliers;
             containment = {
               h = entity null "host" "h";
               ann = entity "h" "user" "ann";
               bob = entity "h" "user" "bob";
-            };
+            }
+            // builtins.listToAttrs (
+              map (name: {
+                inherit name;
+                value = entity "h" "user" name;
+              }) more
+            );
             inherit cuts;
           }
           (
@@ -559,10 +573,54 @@ in
         {
           same = read (tree true) == read (tree false);
           counted = builtins.length (builtins.attrNames (tree false).relation.vertices);
+          # five holders reached in one pass, each leading on to one with a part per user: the edges stand in
+          # the order they were minted, whichever holder is read first
+          in-order =
+            let
+              users = [
+                "ann"
+                "bob"
+                "cat"
+                "dan"
+                "eve"
+              ];
+              crowd =
+                keyed:
+                let
+                  r = run {
+                    inherit keyed;
+                    more = [
+                      "cat"
+                      "dan"
+                      "eve"
+                    ];
+                    scopes = at [ "g" ];
+                    fns = {
+                      g = { user, ... }: { description = user; } // inc [ "f" ];
+                      f = { host, ... }: inc [ ({ user, ... }: { description = user; }) ];
+                    };
+                    defs = leaves;
+                  };
+                  holder = builtins.head (
+                    builtins.filter (
+                      id: r.relation.instantiates.${id} == [ "f" ] && r.relation.vertices.${id} ? parts
+                    ) (builtins.attrNames r.relation.vertices)
+                  );
+                in
+                map (id: r.relation.vertices.${id}.entry.description) r.relation.nestedAt.h.${holder}.f;
+            in
+            {
+              same = crowd true == crowd false;
+              all = builtins.sort builtins.lessThan (crowd true) == users;
+            };
         };
       expected = {
         same = true;
         counted = 6;
+        in-order = {
+          same = true;
+          all = true;
+        };
       };
     };
     test-one-scope-is-read-alone = {

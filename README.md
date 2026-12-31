@@ -135,7 +135,7 @@ in
 - `facet` → the entry's own `option` (a bare `mkOption`) or a full `module` (mounted via `imports`) — for typed instance fields like `neededBy` / `settings` / `id`.
 - `cut` → a list of aspects that are not visited below this one ([Cutting an aspect out of a subgraph](#cutting-an-aspect-out-of-a-subgraph)). It takes no `option` and no `module` of its own.
 
-An **undeclared** key falls through the freeform fallback to a nested aspect (it gets identity). This is the module system's own option/freeform separation driven by one declared map, not a custom dispatch mechanism — the bounded category set and its meaning live in gen-aspects; gen-schema records `category` opaquely. There is no hardcoded `classes` arm: a class is simply a `keySemantics` entry with `category = "class"`. The category is validated per key, lazily: a malformed entry throws a named error where that key is read, and never while reading an unrelated aspect.
+An **undeclared** key falls through the freeform fallback to a nested aspect (it gets identity). This is the module system's own option/freeform separation driven by one declared map, not a custom dispatch mechanism — the bounded category set and its meaning live in gen-aspects; gen-schema records `category` opaquely. There is no hardcoded `classes` arm: a class is simply a `keySemantics` entry with `category = "class"`. The category is validated per key, lazily: a malformed entry throws a named error where that key is read, and never while reading an unrelated aspect. `instancesFor` asks every entry whether it is a cut; an entry that throws there counts as none, and one that fails beyond `tryEval` (a missing attribute, say) ends the evaluation.
 
 The nested names are an open vocabulary, the spellings of this library's own record tags included. A nested aspect named `__guard`, `__keyRef` or `__bodyTerm` is an aspect, declared, included and observed exactly as one named `normal` is: a guard is told by the literal tag `__guard = true`, a reference by `__keyRef = true` on a record that is not a typed aspect (a typed aspect carries both `key` and `id_hash` and no true guard tag; `keyRef` writes a `key` and no `id_hash`), and a typed aspect holding a typed or placed-guard child `__bodyTerm` is content, never a term. The guarantee covers aspect bodies. In a guard's body, gen-algebra's term predicate reads any set holding `__bodyTerm` as a term, so a nested aspect of that name there is refused by name as a hand-spelled term (`term-vocabulary`), catchably, where `normal` is served. A `__bodyTerm` that is neither a string former nor such a child is refused at its include index (`invalid __bodyTerm at includes[<i>].__bodyTerm`).
 
@@ -169,7 +169,9 @@ three, and so does a host that lists both: **a cut counts by position.** It clos
 - An aspect is gone only when every way to it is cut, be it by a different cut on each.
 - What is cut is not visited at all. Its functions are not run, its conditions are not asked, and a list of its
   own cuts nothing.
-- A cut names an aspect. If it is a function with an instance for each user, all of them are cut below that place.
+- A cut names an aspect as it is declared. `also = config.aspects.x` declares an aspect of its own, so cutting `x`
+  leaves what `also` brings, and the other way round. If the aspect is a function with an instance for each user, all of them are
+  cut below that place.
 - A cut acts below the place it is written at. Written on inline content, it acts below that content; in the
   result of a function, below that instance alone, so one user's instance can cut what another's keeps.
 
@@ -193,8 +195,8 @@ exactly what the scope has. Following them from one aspect does not say what tha
 without. What is there with every possible cut is there; what is missing without any of them is missing; the rest
 is open. An aspect you cannot name yet as a possible target has to be treated as open too.
 
-**What it costs.** Nothing where nothing is cut. A tree that declares the key and never uses it pays one look per
-aspect. Below a cut, a shared aspect is visited once for each *set* of cuts that makes a difference below it, so
+**What it costs.** Nothing that grows, where no cut key is declared. A tree that declares one and never uses it pays one
+question for each aspect and each instance, a few percent of a build. Below a cut, a shared aspect is visited once for each *set* of cuts that makes a difference below it, so
 roles that share a base, diamonds and long chains stay cheap, and a cut that names nothing below costs no further
 visit of a plain aspect. One shape is expensive: a row of forks, one after the other, whose two sides each cut
 something different that matters at the end. Every fork then doubles the visits, 256 for eight of them. No other

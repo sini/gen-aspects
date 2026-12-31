@@ -89,10 +89,12 @@ instance relation (0cmbt spec §2.6; den-hoag-8g2rn), with `suppliers.<source>.<
 never reads another's content.
 `cuts.<node> = [ <facts id> ]` (required, `{ }` when nothing is cut) is what a scope does not visit; an aspect
 says the same of what is below it under a key of category `"cut"`. `cut` is `null` where neither is there, else
-`cut.<node> = { decided; pending; }` by place. The walk that carries the cuts is `lib/cuts.nix`, chosen once per
-relation (`cutting`): it goes over visits (element, tuple, set of cuts), one scope at a time, and `final`, `all`
-and `byNode` read it instead of `expanded`. A change to `expanded` owes the same change there: run the whole
-suite with `cutting = true` planted, which must give the same answers. Tests: `ci/tests/cuts.nix`, `cuts.*` in
+`cut.<node> = { decided; pending; }` by place. There is one walk, `expanded` in `lib/instance.nix`; `cutting`, asked
+once per relation, lets its step carry visits (element, tuple, set of cuts), and `lib/cuts.nix` holds what the step
+asks then: the sets, the places, the static part under a set, what is needless, and what is published. A scope has a
+state there only from the pass that meets its first cut. Under `cutting` each scope is walked alone and the walk of
+all of them is their states side by side, so `byNode` and the full maps read one walk. To see both paths agree, plant
+`cutting = true`, and then `isLoud` true for every instance: the suites must give the same answers. Tests: `ci/tests/cuts.nix`, `cuts.*` in
 `ci/tests-error.nix`, and gen-delivery's `ci/tests/cuts.nix` for what is delivered.
 `containment` is carried unchanged and `innermost.<node> = [ <identifier> ]` is published per handed
 scope, identifier order: the entities its sources bind BY IDENTITY that no other bound entity contains

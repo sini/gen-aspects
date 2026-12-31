@@ -990,7 +990,11 @@ let
       vertexOf =
         if cutting then
           a: i: tuple: sites: mayHold: fired:
-          vertexAt a i tuple sites mayHold fired // { inherit sites; }
+          vertexAt a i tuple sites mayHold fired
+          // {
+            inherit sites;
+            clear = cut.clear i.entry sites;
+          }
         else
           vertexAt;
       vertexAt =
@@ -1537,7 +1541,11 @@ let
         if (target.guard or core.walkNodeData.${target} or nodeData.${target}) ? fragments then
           let
             p = partsAt n s target;
-            ms = rivals local target p;
+            ms =
+              if cutting then
+                cut.agreed (target.key or target) (rivals local target p)
+              else
+                rivals local target p;
           in
           ms
           ++ prelude.optional (p.heldByNone && !modulesInert && !(demanded.open s target)) (
@@ -2315,12 +2323,23 @@ let
                       v = st.seen.${id};
                       meet = meetAt n v;
                     in
-                    {
-                      name = v.id;
-                      inherit meet;
-                      direct = childrenOf n meet v;
-                      exits = map (request n meet) v.statics;
-                    }
+                    if cutting && cut.isLoud st.cuts.${n} v then
+                      cut.holder {
+                        state = st.cuts.${n};
+                        inherit v;
+                        mint = mintsAt n meet;
+                        requestOf = request n meet;
+                      }
+                      // {
+                        inherit meet;
+                      }
+                    else
+                      {
+                        name = v.id;
+                        inherit meet;
+                        direct = childrenOf n meet v;
+                        exits = map (request n meet) v.statics;
+                      }
                   ) fr;
                   arrivals = builtins.concatMap (h: h.exits) holders;
                   previous = st.handled.${n};
@@ -2333,7 +2352,8 @@ let
                       value = {
                         inherit (h) meet;
                         children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
-                      };
+                      }
+                      // (if cutting && h ? asked then { asked = unique (h.asked.direct ++ h.asked.exits); } else { });
                     }) holders
                   );
                   cs = builtins.concatMap (h: h.direct) holders;
@@ -2349,7 +2369,20 @@ let
                     handled
                     inner
                     ;
-                  frontier = builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs ++ ids ps));
+                  # what the pass leads on to; under a cut, visits (lib/cuts.nix)
+                  frontier =
+                    if cutting && (st.cuts.${n} != null || builtins.any (h: h ? under) holders) then
+                      cut.arrive {
+                        state = st.cuts.${n};
+                        reached = st.reached.${n};
+                        inner = st.inner.${n} or [ ];
+                        new = inner;
+                        holding = st.holding.${n} or [ ];
+                        inherit holders handled;
+                        inherit (st) seen;
+                      }
+                    else
+                      builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs ++ ids ps));
                 }
               ) st.frontier;
               fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps)) (
@@ -2358,19 +2391,34 @@ let
               seen = st.seen // fresh;
               next = {
                 inherit seen;
-                holding = holdingIn seen (n: perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps);
+                holding = holdingIn seen (
+                  n:
+                  if cutting && !(builtins.isList perNode.${n}.frontier) then
+                    map (q: q.m) perNode.${n}.frontier.arrivals
+                  else
+                    perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps
+                );
                 inner =
                   if st.holding == { } then
                     st.inner
                   else
                     builtins.mapAttrs (n: p: st.inner.${n} or [ ] ++ p.inner) perNode;
                 fresh = builtins.attrNames fresh;
-                frontier = builtins.mapAttrs (_: p: p.frontier) perNode;
-                reached = builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
+                frontier =
+                  if cutting then
+                    builtins.mapAttrs (_: p: cut.idsOf p.frontier) perNode
+                  else
+                    builtins.mapAttrs (_: p: p.frontier) perNode;
+                reached =
+                  if cutting then
+                    builtins.mapAttrs (n: r: r // set (cut.idsOf perNode.${n}.frontier)) st.reached
+                  else
+                    builtins.mapAttrs (n: r: r // set perNode.${n}.frontier) st.reached;
                 handled = builtins.mapAttrs (_: p: p.handled) perNode;
                 edges = builtins.mapAttrs (n: e: e ++ perNode.${n}.ms) st.edges;
                 kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
-              };
+              }
+              // (if cutting then { cuts = builtins.mapAttrs (_: p: cut.stateOf p.frontier) perNode; } else { });
             in
             if next.holding == { } && builtins.all (n: next.frontier.${n} == [ ]) nodeNames then
               next
@@ -2448,20 +2496,48 @@ let
               );
               byHolder = builtins.groupBy (x: x.holder) made;
             in
-            map (h: {
-              inherit (h) key holder;
-              made = byHolder.${h.holder} or [ ];
-              # what is owed is listed only where something is
-              open =
-                if builtins.any (p: p.open != null) h.parts then
-                  builtins.filter (o: o != null) (map (p: p.open) h.parts)
-                else
-                  [ ];
-            }) now;
+            map (
+              h:
+              {
+                inherit (h) key holder;
+                made = byHolder.${h.holder} or [ ];
+                # what is owed is listed only where something is
+                open =
+                  if builtins.any (p: p.open != null) h.parts then
+                    builtins.filter (o: o != null) (
+                      if cutting then
+                        map (
+                          p:
+                          if p.open == null then
+                            null
+                          else
+                            p.open
+                            // {
+                              way = {
+                                inherit (h) key;
+                                part = p.id;
+                              };
+                            }
+                        ) h.parts
+                      else
+                        map (p: p.open) h.parts
+                    )
+                  else
+                    [ ];
+              }
+              // (if cutting then { inherit (h) parts; } else { })
+            ) now;
 
           start =
             let
-              p0 = builtins.mapAttrs (_: s: paramsFrom local s.members) active;
+              p0 =
+                if cutting then
+                  builtins.mapAttrs (
+                    n: s:
+                    if cut.rootsOf.${n} == null then paramsFrom local s.members else cut.membersUnder cut.rootsOf.${n}
+                  ) active
+                else
+                  builtins.mapAttrs (_: s: paramsFrom local s.members) active;
               roots = builtins.mapAttrs (n: map (request n sc.${n})) p0;
               m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
               seen = index (n: m0.${n});
@@ -2477,7 +2553,31 @@ let
               holding = holdingIn seen (n: m0.${n});
               inner = { };
               kids = builtins.mapAttrs (_: _: { }) m0;
-            };
+            }
+            // (
+              if cutting then
+                {
+                  cuts = builtins.mapAttrs (
+                    n: rs:
+                    if cut.rootsOf.${n} == null then
+                      null
+                    else
+                      cut.begin cut.rootsOf.${n} seen (
+                        builtins.concatMap (
+                          e:
+                          map
+                            (m: {
+                              inherit m;
+                              inherit (e) cuts;
+                            })
+                            (builtins.listToAttrs rs).${(request n sc.${n} (if e.x ? guard then e.x else e.x.key)).name}.mints
+                        ) cut.rootsOf.${n}.exits
+                      )
+                  ) roots;
+                }
+              else
+                { }
+            );
           # The holders with a part that has no instance at a node though something is owed, and why (`innerAt`). A
           # function written at a class key that one of the node's ways to its holder serves is served.
           # The holders with a part no condition decides at a node: the node refuses their parts, all of them, as it
@@ -2497,21 +2597,31 @@ let
                   builtins.concatMap (
                     holder:
                     let
-                      late = builtins.concatMap (o: o.unsupplied n) (builtins.filter (o: o ? unsupplied) hs.${holder});
+                      late = builtins.concatMap (
+                        if cutting then (o: map (x: x // { inherit (o) way; }) (o.unsupplied n)) else (o: o.unsupplied n)
+                      ) (builtins.filter (o: o ? unsupplied) hs.${holder});
                       lacks = x: builtins.length x.absent;
                       fewest = x: builtins.all (y: y.loc != x.loc || lacks x <= lacks y) late;
                     in
-                    map (x: {
-                      inherit holder;
-                      inherit (x) m;
-                    }) (builtins.filter fewest late)
+                    map (
+                      x:
+                      {
+                        inherit holder;
+                        inherit (x) m;
+                      }
+                      // (if cutting then { inherit (x) way; } else { })
+                    ) (builtins.filter fewest late)
                   ) (builtins.attrNames hs)
                 ) owed;
                 msAt = n: map (x: x.m) (at.${n} or [ ]);
                 fresh = removeAttrs (index msAt) (builtins.attrNames st.seen);
                 seen = st.seen // fresh;
                 frontier = prelude.genAttrs nodeNames (
-                  n: builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
+                  n:
+                  if cutting && st.cuts.${n} != null then
+                    cut.late st.cuts.${n} seen (at.${n} or [ ])
+                  else
+                    builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
                 );
               in
               step (
@@ -2539,10 +2649,23 @@ let
                     }) at.${n}
                   ) st.inner;
                 }
+                // (
+                  # under a cut, the visits of those parts
+                  if cutting then
+                    {
+                      frontier = builtins.mapAttrs (_: cut.idsOf) frontier;
+                      reached = builtins.mapAttrs (n: r: r // set (cut.idsOf frontier.${n})) st.reached;
+                      cuts = builtins.mapAttrs (_: cut.stateOf) frontier;
+                    }
+                  else
+                    { }
+                )
               );
           final =
             let
-              f = withUnsupplied (step start);
+              # Where something can be cut each scope is walked alone, so that what was cut there is read without
+              # the others, and the walk of all of them is their states side by side.
+              f = if cutting && !local then cut.sideBySide else withUnsupplied (step start);
               own =
                 if !local then
                   set (builtins.attrValues aspectIdOf)
@@ -2575,7 +2698,6 @@ let
           rdoor
           cuts
           sc
-          nodeNames
           nodeData
           set
           unique
@@ -2584,24 +2706,19 @@ let
           missingTarget
           placedRequests
           paramsFrom
-          meetAt
-          innerAt
-          owedIn
-          project
-          kindOf
-          aspectIdOf
           names
+          nodeNames
+          byNode
           ;
-        aspectIdIn = aspectId origin;
-        mintsAt = mintWith (target: target.apply or (askedMint target)) true;
+        walkOf = n: asked [ n ] { ${n} = sc.${n}; };
       };
-      final = if cutting then { inherit (cut) seen; } else expanded false mintOne nodeNames sc;
-      all = if cutting then cut.all else project null final nodeNames;
+      final = expanded false mintOne nodeNames sc;
+      all = project null final nodeNames;
       asked = expanded true askedMint;
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
-          local = if cutting then cut.local.${n} else project n (asked [ n ] { ${n} = coordinate; }) [ n ];
+          local = project n (if cutting then cut.walks.${n} else asked [ n ] { ${n} = coordinate; }) [ n ];
           classify = core.sitesOfInstances local.vertices local.instantiates;
         in
         {
@@ -2735,7 +2852,12 @@ let
               in
               let
                 of = declinedOf e final.kids.${n}.${id}.meet (
-                  if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics)
+                  if cutting && final.kids.${n}.${id} ? asked then
+                    final.kids.${n}.${id}.asked
+                  else if v.statics == [ ] then
+                    v.walked
+                  else
+                    unique (v.walked ++ v.statics)
                 );
               in
               if v.parts == [ ] then
@@ -2826,7 +2948,14 @@ let
                     parts = builtins.filter (o: o.lacks or [ ] != [ ]) (openAt.${n}.${id} or [ ]);
                     o = builtins.head parts;
                   in
-                  said (prelude.genAttrs (unique (v.walked ++ v.statics)) (why n e [ final.kids.${n}.${id}.meet ]))
+                  said (
+                    prelude.genAttrs (
+                      if cutting && final.kids.${n}.${id} ? asked then
+                        final.kids.${n}.${id}.asked
+                      else
+                        unique (v.walked ++ v.statics)
+                    ) (why n e [ final.kids.${n}.${id}.meet ])
+                  )
                   // (if parts == [ ] then { } else { ${v.aspect} = text n v.aspect o.loc o.lacks; })
                 )
               ) nestedAt;

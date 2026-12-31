@@ -638,7 +638,7 @@ rec {
         if builtins.isString ref then
           (local door ref).target
         else if !(builtins.isAttrs ref) then
-          no "a ${builtins.typeOf ref} names no aspect"
+          no "a value of type ${builtins.typeOf ref} names no aspect"
         else if
           !(ref ? id_hash && ref ? key && (ref.__guard or false) != true) && (ref.__keyRef or false) == true
         then

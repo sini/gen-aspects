@@ -1,9 +1,10 @@
-# THE WALK UNDER CUTS: `instancesFor`'s walk where something is cut (ADR-0041; lib/instance.nix takes it
-# once per relation, when the declaration has a key of category `"cut"` or the caller hands `cuts`).
+# WHAT THE WALK DOES WITH A CUT (ADR-0041). The walk is `expanded` in lib/instance.nix, one for every tree;
+# this file holds what it asks where something can be cut: the sets, the places, the static part under a
+# set, which visits are needless, and what is published at the end.
 #
 # An aspect that cuts `x` says: below me, `x` is not visited. Whether `x` is there therefore depends on
-# the way to it, so the walk is over VISITS, not over elements: a visit is an element, the tuple it is
-# read at, and the set of the cuts in force there.
+# the way to it, so under a cut the walk is over VISITS, not over elements: a visit is an element, the
+# tuple it is read at, and the set of the cuts in force there.
 #
 #   - a scope's members are visited with the scope's own cuts;
 #   - a visit goes on to each target of its element with its set and what the element cuts itself,
@@ -15,6 +16,10 @@
 # solution, finite and the same in every list order. A mint is one per id and tuple, as without cuts:
 # the visits decide which edges there are, never how often a function is applied.
 #
+# WHERE VISITS BEGIN. A scope has a state here (`cuts.<node>` of the walk) from the pass that meets its first
+# cut, and `null` until then: up to there every element was reached with nothing cut, and the walk is the
+# plain one. An instance is asked one question, whether it or its static includes cut (`clear`).
+#
 # WHAT IS DROPPED. A visit is not made again beside one of the same element and the same tuple that
 # reaches all it would: one whose set is contained in its own, or (a static element) one that differs in
 # cuts that nothing below it tests (`testedBelow`). Neither changes an answer.
@@ -23,16 +28,12 @@
 # each that was asked for. `declined` and `undecided` read the second list, so the guard of a target that
 # is stopped everywhere is never asked. A PLACE is an element's id, with `/includes/<i>` for each level of
 # inline content below it; the scope itself is the place `""`.
-#
-# ONE SCOPE AT A TIME. No visit of one scope reads another's, so the relation of all scopes is the union
-# of the walks (`all`), and a question about one scope opens that one.
 {
   prelude,
   core,
   rdoor,
   cuts,
   sc,
-  nodeNames,
   nodeData,
   set,
   unique,
@@ -41,15 +42,10 @@
   missingTarget,
   placedRequests,
   paramsFrom,
-  meetAt,
-  innerAt,
-  owedIn,
-  project,
-  kindOf,
-  aspectIdOf,
-  aspectIdIn,
   names,
-  mintsAt,
+  nodeNames,
+  byNode,
+  walkOf,
 }:
 let
   # ── sets of ids ──
@@ -222,21 +218,23 @@ let
     };
   # Visits `[ { key; cuts; } ]` added to the kept ones of their element: the kept lists, and what is new.
   admit =
-    record: kept: visits:
+    record: keptBefore: visits:
     let
       lists = builtins.mapAttrs (
         id:
         builtins.foldl' (ks: q: if builtins.any (covers q.cuts) ks then ks else ks ++ [ (record id q) ]) (
-          kept.${id} or [ ]
+          keptBefore.${id} or [ ]
         )
       ) (builtins.groupBy (q: q.key) visits);
     in
-    {
-      kept = kept // lists;
+    rec {
+      kept = keptBefore // lists;
+      # per element, the sets that are new
+      now = builtins.mapAttrs (_: map (q: q.cuts)) (builtins.groupBy (q: q.key) fresh);
       fresh = concat (
         id:
         let
-          old = builtins.length (kept.${id} or [ ]);
+          old = builtins.length (keptBefore.${id} or [ ]);
         in
         map (k: {
           key = id;
@@ -264,7 +262,7 @@ let
       }
     ) entries;
   staticWalk =
-    kept: visits:
+    visits:
     let
       go =
         st:
@@ -287,30 +285,302 @@ let
           };
     in
     go {
-      inherit kept;
+      kept = { };
       queue = visits;
       exits = [ ];
       moves = [ ];
     };
 
-  # ── one scope ──
-  request =
-    n: meet: x:
+  # ── an instance ──
+  # A body's places are those of the list it fired.
+  bodyOf =
+    v:
+    planOf v.aspect v.id v.entry (
+      if builtins.any (s: s.kind == "content") (v.sites or [ ]) then
+        core.partSites v.aspect v.entry
+      else
+        v.sites or [ ]
+    );
+  # Whether neither the instance nor a static include of it cuts: the one question an instance is asked
+  # before a cut is met.
+  clear =
+    entry: sites:
+    builtins.all (k: (entry.${k} or [ ]) == [ ]) core.cutKeys
+    && builtins.all (
+      s:
+      s.kind != "local" && s.kind != "content"
+      || s.kind == "local" && (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
+      || s.kind == "content" && clearIn entry sites
+    ) sites;
+  # The same through inline content, whose elements can cut for themselves.
+  clearIn =
+    entry: sites:
     let
-      aspect = if x ? guard then x else x.key;
+      go =
+        elems: sites:
+        builtins.all (x: x) (
+          prelude.imap0 (
+            i: s:
+            if s.kind == "content" then
+              let
+                e = if i < builtins.length elems then builtins.elemAt elems i else { };
+              in
+              builtins.all (k: (e.${k} or [ ]) == [ ]) core.cutKeys && go (e.includes or [ ]) s.sites
+            else
+              s.kind != "local" || isGuardLeaf (valueAt s.target) || cutlessAt s.target
+          ) sites
+        );
+    in
+    go (entry.includes or [ ]) sites;
+  # Whether an instance reached at a scope with this state has to be walked by visits.
+  isLoud = state: v: state != null && state.now.${v.id} != [ { } ] || !(v.clear or true);
+  # The instance under each set it is visited with: the parametric aspects its own places ask for, those its
+  # static includes lead to, and what happened at each place. A placed guard is not minted on a vertex's
+  # account (lib/instance.nix `vertexAt`).
+  holder =
+    {
+      state,
+      v,
+      mint,
+      requestOf,
+    }:
+    let
+      plan = bodyOf v;
+      sets = if state == null then [ { } ] else state.now.${v.id};
+      before = if state == null then { } else state.asked.${v.id} or { };
+      ms = concat (c: moves v.id c plan.entries) sets;
+      on = builtins.filter (m: !m.stopped) ms;
+      direct = builtins.filter (m: mintable (valueAt m.target)) on;
+      below = map (
+        m:
+        staticWalk [
+          {
+            key = m.target;
+            inherit (m) cuts;
+          }
+        ]
+      ) (builtins.filter (m: !(isGuardLeaf (valueAt m.target))) on);
+      exits = builtins.filter (e: !(e.x ? guard)) (concat (w: w.exits) below);
+      asked = {
+        direct = unique ((before.direct or [ ]) ++ map (m: m.target) direct);
+        exits = unique ((before.exits or [ ]) ++ map (m: m.target) exits);
+      };
+      mints = prelude.genAttrs asked.direct mint;
     in
     {
-      name = builtins.toJSON [
-        x.key
-        meet.sources
-      ];
-      value = {
-        aspect = x.key;
-        inherit meet;
-        mints = agreed x.key (mintsAt n meet aspect);
-        ${if x ? guard then "placed" else null} = x;
+      name = v.id;
+      direct = concat (r: mints.${r}) asked.direct;
+      exits = map requestOf asked.exits;
+      inherit asked;
+      under = {
+        moves = ms ++ concat (w: w.moves) below;
+        tried =
+          map (m: {
+            holder = v.id;
+            inherit (m) cuts;
+            x.key = m.target;
+          }) direct
+          ++ map (m: {
+            holder = null;
+            inherit (m) cuts x;
+          }) exits;
+        # what each include brings, once the pass's requests are minted
+        arrivals =
+          handled:
+          concat (m: under m.cuts mints.${m.target}) direct
+          ++ concat (m: under m.cuts handled.${(requestOf m.target).name}.mints) exits;
       };
     };
+  under =
+    c:
+    map (m: {
+      inherit m;
+      cuts = c;
+    });
+
+  # ── a scope's members ──
+  # `null` where the scope cuts nothing and nothing static below its members does.
+  rootsOf = builtins.mapAttrs (
+    n: s:
+    let
+      c = rootCutsOf n;
+      ms = moves "" c (
+        map (target: {
+          place = "";
+          inherit target;
+          cuts = { };
+          x.key = target;
+        }) s.members
+      );
+      on = builtins.partition (m: isParam m.x) (builtins.filter (m: !m.stopped) ms);
+      below = staticWalk (
+        map (m: {
+          key = m.target;
+          inherit (m) cuts;
+        }) on.wrong
+      );
+    in
+    if c == { } && builtins.all (m: cutlessAt m.target) on.wrong then
+      null
+    else
+      {
+        exits = on.right ++ below.exits;
+        moves = ms ++ below.moves;
+      }
+  ) sc;
+  # The parametric aspects a scope asks for under its cuts, each once.
+  membersUnder =
+    roots:
+    map (x: if x ? guard then x else x.key) (
+      builtins.genericClosure {
+        startSet = map (e: e.x) roots.exits;
+        operator = _: [ ];
+      }
+    );
+
+  # ── arrivals ──
+  # `[ { m; cuts; } ]`: every one that no kept visit covers is walked in the next pass, and every one with
+  # parts is read for them at the tuple it came with, whichever visit of the id is kept.
+  visit = _: q: { inherit (q) cuts; };
+  admitted =
+    state: seen: arrivals:
+    let
+      a = admit visit state.kept (
+        map (q: {
+          key = q.m.id;
+          inherit (q) cuts;
+        }) arrivals
+      );
+    in
+    {
+      ids = builtins.attrNames a.now;
+      inherit arrivals;
+      state = state // {
+        inherit (a) kept now;
+        holding = builtins.filter (q: (seen.${q.m.id} or q.m).parts != [ ]) arrivals;
+      };
+    };
+  begin =
+    roots: seen: arrivals:
+    (admitted {
+      kept = { };
+      held = { };
+      asked = { };
+      inherit (roots) moves;
+      tried = map (e: {
+        holder = null;
+        inherit (e) x cuts;
+      }) roots.exits;
+    } seen arrivals).state;
+  # The state of a scope in the pass that meets its first cut: all it reached, it reached with nothing cut.
+  met = reached: inner: holding: {
+    kept = builtins.mapAttrs (_: _: [ { cuts = { }; } ]) reached;
+    held = builtins.listToAttrs (
+      map (h: {
+        name = h.key;
+        value = [ { cuts = { }; } ];
+      }) inner
+    );
+    asked = { };
+    moves = [ ];
+    tried = [ ];
+    holding = under { } holding;
+  };
+  partKey =
+    m:
+    builtins.toJSON [
+      m.id
+      m.fired.t.sources
+    ];
+  cutsAtPart =
+    v: part: (bodyOf v).cutAt.${builtins.head (builtins.match "(.*)/includes/[0-9]+" part)};
+  # The parts of the holders that arrived, led on from under every set the holder is kept with at that tuple,
+  # in this pass or a later one. `inner`: what was read of them, once per holder and tuple.
+  partsUnder =
+    state: seen: inner:
+    let
+      a = admit visit state.held (
+        map (q: {
+          key = partKey q.m;
+          inherit (q) cuts;
+        }) state.holding
+      );
+      read = builtins.listToAttrs (
+        map (h: {
+          name = h.key;
+          value = h;
+        }) inner
+      );
+    in
+    {
+      held = a.kept;
+      arrivals = concat (
+        q:
+        let
+          h = read.${q.key};
+        in
+        concat (p: under (join q.cuts (cutsAtPart seen.${h.holder} p.id)) p.mints) h.parts
+      ) a.fresh;
+    };
+  arrive =
+    {
+      state,
+      reached,
+      inner,
+      new,
+      holding,
+      holders,
+      handled,
+      seen,
+    }:
+    let
+      now = if state != null then state else met reached inner holding;
+      parts = partsUnder now seen (inner ++ new);
+      loud = builtins.filter (h: h ? under) holders;
+    in
+    admitted
+      (
+        now
+        // {
+          inherit (parts) held;
+          asked =
+            now.asked
+            // builtins.listToAttrs (
+              map (h: {
+                inherit (h) name;
+                value = h.asked;
+              }) loud
+            );
+          moves = now.moves ++ concat (h: h.under.moves) loud;
+          tried = now.tried ++ concat (h: h.under.tried) loud;
+        }
+      )
+      seen
+      (
+        concat (
+          h:
+          if h ? under then
+            h.under.arrivals handled
+          else
+            under { } (h.direct ++ concat (r: handled.${r.name}.mints) h.exits)
+        ) holders
+        ++ parts.arrivals
+      );
+  # The parts minted last take the sets of the ways that owe them.
+  late =
+    state: seen: made:
+    admitted state seen (
+      concat (
+        x:
+        concat (
+          k: under (join k.cuts (cutsAtPart seen.${x.holder} x.way.part)) [ x.m ]
+        ) state.held.${x.way.key}
+      ) made
+    );
+  # What the walk admitted: a list where the scope has met no cut.
+  idsOf = f: if builtins.isList f then f else f.ids;
+  stateOf = f: if builtins.isList f then null else f.state;
+
   # Several definitions of one aspect that are functions of different things stand in an instance each, so
   # no position holds both lists: a cut written there under another priority than its sibling's would be
   # dropped, or would count, with nobody to say which.
@@ -330,615 +600,173 @@ let
     else
       throw "${rdoor}: aspect `${a}` writes `${builtins.head apart}` under different priorities in definitions that are functions of different things. Each of them is applied on its own, so no place holds both lists to rank them; write the lists under one priority, or in one definition.";
 
-  walkOf =
-    n:
+  # ── what is published ──
+  # Per place, the targets that every visit of it stopped. `free`: the elements visited with nothing cut.
+  stoppedIn =
+    free: moves:
     let
-      here = sc.${n};
-      rootCuts = rootCutsOf n;
-      # What an instance is read with here: its meet, its places, its nested mints. One per id.
-      cellOf =
-        id: v:
-        let
-          meet = meetAt n v;
-          sites = v.sites or [ ];
-          # a body's places are those of the list it fired
-          plan = planOf v.aspect id v.entry (
-            if builtins.any (s: s.kind == "content") sites then core.partSites v.aspect v.entry else sites
-          );
-          targets = unique (map (e: e.target) plan.entries);
-          params = builtins.filter (r: mintable (valueAt r)) targets;
-          statics = builtins.filter (r: !(isGuardLeaf (valueAt r))) targets;
-        in
-        {
-          inherit meet plan statics;
-          tuple = builtins.toJSON meet.sources;
-          mints = prelude.genAttrs params (r: agreed r (mintsAt n meet r));
-          isStatic = set statics;
-          free = plan.cuts == { } && builtins.all cutlessAt statics;
-        };
-      containerOf =
-        cell: part: cell.plan.cutAt.${builtins.head (builtins.match "(.*)/includes/[0-9]+" part)};
-
-      # Arrivals `[ { m; cuts; } ]`: every one that no kept visit covers is walked below, and every one with
-      # parts is read for them at the tuple it came with, whichever visit of the id is kept.
-      arrive =
-        st: arrivals:
-        let
-          fresh = removeAttrs (builtins.listToAttrs (
-            map (q: {
-              name = q.m.id;
-              value = q.m;
-            }) arrivals
-          )) (builtins.attrNames st.seen);
-          seen = st.seen // fresh;
-          a = admit (_: q: { inherit (q) cuts; }) st.reached (
-            map (q: {
-              key = q.m.id;
-              inherit (q) cuts;
-            }) arrivals
-          );
-        in
-        st
-        // {
-          inherit seen;
-          cells = st.cells // builtins.mapAttrs cellOf fresh;
-          reached = a.kept;
-          frontier = a.fresh;
-          holding = builtins.filter (q: seen.${q.m.id}.parts != [ ]) arrivals;
-        };
-      step =
-        st:
-        if st.frontier == [ ] && st.holding == [ ] then
-          st
-        else
-          let
-            visits = map (
-              q:
-              let
-                cell = st.cells.${q.key};
-                v = st.seen.${q.key};
-                plain = q.cuts == { } && cell.free;
-                ms = moves q.key q.cuts cell.plan.entries;
-                on = builtins.filter (m: !m.stopped) ms;
-              in
-              {
-                id = q.key;
-                inherit cell plain;
-                # with nothing cut, the exits every scope shares
-                exits = if plain then v.statics else [ ];
-                direct = concat (m: if cell.mints ? ${m.target} then [ { inherit (m) target cuts; } ] else [ ]) on;
-                starts =
-                  if plain then
-                    [ ]
-                  else
-                    concat (
-                      m:
-                      if cell.isStatic ? ${m.target} then
-                        [
-                          {
-                            key = m.target;
-                            inherit (m) cuts;
-                            inherit (cell) tuple meet;
-                          }
-                        ]
-                      else
-                        [ ]
-                    ) on;
-                moves = if plain then [ ] else ms;
-              }
-            ) st.frontier;
-            starts = concat (v: v.starts) visits;
-            below = builtins.mapAttrs (
-              t: qs:
-              staticWalk (st.statics.${t} or { }) qs
-              // {
-                inherit (builtins.head qs) meet;
-              }
-            ) (builtins.groupBy (q: q.tuple) starts);
-            walked = builtins.attrValues below;
-            # A placed guard is not minted on a vertex's account (lib/instance.nix `vertexAt`).
-            exits =
-              concat (
-                v:
-                map (a: {
-                  r = request n v.cell.meet { key = a; };
-                  cuts = { };
-                }) v.exits
-              ) visits
-              ++ concat (
-                w:
-                map (e: {
-                  r = request n w.meet e.x;
-                  inherit (e) cuts;
-                }) (builtins.filter (e: !(e.x ? guard)) w.exits)
-              ) walked;
-            asked = askFor st exits;
-            parts = partsIn st;
-            arrivals =
-              asked.arrivals
-              ++ concat (
-                v:
-                concat (
-                  d:
-                  map (m: {
-                    inherit m;
-                    inherit (d) cuts;
-                  }) v.cell.mints.${d.target}
-                ) v.direct
-              ) visits
-              ++ parts.arrivals;
-          in
-          step (
-            arrive (
-              st
-              // {
-                inherit (asked) handled;
-                edges = st.edges ++ asked.edges;
-                statics = st.statics // builtins.mapAttrs (_: w: w.kept) below;
-                inherit (parts) held inner;
-                visits = st.visits ++ visits;
-                moves = st.moves ++ concat (v: v.moves) visits ++ concat (w: w.moves) walked;
-                free = st.free ++ concat (v: if v.plain then v.cell.statics else [ ]) visits;
-                roots =
-                  st.roots
-                  ++ map (e: {
-                    inherit (e.r.value) aspect;
-                    x = e.r.value.placed or { key = e.r.value.aspect; };
-                    inherit (e) cuts;
-                  }) exits;
-              }
-            ) arrivals
-          );
-      # Requests at the scope: each is minted once, and brings its instances once for every set it is made with.
-      askFor =
-        st: exits:
-        let
-          pending = builtins.listToAttrs (
-            builtins.filter (r: !(st.handled ? ${r.name})) (map (e: e.r) exits)
-          );
-          handled = st.handled // pending;
-        in
-        {
-          inherit handled;
-          edges = concat (r: r.mints) (builtins.attrValues pending);
-          arrivals = concat (
-            e:
-            map (m: {
-              inherit m;
-              inherit (e) cuts;
-            }) handled.${e.r.name}.mints
-          ) exits;
-        };
-      # The parts of the holders that arrived: read once per holder and tuple, and led on from under every
-      # set the holder is kept with there, at once or on a later pass.
-      partsIn =
-        st:
-        let
-          keyOf =
-            m:
-            builtins.toJSON [
-              m.id
-              m.fired.t.sources
-            ];
-          byKey = builtins.groupBy (q: keyOf q.m) st.holding;
-          held = builtins.mapAttrs (
-            key: qs:
-            let
-              was = st.held.${key} or null;
-              m = (builtins.head qs).m;
-              holder = st.seen.${m.id};
-              cell = st.cells.${m.id};
-              parts =
-                if was != null then
-                  was.parts
-                else
-                  map
-                    (p: {
-                      inherit p;
-                      cuts = containerOf cell p.id;
-                    })
-                    (
-                      innerAt true holder m.fired.t (
-                        meetAt n {
-                          inherit (holder) aspect;
-                          tuple = {
-                            sources = holder.formals;
-                            context = builtins.intersectAttrs holder.formals holder.fired.t.context;
-                          };
-                        }
-                      )
-                    );
-              a = admit (_: q: { inherit (q) cuts; }) { ${key} = if was == null then [ ] else was.kept; } (
-                map (q: {
-                  inherit key;
-                  inherit (q) cuts;
-                }) qs
-              );
-            in
-            {
-              holder = m.id;
-              isNew = was == null;
-              inherit parts;
-              kept = a.kept.${key};
-              inherit (a) fresh;
-            }
-          ) byKey;
-          now = map (key: held.${key} // { inherit key; }) (builtins.attrNames held);
-        in
-        {
-          held = st.held // held;
-          arrivals = concat (
-            h:
-            concat (
-              q:
-              concat (
-                { p, cuts }:
-                map (m: {
-                  inherit m;
-                  cuts = join q.cuts cuts;
-                }) p.mints
-              ) h.parts
-            ) h.fresh
-          ) now;
-          inner =
-            st.inner
-            ++ map (h: {
-              inherit (h) key holder;
-              made = concat (
-                { p, ... }:
-                map (m: {
-                  key = p.id;
-                  inherit (h) holder;
-                  inherit m;
-                }) p.mints
-              ) h.parts;
-              open = concat (
-                { p, cuts }:
-                if p.open == null then
-                  [ ]
-                else
-                  [
-                    (
-                      p.open
-                      // {
-                        way = {
-                          inherit (h) key;
-                          inherit cuts;
-                        };
-                      }
-                    )
-                  ]
-              ) h.parts;
-            }) (builtins.filter (h: h.isNew) now);
-        };
-
-      start =
-        let
-          into =
-            t:
-            moves "" rootCuts [
-              {
-                place = "";
-                target = t;
-                cuts = { };
-                x.key = t;
-              }
-            ];
-          ms = concat into here.members;
-          on = builtins.partition (m: isParam m.x) (builtins.filter (m: !m.stopped) ms);
-          plain = rootCuts == { } && builtins.all (m: cutlessAt m.target) on.wrong;
-          below = staticWalk { } (
-            map (m: {
-              key = m.target;
-              inherit (m) cuts;
-            }) on.wrong
-          );
-          exits =
-            if plain then
-              map (x: {
-                r = request n here (if x ? guard then x else { key = x; });
-                cuts = { };
-              }) (paramsFrom true here.members)
-            else
-              map (m: {
-                r = request n here m.x;
-                inherit (m) cuts;
-              }) (on.right ++ below.exits);
-          asked = askFor { handled = { }; } exits;
-        in
-        arrive {
-          seen = { };
-          cells = { };
-          reached = { };
-          held = { };
-          inner = [ ];
-          visits = [ ];
-          inherit (asked) handled edges;
-          statics = if plain then { } else { ${builtins.toJSON here.sources} = below.kept; };
-          moves = ms ++ (if plain then [ ] else below.moves);
-          free = if plain then map (m: m.target) on.wrong else [ ];
-          roots = map (e: {
-            inherit (e.r.value) aspect;
-            x = e.r.value.placed or { key = e.r.value.aspect; };
-            inherit (e) cuts;
-          }) exits;
-        } asked.arrivals;
-
-      # The parts nothing supplies, minted once no way to their holder serves them (lib/instance.nix
-      # `withUnsupplied`), and led on from under every set the ways that owe them are kept with.
-      withUnsupplied =
-        st:
-        if builtins.all (h: h.open == [ ]) st.inner then
-          st
-        else
-          let
-            owed = (owedIn { ${n} = st.inner; }).${n};
-            late = concat (
-              holder:
-              let
-                all = concat (
-                  o: if o ? unsupplied then map (x: x // { inherit (o) way; }) (o.unsupplied n) else [ ]
-                ) owed.${holder};
-                lacks = x: builtins.length x.absent;
-                fewest = x: builtins.all (y: y.loc != x.loc || lacks x <= lacks y) all;
-              in
-              map (x: x // { inherit holder; }) (builtins.filter fewest all)
-            ) (builtins.attrNames owed);
-          in
-          step (
-            arrive
-              (
-                st
-                // {
-                  inner =
-                    map (h: h // { open = builtins.filter (o: !(o ? unsupplied)) h.open; }) st.inner
-                    ++ map (x: {
-                      key = "unsupplied";
-                      inherit (x) holder;
-                      made = [
-                        {
-                          key = x.m.id;
-                          inherit (x) holder m;
-                        }
-                      ];
-                      open = [ ];
-                    }) late;
-                }
-              )
-              (
-                concat (
-                  x:
-                  map (k: {
-                    inherit (x) m;
-                    cuts = join k.cuts x.way.cuts;
-                  }) st.held.${x.way.key}.kept
-                ) late
-              )
-          );
-      st = withUnsupplied (step start);
-
-      # ── the relation's records for this scope ──
-      # Per instance, over all its visits: the parametric targets its own places asked for, and those its
-      # static includes led to, each at the instance's meet.
-      byId = builtins.groupBy (v: v.id) st.visits;
-      startKey =
-        q:
+      keyOf =
+        m:
         builtins.toJSON [
-          q.key
-          q.tuple
-          (builtins.attrNames q.cuts)
+          m.place
+          m.target
         ];
-      exitsFrom = builtins.listToAttrs (
-        map (q: {
-          name = startKey q;
-          value = map (e: e.target) (
-            builtins.filter (e: !(e.x ? guard)) (staticWalk { } [ { inherit (q) key cuts; } ]).exits
-          );
-        }) (concat (v: v.starts) st.visits)
-      );
-      askedBy = builtins.mapAttrs (
-        _: vs:
-        let
-          direct = set (concat (v: map (d: d.target) v.direct) vs);
-          cell = (builtins.head vs).cell;
-        in
-        {
-          direct = builtins.filter (r: direct ? ${r}) (builtins.attrNames cell.mints);
-          exits = unique (concat (v: v.exits ++ concat (q: exitsFrom.${startKey q}) v.starts) vs);
-          inherit cell;
-        }
-      ) byId;
-      seen = builtins.mapAttrs (
-        id: m:
-        m
-        // {
-          walked = unique (askedBy.${id}.direct ++ askedBy.${id}.exits);
-          statics = [ ];
-        }
-      ) st.seen;
-      final = {
-        inherit seen;
-        handled.${n} = st.handled;
-        edges.${n} = st.edges;
-        inner = if st.inner == [ ] then { } else { ${n} = st.inner; };
-        kids.${n} = builtins.mapAttrs (_: a: {
-          inherit (a.cell) meet;
-          children =
-            concat (r: a.cell.mints.${r}) a.direct
-            ++ concat (r: st.handled.${(request n a.cell.meet { key = r; }).name}.mints) a.exits;
-        }) askedBy;
-      };
-      relation = project n (sourcesAre (set (
-        map (m: aspectIdIn m.fired.value) (builtins.attrValues seen)
-      )) final) [ n ];
-
-      # ── what was cut ──
-      # Everything below a declaration that was visited with nothing cut is asked for there.
-      freeSet =
-        set (
+      asked = set (map keyOf (builtins.filter (m: !m.stopped) moves));
+    in
+    builtins.mapAttrs (_: ms: unique (map (m: m.target) ms)) (
+      builtins.groupBy (m: m.place) (
+        builtins.filter (m: m.stopped && !(asked ? ${keyOf m}) && !(free ? ${m.at})) moves
+      )
+    );
+  # `walk`: the finished walk of one scope; `row`: what the relation says of it.
+  cutOf =
+    n: walk: row:
+    let
+      state = walk.cuts.${n};
+      # visited with nothing cut, and nothing cut below: asked for everything there
+      isQuiet =
+        id:
+        (walk.seen.${id}.clear or true)
+        && (state == null || builtins.any (k: k.cuts == { }) (state.kept.${id} or [ ]));
+      quiet = builtins.filter isQuiet (builtins.attrNames walk.reached.${n});
+      staticsOf =
+        id: builtins.filter (r: !(isGuardLeaf (valueAt r))) (targetsIn (walk.seen.${id}.sites or [ ]));
+      free =
+        set quiet
+        // set (
           map (x: x.key) (
             builtins.genericClosure {
-              startSet = map (key: { inherit key; }) (unique st.free);
+              startSet = map (key: { inherit key; }) (unique (concat staticsOf quiet));
               operator = x: if isParam x then [ ] else placedRequests.${x.key};
             }
           )
-        )
-        // builtins.mapAttrs (_: _: null) (prelude.filterAttrs (_: builtins.any (v: v.plain)) byId);
-      # Per place, the targets that every visit of it stopped.
-      stoppedIn =
-        moves:
-        let
-          keyOf =
-            m:
-            builtins.toJSON [
-              m.place
-              m.target
-            ];
-          asked = set (map keyOf (builtins.filter (m: !m.stopped) moves));
-        in
-        builtins.mapAttrs (_: ms: unique (map (m: m.target) ms)) (
-          builtins.groupBy (m: m.place) (
-            builtins.filter (m: m.stopped && !(asked ? ${keyOf m}) && !(freeSet ? ${m.at})) moves
-          )
         );
+      targetsIn = concat (
+        s:
+        if s.kind == "local" then
+          if s.part or false then [ ] else [ s.target ]
+        else if s.kind == "content" then
+          targetsIn s.sites
+        else
+          [ ]
+      );
       # The same behind what nothing decided, as if every function there ran: a guard leads on to what its
       # declaration names, with the cuts in force at it and never its own, since those come only with it.
-      pending =
-        let
-          undecided =
-            holder: a:
-            if holder == null then
-              !(relation.reaches.${n} ? ${a}) && !(builtins.elem a relation.declined.reaches.${n})
-            else
-              !(relation.nestedAt.${n}.${holder} ? ${a})
-              && !(builtins.elem a relation.declined.nestedAt.${n}.${holder});
-          open =
-            builtins.filter (r: undecided null r.aspect) st.roots
-            ++ concat (
-              v:
-              builtins.filter (d: undecided v.id d.aspect) (
-                map (d: {
-                  aspect = d.target;
-                  x.key = d.target;
-                  inherit (d) cuts;
-                }) v.direct
-              )
-            ) st.visits;
-          entriesOf =
-            x:
-            if isParam x then
-              map
-                (target: {
-                  place = x.key;
-                  inherit target;
-                  x.key = target;
-                  cuts = { };
-                })
-                (
-                  targetsIn (if x ? guard then core.sitesOfEntry x.key x.guard else core.walkSitesOf.${x.key} or [ ])
-                )
-            else
-              (planAt x.key).entries;
-          targetsIn = concat (
-            s:
-            if s.kind == "local" then
-              [ s.target ]
-            else if s.kind == "content" then
-              targetsIn s.sites
-            else
-              [ ]
-          );
-          go =
-            st:
-            if st.queue == [ ] then
-              st.moves
-            else
-              let
-                xs = builtins.listToAttrs (
-                  map (q: {
-                    name = q.x.key;
-                    value = q.x;
-                  }) st.queue
-                );
-                a = admit (_: q: { inherit (q) cuts; }) st.kept (
-                  map (q: {
-                    inherit (q.x) key;
-                    inherit (q) cuts;
-                  }) st.queue
-                );
-                ms = concat (q: moves q.key q.cuts (entriesOf xs.${q.key})) a.fresh;
-              in
-              go {
-                inherit (a) kept;
-                queue = builtins.filter (m: !m.stopped) ms;
-                moves = st.moves ++ map (m: m // { at = ""; }) ms;
-              };
-        in
-        go {
-          kept = { };
-          queue = map (r: { inherit (r) x cuts; }) open;
-          moves = [ ];
-        };
+      isOpen =
+        t:
+        if t.holder == null then
+          !(row.reaches ? ${t.x.key}) && !(builtins.elem t.x.key row.declined.reaches)
+        else
+          !(row.nestedAt.${t.holder} ? ${t.x.key})
+          && !(builtins.elem t.x.key row.declined.nestedAt.${t.holder});
+      tried =
+        (if state == null then [ ] else state.tried)
+        ++ (
+          if rootsOf.${n} != null then
+            [ ]
+          else
+            map (x: {
+              holder = null;
+              x = if x ? guard then x else { key = x; };
+              cuts = { };
+            }) (paramsFrom true sc.${n}.members)
+        )
+        ++ concat (
+          id:
+          let
+            v = walk.seen.${id};
+            plain = holder: key: {
+              inherit holder;
+              x = { inherit key; };
+              cuts = { };
+            };
+          in
+          map (plain id) v.walked ++ map (plain null) v.statics
+        ) quiet;
+      entriesOf =
+        x:
+        if isParam x then
+          map
+            (target: {
+              place = x.key;
+              inherit target;
+              x.key = target;
+              cuts = { };
+            })
+            (
+              targetsIn (if x ? guard then core.sitesOfEntry x.key x.guard else core.walkSitesOf.${x.key} or [ ])
+            )
+        else
+          (planAt x.key).entries;
+      go =
+        st:
+        if st.queue == [ ] then
+          st.moves
+        else
+          let
+            xs = builtins.listToAttrs (
+              map (q: {
+                name = q.x.key;
+                value = q.x;
+              }) st.queue
+            );
+            a = admit visit st.kept (
+              map (q: {
+                inherit (q.x) key;
+                inherit (q) cuts;
+              }) st.queue
+            );
+            ms = concat (q: moves "" q.cuts (entriesOf xs.${q.key})) a.fresh;
+          in
+          go {
+            inherit (a) kept;
+            queue = builtins.filter (m: !m.stopped) ms;
+            moves = st.moves ++ ms;
+          };
     in
     {
-      inherit final relation;
-      published = {
-        decided = stoppedIn st.moves;
-        pending = stoppedIn pending;
-      };
+      decided = if state == null then { } else stoppedIn free state.moves;
+      pending = stoppedIn { } (go {
+        kept = { };
+        queue = builtins.filter isOpen tried;
+        moves = [ ];
+      });
     };
-
-  # THE SOURCE DOOR (lib/instance.nix): `own`, the ids of the aspects it is held against.
-  sourcesAre =
-    own: f:
-    let
-      isOwn = s: f.seen ? ${s} || (builtins.head (kindOf s) == "aspect" && own ? ${s});
-      bad = builtins.filter (id: builtins.any isOwn (builtins.attrValues f.seen.${id}.formals)) (
-        builtins.attrNames f.seen
-      );
-      m = f.seen.${builtins.head bad};
-      ks = builtins.filter (k: isOwn m.formals.${k}) (builtins.attrNames m.formals);
-    in
-    if bad == [ ] then
-      f
-    else
-      throw "${rdoor}: aspect `${aspectIdIn m.fired.value}` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
-
+  # ── every scope ──
+  # Each scope is walked alone, so what was cut there is read without the others; the walk of all of them is
+  # their states side by side.
   walks = prelude.genAttrs nodeNames walkOf;
-  local = builtins.mapAttrs (_: w: w.relation) walks;
-  each = f: builtins.mapAttrs (n: r: f r n) local;
-  joined = builtins.zipAttrsWith (_: vs: builtins.head vs);
-  seen = joined (map (w: w.final.seen) (builtins.attrValues walks));
-  relations = builtins.attrValues local;
+  sideBySide = {
+    seen = builtins.listToAttrs (
+      concat (
+        n:
+        map (name: {
+          inherit name;
+          value = walks.${n}.seen.${name};
+        }) (builtins.attrNames walks.${n}.seen)
+      ) nodeNames
+    );
+    inner = builtins.listToAttrs (
+      concat (n: prelude.mapAttrsToList (name: value: { inherit name value; }) walks.${n}.inner) nodeNames
+    );
+  }
+  // prelude.genAttrs [ "edges" "handled" "kids" ] (f: builtins.mapAttrs (n: w: w.${f}.${n}) walks);
 in
 {
-  inherit local seen;
-  published = builtins.mapAttrs (_: w: w.published) walks;
-  all = builtins.seq (sourcesAre (set (builtins.attrValues aspectIdOf)) { inherit seen; }) {
-    # an instance has `parts` where some scope serves it them
-    vertices = builtins.zipAttrsWith (
-      _: vs:
-      let
-        parted = builtins.filter (v: v ? parts) vs;
-      in
-      builtins.head (if parted == [ ] then vs else parted)
-    ) (map (r: r.vertices) relations);
-    instantiates = joined (map (r: r.instantiates) relations);
-    reaches = each (r: n: r.reaches.${n});
-    nestedAt = each (r: n: r.nestedAt.${n});
-    declined = {
-      reaches = each (r: n: r.declined.reaches.${n});
-      nestedAt = each (r: n: r.declined.nestedAt.${n});
-    };
-    undecided = {
-      reaches = each (r: n: r.undecided.reaches.${n});
-      nestedAt = each (r: n: r.undecided.nestedAt.${n});
-    };
-    outranked =
-      if builtins.all (r: r.outranked == { }) relations then
-        { }
-      else
-        each (r: n: r.outranked.${n} or { });
-    arrivals = builtins.zipAttrsWith (_: builtins.concatLists) (map (r: r.arrivals) relations);
-  };
+  inherit
+    agreed
+    arrive
+    begin
+    clear
+    holder
+    idsOf
+    isLoud
+    late
+    membersUnder
+    rootsOf
+    sideBySide
+    stateOf
+    walks
+    ;
+  published = builtins.mapAttrs (n: walk: cutOf n walk byNode.${n}) walks;
 }
