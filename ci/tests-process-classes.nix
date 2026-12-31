@@ -4,7 +4,8 @@
 #
 # One host, one function of the host, `n` named values in what it returns, each holding a function, so none
 # has a digest. The value is the number of distinct classes among the include sites' targets, every one of
-# them forced.
+# them forced. In the `beside-` arms the function returns two values and `n` is the number of aspects nobody
+# lists, each writing one more value of their name.
 {
   arm,
   libSrc,
@@ -72,7 +73,19 @@ let
   };
   one = sealed "p" "0";
 
+  unnamed.classOne.imports = [ ];
+
   shapes = {
+    # two copies of one refused value, beside `n` unlisted aspects
+    beside-refused = [
+      one
+      one
+    ];
+    # CONTROL: two unnamed values, which no class reads, beside the same aspects
+    beside-unnamed = [
+      unnamed
+      unnamed
+    ];
     # one value written `n` times
     same = map (_: one) ix;
     # `n` values, each under a name of its own, each written twice
@@ -91,9 +104,22 @@ let
     (merge.evalModuleTree { } [
       { options.aspects = (ga.mkAspectSchema cnf).mkAspectOption { }; }
       {
-        aspects = door.nodes // {
-          top.includes = [ "f" ];
-        };
+        aspects =
+          door.nodes
+          // {
+            top.includes = [ "f" ];
+          }
+          // (
+            if builtins.substring 0 7 arm == "beside-" then
+              builtins.listToAttrs (
+                map (i: {
+                  name = "u${i}";
+                  value.includes = [ (sealed "p" i) ];
+                }) ix
+              )
+            else
+              { }
+          );
       }
     ]).config.aspects;
   src = x: identity.hashIdentity "entity" [ "name" ] (_: x);

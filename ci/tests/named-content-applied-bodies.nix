@@ -893,4 +893,42 @@ in
         alone = true;
       };
     };
+
+  # A sighting the mint refuses reads no static sighting, so it opens no aspect's includes: an aspect nobody
+  # lists, whose includes refuse, does not reach it. RED where the join is asked before the mint's answer.
+  # CONTROL: the same without the aspect.
+  flake.tests.named-content-applied-bodies.test-a-refused-sighting-opens-no-unlisted-includes =
+    let
+      one = {
+        name = "r";
+        T = {
+          marks = [ "r" ];
+          a = ./named-content-applied-bodies.nix;
+        };
+      };
+      here.g = g {
+        includes = [
+          one
+          one
+        ];
+      };
+      one-class =
+        defs:
+        let
+          t = (run defs { h = [ "g" ]; }).t.h.g;
+        in
+        tryValue (
+          builtins.length t == 2 && builtins.elemAt t 0 == builtins.elemAt t 1 && suffixed "r" (first t)
+        );
+    in
+    {
+      expr = {
+        besideRefusing = one-class (here // { boom.includes = throw "gen-aspects test: `boom` was read"; });
+        alone = one-class here;
+      };
+      expected = {
+        besideRefusing = true;
+        alone = true;
+      };
+    };
 }

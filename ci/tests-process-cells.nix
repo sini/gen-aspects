@@ -100,6 +100,8 @@ let
       aspects,
       hosts,
       staticOnly ? false,
+      # the same tree without the applied reader: the relation and its reach alone
+      reachOnly ? false,
     }:
     let
       as =
@@ -136,7 +138,9 @@ let
       reach = map (h: map (m: rel.reaches.${h}.${m}) hosts.${h}) (builtins.attrNames hosts);
       statics = (ga.graphFacts { } as).includesOf.s;
     in
-    if staticOnly then
+    if reachOnly then
+      builtins.deepSeq reach (builtins.length reach)
+    else if staticOnly then
       builtins.deepSeq reach (builtins.deepSeq statics (builtins.length statics))
     else
       builtins.deepSeq targets (builtins.length targets);
@@ -232,8 +236,9 @@ let
   # each content also holds a lambda, so the mint refuses every sighting and every static class. `static`:
   # the same aspects, read for `s`'s static include targets alone (`graphFacts`) in a process of its own,
   # so it pays the static classing the join arm pays, and nothing of the applied stratum.
-  appliedStaticFactory =
-    fn: static:
+  appliedStaticFactory = fn: static: appliedStaticFactoryBy fn { staticOnly = static; };
+  appliedStaticFactoryBy =
+    fn: read:
     let
       ix = builtins.genList (i: "a${toString i}") (builtins.fromJSON n);
       c =
@@ -261,16 +266,18 @@ let
           s.includes = map c ix;
         };
     in
-    appliedSites {
-      inherit aspects;
-      staticOnly = static;
-      hosts = builtins.listToAttrs (
-        map (i: {
-          name = "h${i}";
-          value = [ i ];
-        }) ix
-      );
-    };
+    appliedSites (
+      read
+      // {
+        inherit aspects;
+        hosts = builtins.listToAttrs (
+          map (i: {
+            name = "h${i}";
+            value = [ i ];
+          }) ix
+        );
+      }
+    );
   # n static aspects, each with class content and one include of `shape` (`named`: a named value; `anon`:
   # unnamed content; `none`: no include), and graphFacts' nodes, includesOf and includeSitesOf forced.
   # Nothing reads the applied surface.
@@ -654,6 +661,7 @@ let
     applied-sfactory-static = appliedStaticFactory false true;
     applied-sfnfactory = appliedStaticFactory true false;
     applied-sfnfactory-static = appliedStaticFactory true true;
+    applied-sfnfactory-reach = appliedStaticFactoryBy true { reachOnly = true; };
     # P1's residue, the static join's reader (ADR-0025 item 1, declared): an applied value at a key holding
     # a static class whose content differs, so the rung says apart on the attribute count. Whether the
     # sighting joins (`info.joined`) reads its digest and every static member's digest at the key, so an

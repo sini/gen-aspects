@@ -321,6 +321,19 @@
             done
           done
           [ -z "$classOver" ] || die refused-classes "one more value costs more the more there are:$classOver"
+          # An aspect nobody lists, writing a value of a refused value's name, costs that value's reader what it
+          # costs a reader of unnamed values: from 64 to 128 such aspects, at most 1.1x. A join asked before the
+          # mint's answer reads every one of their includes, over 2x.
+          beside() {
+            cellsFile=$classCells countedAt "$1" "$2"
+            [ "$val" = "$3" ] || die "$1" "n=$2: expected $3 classes, got '$val'"
+          }
+          beside beside-refused 64 1; r1=$thunks; beside beside-refused 128 1; r2=$thunks
+          beside beside-unnamed 64 2; u1=$thunks; beside beside-unnamed 128 2; u2=$thunks
+          echo "classes-beside: 64 more unlisted aspects cost $((r2 - r1)) thunks beside a refused value, $((u2 - u1)) beside unnamed ones"
+          [ $((u2 - u1)) -gt 0 ] || die classes-beside "could not measure: the control does not grow ($u1 / $u2)"
+          [ $((100 * (r2 - r1))) -le $((110 * (u2 - u1))) ] \
+            || die classes-beside "a refused value reads the aspects nobody lists: $((r2 - r1)) thunks against $((u2 - u1))"
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -616,17 +629,18 @@
           [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
             || die applied-sfactory "the applied stratum over n static classes grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
           # REFUSED (`sfnfactory`): a sighting the mint refuses joins no static class and builds none
-          # (den-hoag-s3xjx), so the applied arm does not pay the static classing at all: it is linear in n on
-          # its own, and costs less than the static read alone. A join that asks the static classes first pays
-          # them and reds both.
+          # (den-hoag-s3xjx). What the applied stratum adds, the arm less `-reach`, the same relation without the
+          # applied reader, is linear in n; and the arm costs less than the static read alone. A join that asks
+          # the static classes first pays them and reds both.
           for k in 100 200 400; do
-            appliedAt applied-sfnfactory "$k"; eval "a$k=$thunks"
+            appliedAt applied-sfnfactory "$k"; a=$thunks; eval "a$k=$a"
+            appliedAt applied-sfnfactory-reach "$k"; eval "j$k=$((a - thunks))"
             appliedAt applied-sfnfactory-static "$k"; eval "b$k=$thunks"
           done
-          echo "applied-sfnfactory: thunks $a100 / $a200 / $a400, the static read alone $b100 / $b200 / $b400, at n = 100 / 200 / 400"
-          [ $((a200 - a100)) -gt 0 ] || die applied-sfnfactory "could not measure: the cost does not grow ($a100 / $a200)"
-          [ $((100 * (a400 - a200))) -le $((210 * (a200 - a100))) ] \
-            || die applied-sfnfactory "the applied stratum over n refused values grows faster than linear: $a100 / $a200 / $a400 at n = 100 / 200 / 400"
+          echo "applied-sfnfactory: thunks $a100 / $a200 / $a400, the applied stratum $j100 / $j200 / $j400, the static read alone $b100 / $b200 / $b400, at n = 100 / 200 / 400"
+          [ $((j200 - j100)) -gt 0 ] || die applied-sfnfactory "could not measure: the increment does not grow ($j100 / $j200)"
+          [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
+            || die applied-sfnfactory "the applied stratum over n refused values grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
           [ "$a400" -lt "$b400" ] \
             || die applied-sfnfactory "a refused sighting pays the static classing: $a400 thunks, the static read alone $b400"
           # Two classes at one key, each shared by every host, cost a constant per host whether the mint
@@ -1050,7 +1064,7 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "354" ] || die runner "expected 354 evaluations, ran $ran"
+          [ "$ran" = "361" ] || die runner "expected 361 evaluations, ran $ran"
           echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

@@ -1383,13 +1383,7 @@ rec {
           ) classesAt;
           classIdOf =
             r:
-            if prior == null then
-              builtins.elemAt classIds.${r.s2} classIx.${r.s2}.${r.addr}
-            else
-              let
-                j = joinFor r;
-              in
-              if j != null then j else appliedIdOf r;
+            if prior == null then builtins.elemAt classIds.${r.s2} classIx.${r.s2}.${r.addr} else appliedIdOf r;
           # AN APPLIED SIGHTING'S CLASS IS KEYED BY ITS CONTENT, through the one mint (ADR-0034), where
           # the mint takes it: `<key>/<aspect-content digest>`, which carries no `%2F` and so is never a
           # site's form. Two sightings mint one digest exactly when `==` identifies them, so the id is the
@@ -1420,12 +1414,21 @@ rec {
               n = applied.declNodeOf r;
             in
             if n != null && n.v == r.nm.val then n.d else ownDigest r.nm.val;
+          # A sighting the mint refuses joins no static class, so it goes to its vertex's own components before
+          # the join is asked: the join reads which static sightings sit at the key, which opens every aspect's
+          # includes, listed by a host or not.
           appliedIdOf =
             r:
             let
               d = digestOf r;
+              j = joinFor r;
             in
-            if d != null then "${qualify "@/includes/${r.s2}"}/${escape d}" else localIdOf r;
+            if d == null then
+              localIdOf r
+            else if j != null then
+              j
+            else
+              "${qualify "@/includes/${r.s2}"}/${escape d}";
           componentId = s2: c: "${qualify "@/includes/${s2}"}/${escape (siteOfRec (leastOf c))}";
           # THE COMPONENTS OF A VERTEX'S REFUSED SIGHTINGS, built once for each vertex, `name` position and §2
           # key, and each sighting's id read off its own by address. Lazy at every level: a reader of one key
