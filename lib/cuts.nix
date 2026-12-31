@@ -144,7 +144,8 @@ let
     in
     builtins.seq (builtins.length all) {
       cutAt = builtins.listToAttrs places;
-      cuts = builtins.foldl' (acc: x: join acc x.value) { } places;
+      # one union over all the places: joining them one by one copies the set once for each place that cuts
+      cuts = builtins.zipAttrsWith (_: _: null) (builtins.catAttrs "value" places);
       entries = concat (x: if x ? entry then [ x.entry ] else [ ]) all;
     };
   # An include of a static declaration carries the request `lib/facts.nix` made of it (a placed guard's
@@ -307,21 +308,32 @@ let
   # before a cut is met. What an include leads to is one fact per declaration (`plainTarget`); inline
   # content can cut for itself, so its elements are asked too.
   plainTarget = builtins.mapAttrs (a: v: isGuardLeaf v || cutless.${a}) core.walkNodeData;
+  # The plan walks every inline value, so it is made once for the instance and read by each content site.
+  # Only an instance with inline content binds it.
   clear =
     entry: sites:
     builtins.all (k: (entry.${k} or [ ]) == [ ]) core.cutKeys
-    && builtins.all (
-      s:
-      if s.kind == "local" then
-        plainTarget.${s.target} or (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
-      else
-        s.kind != "content" || (bodyPlan entry sites).cuts == { }
-    ) sites
     && (
-      builtins.all (s: s.kind != "content") sites
-      || builtins.all (
-        e: plainTarget.${e.target} or (isGuardLeaf (valueAt e.target) || cutlessAt e.target)
-      ) (bodyPlan entry sites).entries
+      if builtins.any (s: s.kind == "content") sites then
+        let
+          plan = bodyPlan entry sites;
+        in
+        builtins.all (
+          s:
+          if s.kind == "local" then
+            plainTarget.${s.target} or (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
+          else
+            s.kind != "content" || plan.cuts == { }
+        ) sites
+        && builtins.all (
+          e: plainTarget.${e.target} or (isGuardLeaf (valueAt e.target) || cutlessAt e.target)
+        ) plan.entries
+      else
+        builtins.all (
+          s:
+          s.kind != "local"
+          || plainTarget.${s.target} or (isGuardLeaf (valueAt s.target) || cutlessAt s.target)
+        ) sites
     );
   bodyPlan =
     entry: sites:
@@ -505,8 +517,8 @@ let
       m.id
       m.fired.t.sources
     ];
-  cutsAtPart =
-    v: part: (bodyOf v).cutAt.${builtins.head (builtins.match "(.*)/includes/[0-9]+" part)};
+  # `cutAt` is the holder's body's, made once for all its parts: it walks every inline value.
+  cutsAtPart = cutAt: part: cutAt.${builtins.head (builtins.match "(.*)/includes/[0-9]+" part)};
   # The parts of the holders that arrived, led on from under every set the holder is kept with at that tuple,
   # in this pass or a later one. `inner`: what was read of them, once per holder and tuple.
   partsUnder =
@@ -531,8 +543,9 @@ let
         q:
         let
           h = read.${q.key};
+          inherit (bodyOf seen.${h.holder}) cutAt;
         in
-        concat (p: under (join q.cuts (cutsAtPart seen.${h.holder} p.id)) p.mints) h.parts
+        concat (p: under (join q.cuts (cutsAtPart cutAt p.id)) p.mints) h.parts
       ) a.fresh;
     };
   arrive =
@@ -582,11 +595,20 @@ let
   # The parts minted last take the sets of the ways that owe them.
   late =
     state: seen: made:
+    let
+      # one per holder, however many of its parts are owed
+      cutAtOf = builtins.listToAttrs (
+        map (x: {
+          name = x.holder;
+          value = (bodyOf seen.${x.holder}).cutAt;
+        }) made
+      );
+    in
     admitted state seen (
       concat (
         x:
         concat (
-          k: under (join k.cuts (cutsAtPart seen.${x.holder} x.way.part)) [ x.m ]
+          k: under (join k.cuts (cutsAtPart cutAtOf.${x.holder} x.way.part)) [ x.m ]
         ) state.held.${x.way.key}
       ) made
     );

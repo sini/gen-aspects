@@ -25,6 +25,7 @@
               pkgs.coreutils
               pkgs.gnugrep
               pkgs.gnused
+              pkgs.jq
             ]
           }:$PATH
           export cells=${./tests-process-cells.nix} libSrc=${../lib}
@@ -32,6 +33,9 @@
           export unheldCells=${./tests-process-unheld.nix}
           export plainCells=${./fixtures}/process-plain.nix
           export innerPartCells=${./fixtures}/process-inner-part.nix
+          # What a cut key costs a function of many inline values, in a file of their own; the whole directory,
+          # since it imports a fixture beside it.
+          export cutCells=${./.}/tests-process-cuts.nix
           export genPreludeSrc=${inputs.gen-prelude} genIdentitySrc=${inputs.gen-identity}
           export genMergeSrc=${inputs.gen-merge} genSchemaSrc=${inputs.gen-schema}
           export genTypesSrc=${inputs.gen-merge.inputs.gen-types} genMemoSrc=${inputs.gen-merge.inputs.gen-memo}
@@ -229,6 +233,47 @@
           [ "$mdg" -gt 0 ] || die mint-defs "could not measure: the 32 more fields cost the 3 more aspects nothing ($mdg thunks)"
           [ "$mdg" -le $((3 * 32 * 256)) ] \
             || die mint-defs "the definition table checks a definition again: the 32 more fields cost the 3 more aspects $mdg thunks, over 256 per field per aspect"
+
+          # den-hoag-daqr6: the question whether an instance cuts is asked once for the instance and reads its
+          # content once, so one more value in what a function returns costs the same at every width, in thunks
+          # and in attributed bytes. Every shape at five widths, with the cut key absent, declared and unused,
+          # and in force: the cost of one value from 64 to 128 is bounded by 1.02x its cost from 8 to 16.
+          # `unserved` is bounded in thunks alone: without a cut key too, choosing among the parts nothing
+          # supplies compares each with every other (lib/instance.nix `fewest`), in calls and their bytes.
+          cutAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=$cutCells evalArm "$1" "$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die "$1" "n=$2: expected exit 0, got $rc"
+            [ "$val" -gt 0 ] || die "$1" "n=$2: could not measure, the relation publishes no edge"
+            [ -s "$TMPDIR/stats" ] || die "$1" "n=$2: could not measure, no statistics written"
+            thunks=$(jq .nrThunks "$TMPDIR/stats")
+            bytes=$(jq '.envs.bytes + .list.bytes + .sets.bytes + .values.bytes + .symbols.bytes' "$TMPDIR/stats")
+          }
+          cutOver=""
+          for shape in flat anonymous inside paired cutting static parts unserved; do
+            for mode in keyless unused used; do
+              # no key is declared to read an aspect's `without`, and these values write it
+              [ "$shape-$mode" != cutting-keyless ] || continue
+              arm="$shape-$mode" ts="" bs=""
+              for k in 8 16 32 64 128; do
+                cutAt "$arm" "$k"
+                ts="$ts $thunks" bs="$bs $bytes"
+              done
+              echo "$arm: thunks$ts, bytes$bs at 8 16 32 64 128 values"
+              bounded=("$ts" "$bs")
+              [ "$shape" != unserved ] || bounded=("$ts")
+              for series in "''${bounded[@]}"; do
+                read -r c8 c16 _ c64 c128 <<<"$series"
+                first=$((c16 - c8)) last=$((c128 - c64))
+                [ "$first" -gt 0 ] || die "$arm" "could not measure, 8 more values cost $first"
+                # `first` is over 8 values and `last` over 64
+                [ $((100 * last)) -le $((102 * 8 * first)) ] || cutOver="$cutOver $arm"
+              done
+            done
+          done
+          [ -z "$cutOver" ] || die cut-question "one more value costs more the more there are:$cutOver"
 
           # den-hoag-gkar9: aspectsRoot's per-key collection is linear. thunksAt <n> runs the cell at
           # size n with the evaluator's statistics on and leaves `thunks` set; statistics that were
@@ -946,7 +991,7 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "220" ] || die runner "expected 220 evaluations, ran $ran"
+          [ "$ran" = "335" ] || die runner "expected 335 evaluations, ran $ran"
           echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
