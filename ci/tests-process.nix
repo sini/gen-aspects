@@ -1112,7 +1112,7 @@
 
           # What a function in a static list would bring on ways that are not the scope's own is asked once for each
           # set of cuts, not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
-          # they cost with 1, where a question for each way reads 1.4x; and with a set for each way, from 16 to 32 ways
+          # they cost with 1, where a question for each way reads 1.6x; and with a set for each way, from 16 to 32 ways
           # no more than twice what they grow from 8 to 16.
           linksCost() {
             cutAt "$1short-written" "$2"; short=$thunks
