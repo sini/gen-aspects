@@ -629,18 +629,19 @@
           [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
             || die applied-sfactory "the applied stratum over n static classes grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
           # REFUSED (`sfnfactory`): a sighting the mint refuses joins no static class and builds none
-          # (den-hoag-s3xjx). What the applied stratum adds, the arm less `-reach`, the same relation without the
-          # applied reader, is linear in n; and the arm costs less than the static read alone. A join that asks
-          # the static classes first pays them and reds both.
+          # (den-hoag-s3xjx), so the applied arm does not pay the static classing at all: it is linear in n on
+          # its own, and costs less than the static read alone. A join that asks the static classes first pays
+          # them and reds both.
+          # The bound is 2.01, not the 2.1 used elsewhere: the steps are exactly 2.0, and half a thunk per pair
+          # of applied sightings already passes 2.01.
           for k in 100 200 400; do
-            appliedAt applied-sfnfactory "$k"; a=$thunks; eval "a$k=$a"
-            appliedAt applied-sfnfactory-reach "$k"; eval "j$k=$((a - thunks))"
+            appliedAt applied-sfnfactory "$k"; eval "a$k=$thunks"
             appliedAt applied-sfnfactory-static "$k"; eval "b$k=$thunks"
           done
-          echo "applied-sfnfactory: thunks $a100 / $a200 / $a400, the applied stratum $j100 / $j200 / $j400, the static read alone $b100 / $b200 / $b400, at n = 100 / 200 / 400"
-          [ $((j200 - j100)) -gt 0 ] || die applied-sfnfactory "could not measure: the increment does not grow ($j100 / $j200)"
-          [ $((100 * (j400 - j200))) -le $((210 * (j200 - j100))) ] \
-            || die applied-sfnfactory "the applied stratum over n refused values grows faster than linear: $j100 / $j200 / $j400 at n = 100 / 200 / 400"
+          echo "applied-sfnfactory: thunks $a100 / $a200 / $a400, the static read alone $b100 / $b200 / $b400, at n = 100 / 200 / 400"
+          [ $((a200 - a100)) -gt 0 ] || die applied-sfnfactory "could not measure: the cost does not grow ($a100 / $a200)"
+          [ $((100 * (a400 - a200))) -le $((201 * (a200 - a100))) ] \
+            || die applied-sfnfactory "the applied stratum over n refused values grows faster than linear: $a100 / $a200 / $a400 at n = 100 / 200 / 400"
           [ "$a400" -lt "$b400" ] \
             || die applied-sfnfactory "a refused sighting pays the static classing: $a400 thunks, the static read alone $b400"
           # Two classes at one key, each shared by every host, cost a constant per host whether the mint
@@ -1064,7 +1065,7 @@
           # host counts x 2 widths) and 4 for `mint-defs` (2 aspect counts x 2 widths),
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`.
-          [ "$ran" = "361" ] || die runner "expected 361 evaluations, ran $ran"
+          [ "$ran" = "358" ] || die runner "expected 358 evaluations, ran $ran"
           echo "tests-process: 60 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
