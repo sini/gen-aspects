@@ -81,7 +81,7 @@ The id reads only the sources, so a mismatch mints one id with two different ent
 cannot be handed that input, since it derives each context from one `suppliers` map.
 Tests: `ci/tests/instances.nix`, `ci/tests/instance-scope.nix`; `instance-doors.*` and `instance-scope.*` in `ci/tests-error.nix`.
 
-`instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; containment; innermost; outranked; }` is the
+`instancesFor cnf aspects { suppliers; containment; } scopes` → `{ vertices; instantiates; reaches; nestedAt; declined; undecided; containment; innermost; outranked; }` is the
 instance relation (0cmbt spec §2.6; den-hoag-8g2rn), with `suppliers.<source>.<key> = <value>`,
 `scopes.<node> = { members; sources; }` and the entity graph's one-step containment
 `containment.<identifier> = { parent; key; identity; marked; bindings; }` (required, `{ }` when there is none). A tuple's context is derived,
@@ -107,7 +107,12 @@ never read); (2) every handed scope's `sources` hold everything bound on it when
 record's bindings and its ancestors' included: one left out reads FALSE there, and a negated guard turns ON. The names of
 EVERY entry are read when a tested coordinate is absent (no value is), so they are known before the relation: an entry
 whose names depend on this relation's answer is an uncatchable `infinite recursion`, and a later stage's names go to the
-later relation. An entry that is no attrset refuses by name where the names are read. Cells `supplied-names`. A reader uses `declined` only to choose "no edge" over "refuse". `entry` resolves each field where it
+later relation. An entry that is no attrset refuses by name where the names are read. Cells `supplied-names`.
+`class` and `tags` are this library's names, in no framework's declaration: under a declared set too, one that no entry of
+`suppliers` holds leaves the reach undecided where holding it could have made the condition TRUE (`GT.statusIn`, the one
+place that says whose a name is and whether it is held). `undecided.reaches.<node>.<aspect>` and
+`undecided.nestedAt.<node>.<iid>.<aspect>` hold the refusal for such a reach and for no other; a reader raises it where it
+would refuse the reach, and reads it nowhere else. Cells `part-argument-absent`. A reader uses `declined` only to choose "no edge" over "refuse". `entry` resolves each field where it
 is read (gen-algebra `resolveFields`): a refusing member refuses at its own read, named by aspect and
 field, and its siblings and the relation's edges still answer. A body that is the lift's image of plain data (no term its author wrote,
 nothing nested but module slots) has no field that can refuse, and fires to itself as written; an authored

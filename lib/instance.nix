@@ -196,7 +196,7 @@ let
       let
         fired = applyGuardScopedCore {
           inherit context sources scope;
-          ${if supplied != null then "supplied" else null} = supplied;
+          ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
           ${if shared != null then "instance" else null} = {
             takes = received;
             alike = shared formals sources;
@@ -232,26 +232,22 @@ let
       origin = cnf.providerPrefix;
       # THE SUPPLIED SET, under the open world: every name some supplier supplies, read where a guard tests
       # a coordinate its tuple lacks (lib/guard-term.nix). Reading it forces every entry to its names, and
-      # no value; `names` is a field, so that asking whether there is a set forces none. Under a declared set
-      # it is `null`: the framework stated the names.
-      suppliedNames =
-        if cnf.nodeKinds != null then
-          null
-        else
-          {
-            names = builtins.zipAttrsWith (_: _: null) (
-              map (
-                src:
-                let
-                  entry = suppliers.${src};
-                in
-                if builtins.isAttrs entry then
-                  entry
-                else
-                  throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
-              ) (builtins.attrNames suppliers)
-            );
-          };
+      # no value. Under a declared set the framework stated its names, and only `class` and `tags`, which this
+      # library adds, are asked of the suppliers (`statusIn`). A firing is handed no set there.
+      suppliedNames = GT.statusIn cnf (
+        builtins.zipAttrsWith (_: _: null) (
+          map (
+            src:
+            let
+              entry = suppliers.${src};
+            in
+            if builtins.isAttrs entry then
+              entry
+            else
+              throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
+          ) (builtins.attrNames suppliers)
+        )
+      );
       decideAt = GT.decide cnf suppliedNames;
       holdsAt = context: g: decideAt context g == true;
       mintAt = mint alike cnf suppliedNames;
@@ -1003,7 +999,12 @@ let
               t.context
               // prelude.genAttrs absent (
                 k:
-                throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${aspect}` writes a function at class key `${class}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+                throw "${rdoor} (node '${n}'): class-argument-absent: aspect `${aspect}` writes a function at class key `${class}` that takes `${k}`, which nothing supplies there. Supply `${k}` at the node or above it, ${
+                  if suppliedNames.unheld k then
+                    "or give the argument a default."
+                  else
+                    "give the argument a default, or write the function in `includes`, where a part whose argument nothing supplies gives nothing."
+                }"
               );
           };
           # A class value as a module that takes the absent arguments from the module system it is
@@ -1074,7 +1075,10 @@ let
               if cnf.nodeKinds == null then
                 { }
               else
-                sorted (k: builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true) names
+                # `class` and `tags` are in no framework's declaration: held by nobody, one is an argument
+                sorted (
+                  k: !(suppliedNames.unheld k) && (builtins.isList cnf.nodeKinds || cnf.nodeKinds.${k} or true)
+                ) names
             );
           sorted =
             isKind: names:
@@ -1405,7 +1409,10 @@ let
               else if builtins.all (d: decideAt d.context value == false) ([ meet ] ++ tried) then
                 null
               else
-                { };
+                {
+                  inherit loc;
+                  lacks = suppliedNames.lacks value;
+                };
           }
         ) holder.parts;
       # The plain walk is structural. Only its exits depend on the holder's meet.
@@ -1446,7 +1453,10 @@ let
             p = partsAt n s target;
             ms = rivals local target p;
           in
-          ms ++ prelude.optional (p.heldByNone && !modulesInert) (unheldPart s target ms p.parts)
+          ms
+          ++ prelude.optional (p.heldByNone && !modulesInert && !(openAmong s target)) (
+            unheldPart s target ms p.parts
+          )
         else
           let
             value = guardValue target;
@@ -1546,6 +1556,20 @@ let
         _: v: map (f: if f.kind == "record" then f.guard else null) v.fragments
       ) (prelude.filterAttrs (_: v: mintable v && v ? fragments) core.walkNodeData);
       holdsIn = t: g: g == null || holdsAt t.context g;
+      # The definitions that ask for `class` or `tags` where nobody holds the name, by aspect.
+      asksUnheld = builtins.mapAttrs (
+        _: builtins.filter (g: g != null && !(g ? writtenAtClassKey) && suppliedNames.lacks g != [ ])
+      ) defsOf;
+      openAmong = s: a: builtins.any (undecidedFor s) asksUnheld.${a};
+      # No tuple admits it, and at one of them it has no decision.
+      undecidedFor =
+        s: g:
+        let
+          answers = map (t: decideAt t.context g) (
+            [ s ] ++ builtins.filter (t: crossesFor s t g) s.descendants
+          );
+        in
+        !(builtins.elem true answers) && builtins.elem null answers;
       crossesFor =
         s: t: g:
         !(t ? levels)
@@ -1707,6 +1731,9 @@ let
           parts =
             if away == [ ] then
               [ whole ]
+            # one of several definitions is undecided, so the reach is: none of them is served without it
+            else if asksUnheld.${a} != [ ] && openAmong s a then
+              [ ]
             else
               prelude.optional (builtins.length away != builtins.length all) whole ++ further ++ owed;
           inherit all;
@@ -2484,6 +2511,10 @@ let
             reaches = local.declined.reaches.${n};
             nestedAt = local.declined.nestedAt.${n};
           };
+          undecided = {
+            reaches = local.undecided.reaches.${n};
+            nestedAt = local.undecided.nestedAt.${n};
+          };
           openParts = builtins.mapAttrs (_: _: true) (local.openAt.${n} or { });
           outranked = local.outranked.${n} or { };
         }
@@ -2642,8 +2673,61 @@ let
                   (guardValue a) ? writtenAtClassKey || builtins.all (t: falseAt t a) ([ s ] ++ triedAt s a)
               )
             ) walked;
+          # WHY A REACH HAS NO DECISION where a name of this library's own is what it lacks: the text of the
+          # refusal, which the reader of the reach raises. One text for every spelling of the function. A reach
+          # undecided for another reason has no entry.
+          undecided =
+            let
+              text =
+                n: aspect: loc: lacks:
+                "${rdoor} (node '${n}'): part-argument-absent: aspect `${aspect}` writes a function at `${builtins.concatStringsSep "." loc}` that takes `${builtins.concatStringsSep "`, `" lacks}`, which nothing supplies. Write it at a class key, as a module function, where the module system of the class hands it the argument (`cnf.moduleArgs`), give the argument a default, or supply it: an entry of `suppliers`, bound at the node or above it.";
+              # the text for an aspect with no edge among `edges`, asked for at each of `meets`, or null
+              why =
+                n: edges: meets: a:
+                let
+                  id = a.key or a;
+                  v = guardValue a;
+                  asked =
+                    s:
+                    if edges ? ${id} || declinedOf edges s [ a ] != [ ] then
+                      [ ]
+                    else if v ? fragments then
+                      builtins.filter (undecidedFor s) asksUnheld.${id}
+                    else if termGuard v && !(v ? writtenAtClassKey) then
+                      [ v ]
+                    else
+                      [ ];
+                  lacks = unique (builtins.concatMap suppliedNames.lacks (builtins.concatMap asked meets));
+                in
+                if lacks == [ ] then null else text n id (v.meta.loc or [ id ]) lacks;
+              said = prelude.filterAttrs (_: t: t != null);
+            in
+            {
+              reaches = builtins.mapAttrs (
+                n: h:
+                said (
+                  builtins.mapAttrs (
+                    a: rs: why n reaches.${n} (map (r: r.meet) rs) ((builtins.head rs).placed or a)
+                  ) (builtins.groupBy (r: r.aspect) (builtins.attrValues h))
+                )
+              ) final.handled;
+              nestedAt = builtins.mapAttrs (
+                n:
+                builtins.mapAttrs (
+                  id: e:
+                  let
+                    v = final.seen.${id};
+                    parts = builtins.filter (o: o.lacks or [ ] != [ ]) (openAt.${n}.${id} or [ ]);
+                    o = builtins.head parts;
+                  in
+                  said (prelude.genAttrs (unique (v.walked ++ v.statics)) (why n e [ final.kids.${n}.${id}.meet ]))
+                  // (if parts == [ ] then { } else { ${v.aspect} = text n v.aspect o.loc o.lacks; })
+                )
+              ) nestedAt;
+            };
         in
         {
+          inherit undecided;
           vertices = builtins.mapAttrs (id: m: {
             inherit (m) formals;
             entry = if m.minted.fired.keyed or false then projected.${id}.entry else m.entry;
@@ -2712,6 +2796,7 @@ let
         reaches
         nestedAt
         declined
+        undecided
         outranked
         ;
       inherit byNode containment;
@@ -2754,6 +2839,8 @@ in
   #       nestedAt.<node>.<iid>.<aspect> = [ <iid> … ];    reaching edges FROM vertices, per reading node
   #       declined = { reaches.<node> = [ <aspect> … ];    the walked guards decided FALSE, per
   #                    nestedAt.<node>.<iid> = [ … ]; };   handed scope and per (node, vertex), ascending
+  #       undecided = { reaches.<node>.<aspect> = <why>;   the reaches a name of this library's own leaves
+  #                     nestedAt.<node>.<iid>.<aspect> = <why>; };   undecided, each with its refusal
   #       containment = <the handed one-step record>;     carried unchanged, checked
   #       innermost.<node> = [ <identifier> … ]; }         per handed scope, identifier order
   # the materialised view (ADR-0012 clause 2) gen-delivery's `project` reads. Instances are nodes: the
@@ -2829,7 +2916,11 @@ in
   # is under the open world where some supplier supplies the name (`suppliedNames`): the set is derived
   # from the suppliers, so what they hold must be known before the relation, and a scope handed without a
   # value bound on it reads that value as FALSE. `eq` over an absent coordinate does not fire, FALSE in
-  # both worlds. A carrier is declined where each of its definitions is. A guard never walked at a scope is
+  # both worlds. `class` and `tags` are in no framework's declaration, so under a declared set too one that
+  # no supplier holds leaves the reach undecided where holding it could have made the condition TRUE
+  # (`GT.statusIn`), in every spelling, and for one of several definitions as for the only one. `undecided`
+  # says why for such a reach and no other, in the words its reader refuses with; only a refusal reads it.
+  # A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:
   # a declined reach is no edge (ADR-0019), so a reader never folds, counts or orders over it. Each
   # decline reads only its own scope's or vertex's tuples. A

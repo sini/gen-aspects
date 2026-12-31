@@ -185,7 +185,12 @@ in
   flake.tests.instantiation-edge = {
     test-row-uses-the-same-mint-and-nested-edges = {
       expr = builtins.mapAttrs (n: row: {
-        inherit (row) reaches nestedAt declined;
+        inherit (row)
+          reaches
+          nestedAt
+          declined
+          undecided
+          ;
         origin = row.instantiates;
         entries = builtins.mapAttrs (_: v: v.entry.description) row.vertices;
         classified = builtins.attrNames row.sites;
@@ -208,6 +213,10 @@ in
           declined = {
             reaches = r.declined.reaches.${n};
             nestedAt = r.declined.nestedAt.${n};
+          };
+          undecided = {
+            reaches = r.undecided.reaches.${n};
+            nestedAt = r.undecided.nestedAt.${n};
           };
           origin = builtins.intersectAttrs keep r.instantiates;
           entries = builtins.mapAttrs (_: v: v.entry.description) (builtins.intersectAttrs keep r.vertices);
@@ -392,6 +401,7 @@ in
           "nestedAt"
           "outranked"
           "reaches"
+          "undecided"
           "vertices"
         ];
         total = true;
