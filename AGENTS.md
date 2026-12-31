@@ -109,7 +109,7 @@ EVERY entry are read when a tested coordinate is absent (no value is), so they a
 whose names depend on this relation's answer is an uncatchable `infinite recursion`, and a later stage's names go to the
 later relation. An entry that is no attrset refuses by name where the names are read. Cells `supplied-names`.
 `class` and `tags` are this library's names, in no framework's declaration: under a declared set too, one that no entry of
-`suppliers` holds leaves the reach undecided where holding it could have made the condition TRUE (`GT.statusIn`, the one
+`suppliers` holds leaves the reach undecided where holding it could have made the condition TRUE (`suppliedNames`, the one
 place that says whose a name is and whether it is held). `undecided.reaches.<node>.<aspect>` and
 `undecided.nestedAt.<node>.<iid>.<aspect>` hold the refusal for such a reach and for no other; a reader raises it where it
 would refuse the reach, and reads it nowhere else. Cells `part-argument-absent`. A reader uses `declined` only to choose "no edge" over "refuse". `entry` resolves each field where it

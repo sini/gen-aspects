@@ -86,42 +86,14 @@ let
     let
       d = declaredOf cnf;
     in
-    if d == null then null else d ++ ownFields;
-  ownFields = [
-    "class"
-    "tags"
-  ];
-  # THE STATUS OF A COORDINATE (ADR-0019), the one place that decides whose a name is and whether anybody
-  # holds it. A name the framework declares is the framework's: absent, it is FALSE. `class` and `tags` are
-  # this library's, and no framework stated that nobody has them: absent, one is FALSE where some supplier of
-  # the relation holds it, and undecided where none does.
-  #   `names`     what the suppliers hold, an attrset read for its names
-  #   `over`      what a decision lays over its environment: D, with an own field in it only where it is
-  #               held. The spine is built without `names`, and the framework's names come first, so a test of
-  #               one of them asks nothing of the suppliers
-  #   `unheld k`  whether `k` is an own field that nobody holds
-  #   `lacks g`   those the condition of `g` asks for. An `eq` over one is no demand: it answers
-  statusIn =
-    cnf: names:
-    let
-      d = declaredOf cnf;
-      asksOwn =
-        t: t.__bodyTerm == "Has" && builtins.elem t.name ownFields || builtins.any asksOwn (T.children t);
-    in
-    rec {
-      inherit names;
-      over.declared =
-        if d == null then null else d ++ map (k: if names ? ${k} then k else null) ownFields;
-      unheld = k: builtins.elem k ownFields && !(d != null && builtins.elem k d) && !(names ? ${k});
-      lacks =
-        g:
-        if asksOwn g.condition then
-          builtins.filter unheld (
-            unique (map (n: n.name) (builtins.filter (n: n.__bodyTerm == "Has") (nodes g.condition)))
-          )
-        else
-          [ ];
-    };
+    if d == null then
+      null
+    else
+      d
+      ++ [
+        "class"
+        "tags"
+      ];
 
   vocabulary = builtins.filter (f: f != "ReadFrom") T.knownFormers;
   instanceFor = cnf: {
@@ -1247,7 +1219,7 @@ let
   # relation's minting pre-filter (`holdsAt`) asks for `true`, so an undecided guard mints nothing.
   # `supplied`: the relation's supplied set (above), `null` where the caller holds none. A condition
   # testing a name no supplier supplies stays undecided. Under a declared set that is asked of `class` and
-  # `tags` alone (`statusIn`), and an answer they do not change stands: a function of `user` and `class` is
+  # `tags` alone (the relation's `suppliedNames`), and an answer they do not change stands: a function of `user` and `class` is
   # for nobody where there is no user. What stays undecided is a FALSE that would be TRUE if they were held.
   decide =
     cnf: supplied: context: g:
@@ -1300,7 +1272,6 @@ in
   inherit
     instanceFor
     declaredFor
-    statusIn
     lift
     checkGuard
     checkGuardIn
@@ -1314,6 +1285,6 @@ in
     isDoorId
     render
     maxLiftDepth
-    maxIdLength
+    nodes
     ;
 }

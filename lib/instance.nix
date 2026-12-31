@@ -230,24 +230,55 @@ let
       core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
-      # THE SUPPLIED SET, under the open world: every name some supplier supplies, read where a guard tests
-      # a coordinate its tuple lacks (lib/guard-term.nix). Reading it forces every entry to its names, and
-      # no value. Under a declared set the framework stated its names, and only `class` and `tags`, which this
-      # library adds, are asked of the suppliers (`statusIn`). A firing is handed no set there.
-      suppliedNames = GT.statusIn cnf (
-        builtins.zipAttrsWith (_: _: null) (
-          map (
-            src:
-            let
-              entry = suppliers.${src};
-            in
-            if builtins.isAttrs entry then
-              entry
+      # THE STATUS OF A COORDINATE (ADR-0019), the one place that decides whose a name is and whether anybody
+      # holds it. Under the open world a name some supplier supplies is FALSE where it is absent, and one that
+      # nobody does is undecided. Under a declared set the framework stated its names, and one that is absent is
+      # FALSE; `class` and `tags`, which this library adds, no framework stated, so they are asked as under
+      # the open world.
+      #   `names`     what the suppliers hold: reading it forces every entry to its names, and no value
+      #   `over`      what a decision lays over its environment (`GT.decide`): D, with a field of this
+      #               library in it only where it is held. The spine is built without `names`, and the
+      #               framework's names come first, so a test of one of them asks nothing of the suppliers
+      #   `unheld k`  whether `k` is a field of this library that nobody holds
+      #   `lacks g`   those the condition of `g` tests. An `eq` over one is no demand: it answers
+      suppliedNames =
+        let
+          declared = GT.declaredFor cnf;
+          # what the library adds to a framework that declares nothing
+          added = GT.declaredFor { nodeKinds = [ ]; };
+          own =
+            if cnf.nodeKinds == null then
+              added
             else
-              throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
-          ) (builtins.attrNames suppliers)
-        )
-      );
+              builtins.filter (
+                k: !(cnf.nodeKinds ? ${k} || builtins.isList cnf.nodeKinds && builtins.elem k cnf.nodeKinds)
+              ) added;
+        in
+        rec {
+          names = builtins.zipAttrsWith (_: _: null) (
+            map (
+              src:
+              let
+                entry = suppliers.${src};
+              in
+              if builtins.isAttrs entry then
+                entry
+              else
+                throw "${rdoor}: `suppliers.${src}` must be an attrset `<key> = <value>` of what the source supplies, not a ${builtins.typeOf entry}."
+            ) (builtins.attrNames suppliers)
+          );
+          over.declared =
+            if declared == null then
+              null
+            else
+              map (k: if builtins.elem k added && unheld k then null else k) declared;
+          unheld = k: builtins.elem k own && !(names ? ${k});
+          lacks =
+            g:
+            builtins.filter unheld (
+              unique (map (n: n.name) (builtins.filter (n: n.__bodyTerm == "Has") (GT.nodes g.condition)))
+            );
+        };
       decideAt = GT.decide cnf suppliedNames;
       holdsAt = context: g: decideAt context g == true;
       mintAt = mint alike cnf suppliedNames;
@@ -2918,7 +2949,7 @@ in
   # value bound on it reads that value as FALSE. `eq` over an absent coordinate does not fire, FALSE in
   # both worlds. `class` and `tags` are in no framework's declaration, so under a declared set too one that
   # no supplier holds leaves the reach undecided where holding it could have made the condition TRUE
-  # (`GT.statusIn`), in every spelling, and for one of several definitions as for the only one. `undecided`
+  # (`suppliedNames`), in every spelling, and for one of several definitions as for the only one. `undecided`
   # says why for such a reach and no other, in the words its reader refuses with; only a refusal reads it.
   # A carrier is declined where each of its definitions is. A guard never walked at a scope is
   # in neither set too. `declined` selects only between "no edge" and "refuse" for an empty reach:

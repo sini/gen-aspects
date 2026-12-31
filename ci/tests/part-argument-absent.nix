@@ -216,10 +216,24 @@ in
         held = says "c-x";
       };
     };
-    # A name of the framework's that nobody supplies: for nobody. RED (one rule for every name): refused.
+    # A name of the framework's that nobody supplies: for nobody. RED (one rule for every name): refused. A
+    # framework that declares `class` makes the name its own.
     test-a-name-of-the-framework-nobody-supplies-gives-nothing = {
-      expr = table { } ({ env, ... }: mark "e-${env}");
-      expected = nothing;
+      expr = {
+        env = table { } ({ env, ... }: mark "e-${env}");
+        class = table {
+          nodeKinds = {
+            cluster = true;
+            host = true;
+            user = true;
+            class = false;
+          };
+        } ofClass;
+      };
+      expected = {
+        env = nothing;
+        class = nothing;
+      };
     };
     test-a-name-with-a-default-is-served = {
       expr = table { } (
