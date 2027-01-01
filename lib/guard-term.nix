@@ -1299,8 +1299,6 @@ in
     isDoorId
     render
     maxLiftDepth
-    maxIdLength
-    keyVocab
     undeclaredRefusal
     ;
 }
