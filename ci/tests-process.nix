@@ -131,7 +131,9 @@
 
           # den-hoag-7z9yc (b): an aspect whose definitions are functions of the user and say nothing but
           # their class is asked about once, at 2 hosts and at 8: the evaluations with an aspect module, less
-          # the same relation's without one, are exactly 1 at both. Asked once per host, they are 2 and 8.
+          # the same relation's without one, are exactly 1 at both, beside one for each instance, which holds what the
+          # modules write as any instance of the aspect does (lib/module-fold.nix): 2 users a host. Asked once per host,
+          # the question is 2 and 8.
           # The values are the instances read: 3 per host with the asking one, 2 without.
           questionAt() {
             cellsFile=$unheldCells evalArm "$1" "$2"
@@ -146,9 +148,9 @@
             for k in 2 8; do
               questionAt "$arm" "$k" $((3 * k)); q=$evals
               questionAt "$arm-none" "$k" $((2 * k)); c=$evals
-              echo "$arm: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
-              [ $((q - c)) -eq 1 ] \
-                || die "$arm" "the aspect modules are asked $((q - c)) times at $k hosts, not once for what the instances say ($q with them, $c without)"
+              echo "$arm: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without), $((2 * k)) of them the instances'"
+              [ $((q - c - 2 * k)) -eq 1 ] \
+                || die "$arm" "the aspect modules are asked $((q - c - 2 * k)) times at $k hosts beside the instances, not once for what the instances say ($q with them, $c without)"
             done
           done
           # `-own`: the description reads the user, so each host's instances say something of their own,
@@ -156,9 +158,9 @@
           for k in 2 8; do
             questionAt unheld-question-own "$k" $((3 * k)); q=$evals
             questionAt unheld-question-own-none "$k" $((2 * k)); c=$evals
-            echo "unheld-question-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without)"
-            [ $((q - c)) -eq "$k" ] \
-              || die unheld-question-own "the aspect modules are asked $((q - c)) times at $k hosts, not once per distinct authored context ($q with them, $c without)"
+            echo "unheld-question-own: $((q - c)) evaluations of the aspect modules at $k hosts ($q with them, $c without), $((2 * k)) of them the instances'"
+            [ $((q - c - 2 * k)) -eq "$k" ] \
+              || die unheld-question-own "the aspect modules are asked $((q - c - 2 * k)) times at $k hosts beside the instances, not once per distinct authored context ($q with them, $c without)"
           done
           # `-inert-own`: the one aspect module defines nothing, so no host is asked and none carries an
           # asking instance (2 read per host, as with no module; 3 is an asking instance minted anyway).
@@ -472,7 +474,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:14105:48360 nrFunctionCalls:10696:36672 nrPrimOpCalls:12173:41736" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:14098:48336 nrFunctionCalls:10696:36672 nrPrimOpCalls:12173:41736" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -1056,8 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 188787 ] || die namespace "expected 188787 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9310 ] || die namespace "expected 9310 more thunks" ;;
+              2) first=$thunks; [ "$first" = 188530 ] || die namespace "expected 188530 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9300 ] || die namespace "expected 9300 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1092,7 +1094,7 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:28328 one-guard:9392 two-guards:17728 beside:11320 beside-nested:11984; do
+          for pin in no-guard:28288 one-guard:9392 two-guards:17720 beside:11312 beside-nested:11976; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

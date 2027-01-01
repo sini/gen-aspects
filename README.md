@@ -559,6 +559,21 @@ aspects = gen-aspects.lib;
 
 - **A guard carrier folds surviving definitions by the law of each key.** A single guard can pass a property such as `mkIf` on as data for the consumer to discharge. A class keeps each definition and its file in the same order as an unguarded aspect. `includes` keeps survivor order. A raw channel stays opaque. An undeclared key starts another aspect position, where properties on a winning definition pass down to its keys. Reading a class can still force a sibling that throws.
 
+- **What an aspect's modules say holds for every instance of it.** A module that is mounted into every aspect (`cnf.aspectModules`, a facet's `module`, the schema's `schema.aspect`) writes its `includes`, a channel's value, an option's setting or a class into a guarded aspect as it does into a plain one. Where the guard fires, the definitions that hold and the modules meet in the aspect's own submodule, once for each instance and by priority like any other definitions, and `config` is that instance.
+
+  ```nix
+  cnf.aspectModules = [ ({ name, ... }: { thread.marks = [ name ]; }) ];
+
+  aspects.hem = guard (pred.has "loom") { thread.marks = [ "tacked" ]; };   # at a loom: "tacked" and "hem"
+  ```
+
+  - *A guard decides whether the aspect is there.* With no definition that holds there is none, and no module writes into it. `mkIf false` is not the same: it leaves an empty aspect, which the modules do write into. An off guard beside a plain definition takes nothing away.
+  - *The modules speak once, where the aspect stands.* Where some definitions hold at a node and others are functions for the entities below it, the modules are in the part that is held at the node, and the parts below carry none. If a module would write something else given what a part below says, reading that is refused by name; what does not depend on it is served. Say what the module asks for in a definition that holds at the node, or make an aspect of the function. Opening the content of a class or the list (not only asking whether there is any) shows the module this node's alone. Where nothing is held at the node, one function gives each entity its instance with the modules in it, and several are refused (`instancesFor`, below).
+  - *A conflict is one.* A module and a guard that set one scalar to different values are refused, as with no guard.
+  - *A function written at a class key is a part of its aspect.* No module is applied to it.
+  - *Places.* An aspect written in the list of a guarded one is an aspect too, and is keyed under the instance; one with a name keeps its id. Where a module may write something, the list of an aspect with several definitions has the order of the plain aspect, and what a module writes into it takes a position, so an inline aspect there can be counted at another one. The part held at a node with parts below it is an instance of that node alone, so those ids differ from the ids of the same tree without modules. A module that writes `includes` or a nested key makes the places of a guarded aspect's list known only where it fires, so `includesOf` lists none of its references.
+  - *A guard that a module writes into the list of a guarded aspect* is refused, as a guard inside a guard is. Declare it as an aspect and include that by name.
+
 - **Consume a typed channel or facet at its option.** One guarded definition supplies the written value. A carrier supplies `mkMerge` of definition records with their original files. For a nixpkgs submodule option that destructures definitions as `{ value, file }`, convert records to `{ _file = file; config = value; }` before placement.
 
 - **Import a module-declared key into the evaluation that declares it.** This includes module facets, `meta` and options declared by aspect modules. One or more surviving contributions yield a module with `imports`, each contribution setting the key under its original `_file`. This also applies to a single placed guard. For example, read `meta.tag` from the receiving evaluation after importing `fired.meta`.
@@ -638,7 +653,7 @@ aspects = gen-aspects.lib;
 
   An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves the parent's own list and its siblings' lists intact. An independently listed route still reaches its target. Cut it to close that route ([Cutting an aspect out of a subgraph](#cutting-an-aspect-out-of-a-subgraph)). Classes still resolve in the receiving module evaluation.
 
-  When all definitions need a descendant, a list added by a mounted aspect module has no instance at the listing scope. Reading a class there refuses if the module's ordinary or stronger list would be lost, even when a descendant forces an empty list. A weaker list such as `mkDefault` or `mkOptionDefault` may still be outranked by a stronger descendant list. In that case the read succeeds and the listing scope loses the default. Put the list in a plain definition of the aspect at the listing scope, or in an aspect listed directly by the descendant.
+  When all of several definitions need a descendant, a list added by a mounted aspect module has no instance at the listing scope. Reading a class there refuses if the module's ordinary or stronger list would be lost, even when a descendant forces an empty list. A weaker list such as `mkDefault` or `mkOptionDefault` may still be outranked by a stronger descendant list. In that case the read succeeds and the listing scope loses the default. Put the list in a plain definition of the aspect at the listing scope, or in an aspect listed directly by the descendant.
 
   A vertex's `entry` depends on its id within one relation only: two relations over one tree can hold the same id with different content, so never join the vertices of two relations by id.
 

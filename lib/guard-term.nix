@@ -960,8 +960,13 @@ let
               # `null`, no declared set) always does: `probe` is a coordinate only such a guard answers.
               probe = " whole context";
               # One written at a class key that is answered here keeps a mark for its list (lib/class-functions.nix).
-              inList = builtins.length (builtins.filter (s: s == "includes") pos) == 1;
-              marked = args.markLifted or false && inner ? writtenAtClassKey && inList;
+              # Where the aspect's modules join the fold ("deep"), every list keeps it: such an element is no aspect.
+              inList =
+                let
+                  n = builtins.length (builtins.filter (s: s == "includes") pos);
+                in
+                n == 1 || n > 1 && args.markLifted == "deep";
+              marked = args.markLifted or false != false && inner ? writtenAtClassKey && inList;
               mark =
                 v:
                 if marked && builtins.isAttrs v then

@@ -891,7 +891,23 @@ rec {
               else
                 builtins.foldl' (acc: s: builtins.seq s.kind acc) wholeDeferred unconditional;
           in
-          if builtins.any (f: (declInfo id f.guard).sites != [ ]) records then forced else split unconditional
+          if
+            (v.meta.vocab.modules.active or false) && v.meta.vocab.modules.places
+            || builtins.any (f: (declInfo id f.guard).sites != [ ]) records
+          then
+            forced
+          else
+            split unconditional
+        # Where a module that the aspect mounts writes into the list, or a nested key, its places are known only once it is
+        # folded (lib/module-fold.nix). Any other leaves the references where they are written. One of several definitions
+        # has no place of its own, and its aspect was asked above.
+        else if
+          v ? meta
+          && (v.__keys.vocab.modules.active or false)
+          && !(v ? writtenAtClassKey)
+          && v.__keys.vocab.modules.places
+        then
+          wholeDeferred
         else if !(T.isTerm b) || b.__bodyTerm != "Attrs" then
           wholeDeferred
         else if inc == null then
