@@ -276,6 +276,10 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   reached; a cut acts on the way it stands on.
 - An instance stays one vertex for all who include it, and its function is applied once. `nestedAt` is the union over all of
   its occurrences, which is what content is delivered by.
+- `byNode.<scope>.occurrences` says it for each one: `<key> = { instance; leads; parts; stopped; }`, and under `""` what the scope
+  asked for itself. `leads.<aspect>` are the keys of the occurrences it leads to, `parts.<place>` those of the functions written at a
+  place of its body, and `stopped.<place>` the targets that every way of it cut there. Ids and keys alone, in no order that means anything, made when read. A key is opaque
+  and holds within one relation. Delivered content is asked through gen-delivery's `occurrenceAt`.
 - **Each definition of an aspect is a part of its own.** It is there once for each set of entities that it takes, whoever
   asks. What one user forces or cuts counts for that user alone: if bob's definition of `tools` forces its list, ann keeps
   the host's. A cut that one definition writes holds for the lists of the others where a user asks, and not where the host

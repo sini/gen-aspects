@@ -624,7 +624,7 @@ let
     else
       {
         exits = on.right ++ below.exits;
-        moves = ms ++ below.moves;
+        moves = map (m: m // { by = ""; }) (ms ++ below.moves);
       }
   ) sc;
   # The parametric aspects a scope asks for under its cuts, each once.
@@ -695,7 +695,11 @@ let
       inherit arrivals;
       keyed = map (q: {
         name = q.key;
-        value = { inherit (q.m) id carry; };
+        value = {
+          inherit (q.m) id carry;
+          from = q.m.at;
+          ${if q.key != q.m.at && q.key != q.m.id then "shared" else null} = true;
+        };
       }) (builtins.filter (q: q.m ? at) keyed);
       state = known // {
         inherit (a) kept now;
@@ -843,7 +847,7 @@ let
           inherit asked;
           kept = removeAttrs state.kept (builtins.attrNames again);
           again = [ ];
-          moves = state.moves ++ concat (h: h.under.moves) loud;
+          moves = state.moves ++ concat (h: map (m: m // { by = h.name; }) h.under.moves) loud;
           tried = state.tried ++ concat (h: h.under.tried) loud;
           foreign = state.foreign ++ concat (h: h.under.foreign or [ ]) loud;
         }
@@ -927,6 +931,22 @@ let
         builtins.filter (m: m.stopped && !(asked ? ${keyOf m}) && !(free ? ${m.at})) moves
       )
     );
+  # Per occurrence and place, the targets that every way of that occurrence stopped there.
+  stoppedBy =
+    n: walk:
+    let
+      state = walk.cuts.${n};
+      quiet =
+        key:
+        builtins.any (k: bare k.cuts) (state.kept.${key} or [ ])
+        && walk.seen.${idIn walk n key}.clear or true;
+    in
+    if state == null then
+      { }
+    else
+      builtins.mapAttrs (key: ms: if key != "" && quiet key then { } else stoppedIn { } ms) (
+        builtins.groupBy (m: m.by) state.moves
+      );
   # What the scope reached with nothing cut, and nothing cut below: it asked for everything there. `quiet` are the
   # instances, `free` holds the static aspects too. `targets`: the names a list of sites holds.
   quietIn =
@@ -1244,6 +1264,7 @@ in
     rootsOf
     sideBySide
     stateOf
+    stoppedBy
     walks
     ;
   published = builtins.mapAttrs (n: walk: cutOf n walk byNode.${n}) walks;

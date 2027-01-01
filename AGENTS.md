@@ -148,7 +148,8 @@ nodes and inline content. A node mints at its own tuple when the guard's conditi
 otherwise at each descendant's coordinate where it holds and whose crossed levels, below the entities the
 reading node binds, the instance takes (`admits`, `crosses`; ruling 7, T1); a nested include fans out the
 same way at the MEET of what the including occurrence stands for and the reading node's tuple (`lib/occurrence.nix`:
-the instance and the entities of whoever included it, ids alone and never the way), and a pair no tuple supplies has no
+the instance and the entities of whoever included it, ids alone and never the way; `byNode.<node>.occurrences` is the
+relation before its union by instance), and a pair no tuple supplies has no
 edge. Descendants are derived from `containment`: an entity's coordinate is its key and bindings and every
 ancestor's, an argument binding re-declared below SHADOWS the ancestor's there and below (a new binding id),
 and an entity key is bound once along a chain. A descendant hands over its entity keys alone: the arguments

@@ -970,18 +970,12 @@ rec {
               in
               if isPart e s then
                 if i == first then
-                  # beside a cut the holder may name itself and hold a part: the part is no reference to it
-                  if cutKeys == [ ] then
-                    {
-                      kind = "local";
-                      target = a;
-                    }
-                  else
-                    {
-                      kind = "local";
-                      target = a;
-                      part = true;
-                    }
+                  # a holder may name itself and hold a part as well: the part is no reference to it
+                  {
+                    kind = "local";
+                    target = a;
+                    part = true;
+                  }
                 else
                   {
                     kind = "content";

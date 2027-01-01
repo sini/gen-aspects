@@ -460,6 +460,77 @@ in
         guarded = "kit@h label@ann";
       };
     };
+    # THE RELATION BEFORE ITS UNION BY INSTANCE. `kit` is one instance; for ann it leads to hers and for bob to his. Where
+    # nothing below asks for whom it is, one occurrence stands for both. `""` is what the host asked for itself.
+    test-the-occurrences-of-a-scope = {
+      expr =
+        let
+          at =
+            label:
+            let
+              r =
+                (relationOf {
+                  defs = [
+                    {
+                      who = everybody [ "kit" ];
+                      kit = { host, ... }: lists [ "label" ];
+                      inherit label;
+                    }
+                  ];
+                }).byNode.h;
+              occ = r.occurrences;
+              whom =
+                key:
+                let
+                  i = occ.${key}.instance;
+                in
+                "${builtins.head r.instantiates.${i}}@${
+                  builtins.concatStringsSep "+" (map (s: nameOf.${s}) (builtins.attrValues r.vertices.${i}.formals))
+                }";
+              below = key: builtins.concatLists (builtins.attrValues occ.${key}.leads);
+            in
+            {
+              asked = builtins.sort builtins.lessThan (map whom (below ""));
+              # each way from the host, two steps down
+              ways = builtins.sort builtins.lessThan (
+                builtins.concatMap (
+                  who: builtins.concatMap (kit: map (l: "${whom who} ${whom kit} ${whom l}") (below kit)) (below who)
+                ) (below "")
+              );
+              kits = builtins.length (
+                builtins.filter (key: key != "" && whom key == "kit@h") (builtins.attrNames occ)
+              );
+            };
+        in
+        {
+          user = at ({ user, ... }: mark "label");
+          host = at ({ host, ... }: mark "label");
+        };
+      expected = {
+        user = {
+          asked = [
+            "who@ann"
+            "who@bob"
+          ];
+          kits = 2;
+          ways = [
+            "who@ann kit@h label@ann"
+            "who@bob kit@h label@bob"
+          ];
+        };
+        host = {
+          asked = [
+            "who@ann"
+            "who@bob"
+          ];
+          kits = 1;
+          ways = [
+            "who@ann kit@h label@h"
+            "who@bob kit@h label@h"
+          ];
+        };
+      };
+    };
     # For whom an occurrence stands is told by ids: no name of a user is read.
     test-no-value-is-read = {
       expr = listing {

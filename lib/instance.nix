@@ -2423,6 +2423,7 @@ let
           cnf
           GT
           sc
+          cut
           cutting
           suppliedNames
           set
@@ -2814,6 +2815,8 @@ let
               {
                 inherit (h) key holder by;
                 made = byHolder.${h.holder} or [ ];
+                # of this occurrence, those another one brought first among them
+                led = builtins.concatMap (p: p.mints) h.parts;
                 # what is owed is listed only where something is
                 open =
                   if builtins.any (p: p.open != null) h.parts then
@@ -3063,7 +3066,15 @@ let
                   told (builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames)
                 else
                   told walked;
-              told = st: settled (occurrence.joined st);
+              told =
+                st:
+                let
+                  whole = occurrence.joined st;
+                in
+                settled whole
+                // {
+                  occurrences = n: occurrence.occurrencesOf n st (whole.instead.${n} or { });
+                };
               walked = withUnsupplied (withOwn (step start));
               # what a holder's request for an aspect gave, or gives where it never asked
               asksOf =
@@ -3183,7 +3194,8 @@ let
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
-          local = project n (if cutting then cut.walks.${n} else asked [ n ] { ${n} = coordinate; }) [ n ];
+          walk = if cutting then cut.walks.${n} else asked [ n ] { ${n} = coordinate; };
+          local = project n walk [ n ];
           classify = core.sitesOfInstances local.vertices local.instantiates;
         in
         {
@@ -3200,6 +3212,7 @@ let
             nestedAt = local.undecided.nestedAt.${n};
           };
           openParts = builtins.mapAttrs (_: _: true) (local.openAt.${n} or { });
+          occurrences = walk.occurrences n;
           outranked = local.outranked.${n} or { };
         }
       ) sc;

@@ -26,6 +26,7 @@
   cnf,
   GT,
   sc,
+  cut,
   cutting,
   suppliedNames,
   set,
@@ -111,9 +112,11 @@ let
   listed = if several then builtins.filter (m: !(m ? barred)) else (ms: ms);
 
   # ── what a walk knows of them, per scope ──
-  # `far`: what each key that is no id stands for. `split`: the parts that lost their list or say less than another. The rest is what `lookAhead` found.
+  # `far`: what each key that is no id stands for. `under`: under which keys an occurrence arrived, where a cut is in
+  # force. `split`: the parts that lost their list or say less than another. The rest is what `lookAhead` found.
   noOccurrence = {
     far = { };
+    under = { };
     split = [ ];
     alike = { };
     once = { };
@@ -157,6 +160,13 @@ let
     (if told == null then before else told.below)
     // {
       far = farOf (if visits != null then visits else told.keys or [ ]) // before.far;
+      under =
+        if visits == null then
+          before.under
+        else
+          builtins.zipAttrsWith (_: builtins.concatLists) (
+            [ before.under ] ++ map (k: { ${k.value.from} = [ k.name ]; }) visits
+          );
       split = before.split ++ builtins.filter (m: m ? barred || m ? wider) came;
     };
 
@@ -477,6 +487,94 @@ let
           }
       );
 
+  # ── the occurrences of a scope, unjoined ──
+  # `<key> = { instance; leads.<aspect> = [ key ]; parts.<place> = [ key ]; stopped.<place> = [ target ]; }`, and under
+  # `""` what the scope asked for itself. An occurrence that stands for nobody the scope does not hold has its
+  # instance's id for a key. `parts`: the functions written in the body, by where they stand in it. `stopped`: what every
+  # way of the occurrence cut at a place. Ids and keys alone. `st`: the finished walk before `joined`; `instead`: under
+  # which instance a part is listed.
+  occurrencesOf =
+    n: st: instead:
+    let
+      occ = occAt st n;
+      rows = st.kids.${n};
+      inner = builtins.groupBy (h: h.by) (st.inner.${n} or [ ]);
+      # One that stands for all who ask under a set of cuts is asked first below another such.
+      isShared = key: occ.far.${key}.shared or false;
+      sharedOf = builtins.groupBy (idIn st n) (
+        builtins.filter (key: rows ? ${key} && isShared key) (builtins.attrNames occ.far)
+      );
+      keysTo =
+        of: m:
+        let
+          key = keyIn st n m;
+        in
+        if m ? barred then
+          [ "${m.id}/barred" ]
+        else if m ? at && isShared of && sharedOf ? ${m.id} then
+          sharedOf.${m.id}
+        else if m ? at && occ.under ? ${m.at} then
+          builtins.filter (key: rows ? ${key}) (unique ([ key ] ++ occ.under.${m.at}))
+        else
+          [ key ];
+      leads =
+        of: ms:
+        builtins.mapAttrs (_: ms: unique (builtins.concatMap (keysTo of) ms)) (
+          builtins.groupBy (m: m.aspect) ms
+        );
+      instance = id: instead.${id}.id or id;
+      stops = if cutting then cut.stoppedBy n st else { };
+      placeIn =
+        holder: m:
+        let
+          above = builtins.length st.seen.${holder}.fired.loc;
+          inherit (m.fired) loc;
+        in
+        builtins.concatStringsSep "/" (
+          builtins.genList (i: builtins.elemAt loc (above + i)) (builtins.length loc - above)
+        );
+      partsIn =
+        of: hs:
+        builtins.mapAttrs (_: xs: unique (builtins.concatMap (x: keysTo of x.m) xs)) (
+          builtins.groupBy (x: x.place) (
+            builtins.concatMap (
+              h:
+              map (m: {
+                place = placeIn h.holder m;
+                inherit m;
+              }) (h.led or (map (x: x.m) h.made))
+            ) hs
+          )
+        );
+      empty = {
+        leads = { };
+        parts = { };
+        stopped = { };
+      };
+    in
+    builtins.mapAttrs (key: k: {
+      instance = instance (idIn st n key);
+      leads = leads key k.children;
+      parts = partsIn key (inner.${key} or [ ]);
+      stopped = stops.${key} or { };
+    }) rows
+    // by (m: {
+      name = "${m.id}/barred";
+      value = empty // {
+        instance = instance m.id;
+      };
+    }) (builtins.filter (m: m ? barred) occ.split)
+    // {
+      "" = empty // {
+        instance = null;
+        stopped = stops."" or { };
+        leads = leads "" (
+          builtins.concatMap (r: r.mints) (
+            builtins.filter (r: r.meet.sources == sc.${n}.sources) (builtins.attrValues st.handled.${n})
+          )
+        );
+      };
+    };
 in
 {
   inherit
@@ -498,6 +596,7 @@ in
     noOccurrence
     occAt
     occurrenceIn
+    occurrencesOf
     openAt
     several
     standing
