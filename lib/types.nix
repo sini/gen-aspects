@@ -2678,6 +2678,8 @@ in
     includesDefault
     namedSegment
     isTypedAspect
+    isContentCopy
+    isNamedGuardValue
     GT
     classContentType
     kindOf

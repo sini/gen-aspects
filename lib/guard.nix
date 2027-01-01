@@ -8,14 +8,10 @@
   cnfDoor,
   merge,
   T,
-  GT,
-  classContentType,
-  kindOf,
-  oneAt,
-  orEmpty,
-  mintAspectId,
+  types,
 }:
 let
+  inherit (types) GT oneAt;
   tm = T.term;
 
   # The condition vocabulary (design Section 3): constructors emitting terms of the one algebra.
@@ -57,9 +53,8 @@ let
 
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
   contentLaw = import ./content-law.nix {
-    inherit
-      prelude
-      merge
+    inherit prelude merge;
+    inherit (types)
       classContentType
       kindOf
       orEmpty
@@ -67,6 +62,34 @@ let
       ;
     leaf = merge.types.anything.merge;
   };
+
+  # A plain fragment has no static node to own its written functions (vy2fy).
+  carrierPart =
+    e:
+    if types.isTypedAspect e && e ? includes && types.isContentCopy e then
+      e // { includes = map carrierPart e.includes; }
+    else if
+      builtins.isAttrs e
+      && e ? __mint
+      && !(e ? __part)
+      && !(e ? fragments)
+      && (e.__guard or false) == true
+      && builtins.isList (e.meta.loc or null)
+      && e.meta.loc != [ ]
+      && !(types.isNamedGuardValue e)
+      && (e.body.__bodyTerm or null) == "Ref"
+      && builtins.isString (e.body.id or null)
+      && GT.isDoorId e.body.id
+    then
+      e
+      // {
+        __part = {
+          guard = e;
+          scope = { };
+        };
+      }
+    else
+      e;
 
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
   # and `instanceOf` reads its core from it directly.
@@ -87,7 +110,18 @@ let
           GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
         else
           {
-            value = f.body;
+            value =
+              if args ? instance && f.coerced or false && f.body ? includes then
+                f.body
+                // {
+                  includes =
+                    let
+                      l = f.body.includes;
+                    in
+                    if builtins.isList l then map carrierPart l else l // { content = map carrierPart l.content; };
+                }
+              else
+                f.body;
             inherit (args) scope;
           };
       # `{ value; scope; }`: the firing's value, and its instantiation scope (lib/guard-term.nix
