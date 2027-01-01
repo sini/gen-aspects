@@ -222,8 +222,8 @@ let
               inherit context sources scope;
               ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
               # its list keeps the functions written at a class key apart (lib/class-functions.nix)
-              ${if carrier || value ? __silent then "markLifted" else null} =
-                if value ? __silent then "deep" else true;
+              ${if value ? __silent then "markLifted" else null} = "deep";
+              ${if carrier && !(value ? __silent) then "markLifted" else null} = true;
               ${if shared != null then "instance" else null} = {
                 takes = received;
                 alike = shared formals sources;
