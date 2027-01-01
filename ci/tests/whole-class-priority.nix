@@ -271,7 +271,8 @@ in
     };
 
   # Content that the mint leaves as it is written says its priority to the same reader, and a condition of it stays
-  # unread. RED `asWritten` without its priority arm: `forced`, `merged`.
+  # unread over a plain body. RED `asWritten` without its priority arm: `forced`, `merged`. RED the condition kept over
+  # every body: `decided`, `off`.
   flake.tests.whole-class-priority.test-written-content-says-its-priority =
     let
       of = v: (aspects.classContentsOf true { classOne = null; } { classOne = v; }).classOne;
@@ -288,6 +289,18 @@ in
               ]
             )).module.imports;
         condition = (of (M.mkIf (throw "condition") (M.mkForce { l = [ "a" ]; }))).module.content;
+        # over what cannot stand under a condition, the condition is decided
+        decided = builtins.mapAttrs (_: v: builtins.attrNames (of v).module) {
+          merge = M.mkIf true (
+            M.mkMerge [
+              (M.mkForce { l = [ "a" ]; })
+              { l = [ "b" ]; }
+            ]
+          );
+          forcedMerge = M.mkIf true (M.mkForce (M.mkMerge [ (M.mkDefault { l = [ "a" ]; }) ]));
+          imports = M.mkIf true (M.mkForce { imports = [ { l = [ "a" ]; } ]; });
+        };
+        off = (of (M.mkIf false (M.mkMerge [ (M.mkForce { l = [ "a" ]; }) ]))).module;
         unranked = of (M.mkMerge [ (M.mkIf (throw "condition") { l = [ "a" ]; }) ]);
         plain = of { l = [ "a" ]; };
         none = of null;
@@ -296,6 +309,12 @@ in
         forced.l = [ "a" ];
         merged = 1;
         condition.l = [ "a" ];
+        decided = {
+          merge = [ "imports" ];
+          forcedMerge = [ "imports" ];
+          imports = [ "imports" ];
+        };
+        off = null;
         unranked = true;
         plain = true;
         none = false;

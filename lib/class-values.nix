@@ -54,20 +54,37 @@ let
       v.__classPriority
     else if v ? _type && ranks v then
       {
-        module = withoutRank k v;
+        module = asModule (withoutRank k v);
         priority = classFunctions.rankIn k { value.${k} = v; };
         madeBy = null;
       }
     else
       v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
+  # A condition stays unread over a plain body, which is the host's to read. Over anything else it is decided here: a
+  # module's `imports` or `config`, a function and null cannot stand under one.
   withoutRank =
     k: v:
     if !(v ? _type) then
       v
-    else if v._type == "if" then
-      v // { content = withoutRank k v.content; }
+    else if v._type == "if" && ranks v.content then
+      let
+        content = withoutRank k v.content;
+      in
+      if
+        content ? _type
+        ||
+          builtins.isAttrs content
+          && !(content ? imports || content ? config || content ? options || content ? __functor)
+      then
+        v // { inherit content; }
+      else if v.condition == true then
+        content
+      else if v.condition == false then
+        null
+      else
+        throw "‘mkIf’ called with a non-Boolean condition"
     else if v._type == "override" || v._type == "order" then
-      asModule (withoutRank k v.content)
+      withoutRank k v.content
     else if v._type == "merge" && builtins.any ranks v.contents then
       foldClass [ k ] "<unknown-file>" v
     else
@@ -80,7 +97,6 @@ let
   labelEntry =
     cnf: published:
     let
-      laws = types.keyLawsOf cnf;
       # named content is identified by its value (its sightings join by structure), so it is left
       # as authored: a label would split one class into one per labelled site
       plain =
@@ -177,7 +193,7 @@ let
       go =
         aspect: loc: file: e:
         let
-          cls = builtins.filter (k: laws.${k} or null == "class") (builtins.attrNames e);
+          cls = builtins.filter (k: cnf.keySemantics.${k}.category or null == "class") (builtins.attrNames e);
           inc = e.includes;
         in
         if cls == [ ] && !(e ? includes) then
