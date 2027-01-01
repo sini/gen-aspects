@@ -106,7 +106,7 @@ let
       guardModule
       factsModule
       ;
-    inherit (types) GT moduleAccount;
+    inherit (types) GT;
   };
   schemaModule = import ./schema.nix {
     inherit prelude merge cnfDoor;

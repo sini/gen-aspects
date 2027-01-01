@@ -72,7 +72,6 @@
   GT,
   T,
   factsModule,
-  moduleAccount,
   types,
 }:
 let
@@ -1510,7 +1509,7 @@ let
               then
                 place'
                 // {
-                  vocab = moduleAccount.vocabOf holder.fired.value // {
+                  vocab = types.moduleAccount.vocabOf holder.fired.value // {
                     nesting = null;
                   };
                 }
@@ -1871,18 +1870,18 @@ let
       # THE MODULES OF AN ASPECT hold for every instance of it, and the firing folds them in (lib/guard.nix). Whether one may
       # write anything, the type says with the aspect's record, for all the modules it mounts (lib/module-account.nix).
       # Where none can, nothing below is asked.
-      speaks = v: moduleAccount.accountOf v != null;
+      speaks = v: types.moduleAccount.accountOf v != null;
       # `__silent`: the account that the record had, for the aspects written in its list
       silent =
         v:
         let
-          vocab = moduleAccount.vocabOf v // {
+          vocab = types.moduleAccount.vocabOf v // {
             modules = null;
           };
         in
         v
         // {
-          __silent = moduleAccount.accountOf v;
+          __silent = types.moduleAccount.accountOf v;
           meta = v.meta // {
             inherit vocab;
           };
@@ -1892,7 +1891,7 @@ let
         };
       # The cut keys that a module of `v` may write, where anything is cut at all.
       cutsSpoken =
-        v: if cutting then builtins.filter (moduleAccount.accountOf v).writes core.cutKeys else [ ];
+        v: if cutting then builtins.filter (types.moduleAccount.accountOf v).writes core.cutKeys else [ ];
       withCuts =
         v: cutsAt: bare:
         let
@@ -2074,7 +2073,7 @@ let
                 beside == [ ]
                 || (
                   let
-                    account = moduleAccount.accountOf v;
+                    account = types.moduleAccount.accountOf v;
                   in
                   !(account.listens || account.writes "includes")
                 )
@@ -2396,7 +2395,8 @@ let
       # (a function, a path, a float), is asked alone.
       mergedWith =
         a: vs:
-        ((moduleAccount.accountOf (guardValue a)).typeAt (moduleAccount.vocabOf (guardValue a))).merge
+        ((types.moduleAccount.accountOf (guardValue a)).typeAt (types.moduleAccount.vocabOf (guardValue a)))
+        .merge
           ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
           (
             map (value: {
