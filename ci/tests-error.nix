@@ -121,6 +121,19 @@ in
       test-function-in-supplied-list =
         refusal "function" false
           "a function in its supplied includes list";
+      test-list-edit-where-a-peer-scope-cuts =
+        thrown
+          (run {
+            members = [ "box" ];
+            change = "visible";
+            cuts.peer = [ "extra" ];
+            withPeer = true;
+          }).main
+          (
+            "^gen-aspects[.]includes .*: aspect 'role' includes a visible edit in a tree whose scopes cut[.] "
+            + remedy
+            + "$"
+          );
       test-cut-edit-with-cut-key = refusal "cuts" true "an edit of its cuts";
       test-list-edit-below-a-cut-of-another-aspect =
         refusalFrom "passes" "visible" true
