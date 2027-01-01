@@ -93,6 +93,8 @@ let
       oneAt
       mintAspectId
       ;
+    inherit (types) moduleAccount
+      ;
   };
   instanceModule = import ./instance.nix {
     inherit
@@ -105,7 +107,7 @@ let
       guardModule
       factsModule
       ;
-    inherit (types) GT;
+    inherit (types) GT moduleAccount;
   };
   schemaModule = import ./schema.nix {
     inherit prelude merge cnfDoor;
