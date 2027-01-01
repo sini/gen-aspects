@@ -29,6 +29,7 @@ let
     d = entity "desk" null;
     p0 = entity "pen" "d";
     p1 = entity "pen" "d";
+    p2 = entity "pen" "d";
   };
   chain =
     containment: n:
@@ -62,6 +63,7 @@ let
       cuts ? null,
       room ? false,
       listed ? { },
+      pens ? 2,
       ...
     }@p:
     let
@@ -70,17 +72,18 @@ let
         "cuts"
         "room"
         "listed"
+        "pens"
       ];
+      baseContainment = if pens == 2 then removeAttrs deskWithPens [ "p2" ] else deskWithPens;
       containment =
         if room then
-          deskWithPens
+          baseContainment
           // {
             d = entity "desk" "r" "d";
             r = entity "room" null "r";
           }
         else
-          deskWithPens;
-
+          baseContainment;
       sites = builtins.listToAttrs (
         concatMap (
           a:
@@ -721,6 +724,136 @@ in
         ];
         mixed = [ ];
       }) 2;
+    };
+    test-a-listed-class-function-keeps-what-the-other-pen-receives = {
+      expr =
+        let
+          request =
+            pens: selected: members:
+            has {
+              inherit pens members;
+              x = [
+                ({ desk, ... }: { includes = [ (alone ofPen) ]; })
+                ({ pen, ... }: if selected pen then { T = force { marks = [ "K-${pen}" ]; }; } else { })
+              ];
+              z = [
+                ({ desk, ... }: { includes = [ (alone ({ pen, ... }: { marks = [ "Z-${pen}" ]; })) ]; })
+                ({ desk, ... }: m "other")
+              ];
+            };
+        in
+        {
+          alone = request 2 (p: p == "p0") [ "x" ];
+          alongside = request 2 (p: p == "p0") [
+            "x"
+            "z"
+          ];
+          oneOfThree = request 3 (p: p == "p0") [ "x" ];
+          all = request 3 (_: true) [ "x" ];
+          none = request 3 (_: false) [ "x" ];
+        };
+      expected = {
+        alone = for [ "K-p0" "fn-p1" ] [ "K-p0" ] [ "fn-p1" ];
+        alongside = for [
+          "K-p0"
+          "Z-p0"
+          "Z-p1"
+          "fn-p1"
+          "other"
+        ] [ "K-p0" "Z-p0" "other" ] [ "Z-p1" "fn-p1" "other" ];
+        oneOfThree = (for [ "K-p0" "fn-p1" "fn-p2" ] [ "K-p0" ] [ "fn-p1" ]) // {
+          p2 = [ "fn-p2" ];
+        };
+        all = (for [ "K-p0" "K-p1" "K-p2" ] [ "K-p0" ] [ "K-p1" ]) // {
+          p2 = [ "K-p2" ];
+        };
+        none = (for [ "fn-p0" "fn-p1" "fn-p2" ] [ "fn-p0" ] [ "fn-p1" ]) // {
+          p2 = [ "fn-p2" ];
+        };
+      };
+    };
+    test-a-class-force-follows-the-asker-even-if-the-function-takes-the-desk = {
+      expr =
+        let
+          run =
+            who: ask:
+            has {
+              members = [ "a" ];
+              a = [ ({ pen, ... }: { includes = if ask pen then [ "x" ] else [ ]; }) ];
+              x = [
+                ({ desk, ... }: { includes = [ (alone ofDesk) ]; })
+                ({ pen, ... }: if who pen then { T = force { marks = [ "K-${pen}" ]; }; } else { })
+              ];
+            };
+        in
+        {
+          one = run (p: p == "p0") (p: p == "p0");
+          all = run (_: true) (_: true);
+          other = run (p: p == "p0") (_: true);
+        };
+      expected = {
+        one = for [ "K-p0" ] [ "K-p0" ] [ ];
+        all = for [ "K-p0" "K-p1" ] [ "K-p0" ] [ "K-p1" ];
+        other = for [ "K-p0" "fn-d" ] [ "K-p0" ] [ "fn-d" ];
+      };
+    };
+    test-a-class-force-leaves-what-is-written-inside-the-list = {
+      expr = has {
+        members = [ "a" ];
+        a = [ asks ];
+        y = [ ({ desk, ... }: m "y") ];
+        x = [
+          ({ desk, ... }: {
+            includes = [
+              "y"
+              (at ofPen)
+              { includes = [ (alone ({ pen, ... }: { marks = [ "I-${pen}" ]; })) ]; }
+            ];
+          })
+          ({ pen, ... }: if pen == "p0" then { T = force { marks = [ "K-p0" ]; }; } else { })
+        ];
+      };
+      expected = for [
+        "I-p0"
+        "I-p1"
+        "K-p0"
+        "a-p0"
+        "a-p1"
+        "fn-p1"
+        "y"
+      ] [ "I-p0" "K-p0" "a-p0" "y" ] [ "I-p1" "a-p1" "fn-p1" "y" ];
+    };
+    test-a-class-force-at-the-holder-selects-its-list = {
+      expr =
+        let
+          x = [
+            ({ desk, ... }: {
+              includes = [
+                (at ofPen)
+                "y"
+              ];
+            })
+            ({ desk, ... }: { T = force { marks = [ "K" ]; }; })
+          ];
+          p = {
+            inherit x;
+            y = [ ({ desk, ... }: m "y") ];
+          };
+          row = (rowsOf p).d;
+        in
+        {
+          marks = (has p).d;
+          hasClassPart = builtins.any (o: o.parts != { }) (attrValues row.occurrences);
+          hasListTarget = builtins.any (o: o.leads ? y) (attrValues row.occurrences);
+        };
+      expected = {
+        marks = [
+          "K"
+          "y"
+        ];
+        hasClassPart = false;
+        hasListTarget = true;
+      };
     };
     # A cut still cuts: `x` itself, and what stands beside the function in its list.
     test-a-cut-still-cuts = {
