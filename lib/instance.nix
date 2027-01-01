@@ -939,6 +939,7 @@ let
               }
             )
         );
+      # What static includes lead to, in the order they are written. Its depth is the evaluator's: one call for each link.
       plainWalk =
         local: receiver: holder: prior: ids:
         let
@@ -1006,7 +1007,7 @@ let
                 "${rdoor}: receiver '${receiver}' reaches '${key}' at '${
                   renderPlace state.winners.${key}
                 }' and '${renderPlace place}' with different ${field}. "
-                + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `a.fresh`."
+                + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
               )
             else if isParam then
               if state.asked ? ${key} then

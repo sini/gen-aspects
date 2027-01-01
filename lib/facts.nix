@@ -819,7 +819,7 @@ rec {
         holder: at: target: why:
         throw (
           "${includesDoor holder at}: aspect '${target}' includes ${why}. "
-          + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `a.fresh`."
+          + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
         );
       suppliedSites =
         holder: at: target: given:

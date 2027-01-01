@@ -273,10 +273,19 @@ let
     identity.hashIdentity "aspect-instance" [ "aspect" "formals" ] (
       l: { inherit aspect formals; }.${l}
     );
+  # `optionValue k v`: what the class option makes of `v` as its one definition, so a property on the whole class ends
+  # here; null where nothing is defined. For a value that never passed the option, as an edited copy's.
+  optionValue =
+    k: v:
+    if classFunctions.rankIn k { value.${k} = v; } == null then
+      null
+    else
+      foldClass [ k ] "<unknown-file>" v;
 in
 {
   inherit
     classContentsOf
+    optionValue
     instanceId
     labelEntry
     ;
