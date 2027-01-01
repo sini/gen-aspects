@@ -55,8 +55,8 @@ let
     builtins.mapAttrs (_: row: sort (concatMap (v: marks v.entry) (attrValues row.vertices))) (
       rowsOf p
     );
-  rowsOf = p: (relationOf p).byNode;
-  relationOf =
+  rowsOf = p: (fixtureOf p).rows;
+  fixtureOf =
     {
       members ? [ "x" ],
       cuts ? null,
@@ -114,6 +114,7 @@ let
         inherit (door) ref;
         keySemantics = {
           T.category = "class";
+          U.category = "class";
           without.category = "cut";
         }
         // (if room then { withoutOther.category = "cut"; } else { });
@@ -162,7 +163,10 @@ let
             }) containment
           );
     in
-    relation;
+    {
+      inherit tree relation;
+      rows = relation.byNode;
+    };
 
   m = x: { T.marks = [ x ]; };
   force = genMerge.mkForce;
@@ -199,6 +203,58 @@ let
     "fn-p1"
     "shared-d"
   ] [ "a-p0" "fn-p0" "shared-d" ] [ "a-p1" "fn-p1" "shared-d" ];
+  plainLift =
+    fn: includes:
+    let
+      listed.f = at fn;
+      f = (doorOver listed).nodes.f // (if includes == null then { writtenAlone = true; } else { });
+    in
+    {
+      inherit listed;
+      definition = {
+        T = { };
+        U.marks = [ "unrelated" ];
+        includes = genMerge.liftedMerge (includes != null) (if includes == null then [ ] else includes) [
+          f
+        ];
+      };
+    };
+  modulesMarks =
+    ms:
+    (genMerge.evalModuleTree { } (
+      [
+        {
+          options.marks = genMerge.mkOption {
+            type = genMerge.types.listOf genMerge.types.str;
+            default = [ ];
+          };
+        }
+      ]
+      ++ ms
+    )).config.marks;
+  plainCase =
+    f: includes: other:
+    let
+      lift = plainLift f includes;
+    in
+    {
+      inherit (lift) listed;
+      x = [
+        lift.definition
+        other
+      ];
+      z = [ ({ pen, ... }: m "list-${pen}") ];
+    };
+  classAt =
+    n: program:
+    let
+      result = fixtureOf program;
+      entry = result.tree.x;
+    in
+    sort (
+      modulesMarks (if (entry.T or null) == null then [ ] else [ entry.T ])
+      ++ concatMap (v: marks v.entry) (attrValues result.rows.${n}.vertices)
+    );
 in
 {
   flake.tests.class-functions-and-lists = {
@@ -432,7 +488,7 @@ in
                   ({ includes = [ ]; } // cls)
                 ];
               };
-              r = relationOf program;
+              r = (fixtureOf program).relation;
               atScope =
                 n:
                 let
@@ -529,7 +585,7 @@ in
             y = [ ({ desk, ... }: { includes = [ "c" ]; }) ];
             c = [ ({ desk, ... }: m "C") ];
           };
-          r = relationOf program;
+          r = (fixtureOf program).relation;
         in
         {
           marks = (has program).r;
@@ -544,6 +600,127 @@ in
         cuts = [ ];
         hasLostCut = false;
       };
+    };
+    test-a-plain-forced-class-key-wins-with-either-list = {
+      expr =
+        let
+          k.T = force { marks = [ "K" ]; };
+          requested =
+            program:
+            map (n: classAt n program) [
+              "d"
+              "p0"
+              "p1"
+            ];
+        in
+        {
+          noList = requested (plainCase ofPen null (k // { includes = force [ ]; }));
+          forcedList = requested (plainCase ofPen [ "z" ] (k // { includes = force [ ]; }));
+          keyOnly = requested (plainCase ofPen null k);
+          classOnly = requested (plainCase ofPen [ "z" ] k);
+          losing = requested (plainCase ({ pen, ... }: throw "losing class function applied") null k);
+        };
+      expected = {
+        noList = [
+          [ "K" ]
+          [ "K" ]
+          [ "K" ]
+        ];
+        forcedList = [
+          [ "K" ]
+          [ "K" ]
+          [ "K" ]
+        ];
+        keyOnly = [
+          [ "K" ]
+          [ "K" ]
+          [ "K" ]
+        ];
+        classOnly = [
+          [
+            "K"
+            "list-p0"
+            "list-p1"
+          ]
+          [
+            "K"
+            "list-p0"
+          ]
+          [
+            "K"
+            "list-p1"
+          ]
+        ];
+        losing = [
+          [ "K" ]
+          [ "K" ]
+          [ "K" ]
+        ];
+      };
+    };
+    test-a-class-condition-is-unread-from-the-list-and-other-class = {
+      expr =
+        let
+          k = {
+            T = force { marks = [ "K" ]; };
+          };
+          unread = {
+            T = genMerge.mkIf (throw "unread class condition") { marks = [ "K" ]; };
+          };
+          program = other: plainCase ofPen [ "z" ] other;
+          seen =
+            other:
+            let
+              f = fixtureOf (program other);
+              row = f.rows.d;
+            in
+            {
+              unrelated = modulesMarks [ f.tree.x.U ];
+              inherit (row) occurrences nestedAt;
+              vertices = attrNames row.vertices;
+            };
+          condition = classAt "d" (program unread);
+        in
+        {
+          withForce = seen k == seen { };
+          withThrow = seen unread == seen { };
+          unrelated = (seen unread).unrelated;
+          classThrows = !(builtins.tryEval (builtins.deepSeq condition condition)).success;
+          reachesLift = (seen unread).vertices != [ ];
+        };
+      expected = {
+        withForce = true;
+        withThrow = true;
+        unrelated = [ "unrelated" ];
+        classThrows = true;
+        reachesLift = true;
+      };
+    };
+    test-a-forced-empty-class-ranks-differently-beside-a-function = {
+      expr =
+        let
+          rank = value: {
+            plain = classAt "d" (plainCase ofPen null { T = force value; });
+            mixed =
+              (has {
+                x = [
+                  ({ desk, ... }: { includes = [ (alone ofPen) ]; })
+                  ({ desk, ... }: { T = force value; })
+                ];
+              }).d;
+          };
+        in
+        map rank [
+          null
+          (genMerge.mkIf false { marks = [ (throw "disabled class payload read") ]; })
+        ];
+      expected = builtins.genList (_: {
+        plain = [
+          "fn-p0"
+          "fn-p1"
+        ];
+        mixed = [ ];
+      }) 2;
     };
     # A cut still cuts: `x` itself, and what stands beside the function in its list.
     test-a-cut-still-cuts = {

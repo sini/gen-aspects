@@ -15,6 +15,20 @@ let
   strongerOf = acc: p: if acc == null || p != null && p < acc then p else acc;
   least = builtins.foldl' strongerOf null;
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
+  # Inspect selected definitions only, without entering a module body.
+  hasDefinition =
+    v:
+    let
+      t = typeOf v;
+    in
+    if t == "if" then
+      v.condition && hasDefinition v.content
+    else if t == "merge" then
+      builtins.any hasDefinition v.contents
+    else if t == "override" || t == "order" then
+      hasDefinition v.content
+    else
+      v != null;
   # The priority at which a value defines its key, null where it does not.
   priorityOf =
     v:
@@ -119,6 +133,7 @@ in
 rec {
   inherit
     classOf
+    hasDefinition
     isForced
     liftedIn
     strongerOf
