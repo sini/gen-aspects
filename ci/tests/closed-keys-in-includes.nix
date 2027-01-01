@@ -32,6 +32,9 @@ let
     incude = [ ];
     whn = "x";
   };
+  tagged = misspelt // {
+    _type = "policy";
+  };
   policy = {
     __isPolicy = true;
     name = "p";
@@ -182,6 +185,22 @@ in
     );
     test-misspelt-element-in-the-body-of-a-function-in-a-body = fired (
       withFunction ({ host, ... }: inc [ ({ host, ... }: inc [ misspelt ]) ]) (f: {
+        ed = inc [ f ];
+      })
+    );
+    test-function-content-with-an-arbitrary-type = fired (
+      withFunction ({ host, ... }: inc [ (tagged // ctl) ]) (f: {
+        ed = inc [ f ];
+      })
+    );
+    test-guard-content-with-an-arbitrary-type = fired (ed [ (onHost (inc [ (tagged // ctl) ])) ]);
+    test-nested-content-with-an-arbitrary-type = fired (
+      withFunction ({ host, ... }: inc [ (inc [ tagged ]) ]) (f: {
+        ed = inc [ f ];
+      })
+    );
+    test-written-alone-without-a-class = fired (
+      withFunction ({ host, ... }: inc [ { writtenAlone = true; } ]) (f: {
         ed = inc [ f ];
       })
     );

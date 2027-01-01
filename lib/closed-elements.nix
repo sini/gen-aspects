@@ -3,7 +3,20 @@
 # are judged by name alone, and the value under one is never read. Imported where the gate is on, so that a tree
 # without it pays nothing.
 { prelude }:
+let
+  isWrappedElem = import ./is-wrapped-element.nix;
+  inherit
+    (import ./class-functions.nix {
+      inherit prelude;
+      merge = null;
+    })
+    classOf
+    ;
+in
 rec {
+  isFiredElementMarker =
+    e: (e ? _type && isWrappedElem e) || ((e ? writtenAtClassKey || e ? __lifted) && classOf e != null);
+
   # `ks`: the undeclared keys; `at`: the element's holder and its place there.
   refusal =
     { declared, ... }:
@@ -36,14 +49,7 @@ rec {
       inherit ((if fired ? __keys then fired else GT.checkGuardIn null loc cnf holder fired).__keys)
         vocab
         ;
-      # `__lifted` and `writtenAlone`: the marks of a class function answered in place (lib/class-functions.nix)
-      known =
-        vocab.declared
-        ++ vocab.freeformKeys
-        ++ [
-          "__lifted"
-          "writtenAlone"
-        ];
+      known = vocab.declared ++ vocab.freeformKeys;
       element =
         pos: i: e:
         if
@@ -52,7 +58,7 @@ rec {
           || (e.__keyRef or false) == true
           || e ? id
           || e ? key
-          || e ? _type
+          || isFiredElementMarker e
         then
           e
         # The names first: the judgement is asked only where one is left over.

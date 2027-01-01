@@ -64,15 +64,7 @@ let
   # The aspect type discharges one in a plain aspect's `includes` (its element merge); a guard's or a
   # function's fired body is never typed, so there it is no node and no content: `resolve` refuses it by
   # name (`wrapped-include-element`).
-  isWrappedElem =
-    elem:
-    builtins.isAttrs elem
-    && builtins.elem (elem._type or null) [
-      "if"
-      "merge"
-      "override"
-      "order"
-    ];
+  isWrappedElem = import ./is-wrapped-element.nix;
   wrappedElemRefusal =
     at: type:
     "${at}: wrapped-include-element: the element is a module-system `${type}` wrapper in a body the aspect type never merged (a guard's or a function's fired body), so the wrapper is not discharged. Write the condition as a guard element (`guard <condition> <element>`), or move the element to a plain aspect's `includes`.";
