@@ -2271,6 +2271,47 @@ let
         )
       );
       ids = map (m: m.id);
+      # The aspects whose condition some tuple can leave undecided: one that tests a name nobody supplies, where
+      # no set is declared, or a name of this library's own.
+      canOpen = builtins.mapAttrs (
+        a: v:
+        builtins.any (
+          g:
+          g != null
+          && (
+            demanded.requires g != [ ]
+            ||
+              cnf.nodeKinds == null
+              && builtins.any (k: !(suppliedNames.names ? ${k})) (T.readCtxHeads (g.condition or { }))
+          )
+        ) (defsOf.${a} or [ (guardValue a) ])
+      ) (prelude.filterAttrs (_: mintable) core.walkNodeData);
+      # WHAT NOBODY CAN DECIDE FOR ONE WHO ASKS IS NO EDGE OF THE OTHERS. Several static aspects can ask for one
+      # aspect at a scope, each at its own tuple. Where one of them leaves it undecided, the scope does not list it,
+      # so its reader refuses it by name, as where that one asks alone. One that is false there changes nothing.
+      settled =
+        st:
+        st
+        // {
+          edges = builtins.mapAttrs (
+            n: ms:
+            let
+              listed = builtins.groupBy (m: m.aspect) ms;
+              open = set (
+                map (r: r.aspect) (
+                  builtins.filter (
+                    r:
+                    r.mints == [ ]
+                    && canOpen.${r.aspect} or true
+                    && listed ? ${r.aspect}
+                    && declinedOf { } r.meet [ (r.placed or r.aspect) ] == [ ]
+                  ) (builtins.attrValues st.handled.${n})
+                )
+              );
+            in
+            if open == { } then ms else builtins.filter (m: !(open ? ${m.aspect})) ms
+          ) st.edges;
+        };
       placedRequests = builtins.mapAttrs (
         _: targets:
         map (
@@ -2803,9 +2844,9 @@ let
                 if cutting && !local then
                   cut.sideBySide
                 else if cutting then
-                  builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames
+                  settled (builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames)
                 else
-                  walked;
+                  settled walked;
               walked = withUnsupplied (withOwn (step start));
               # what a holder's request for an aspect gave, or gives where it never asked
               asksOf =
