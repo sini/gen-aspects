@@ -72,10 +72,8 @@
   T,
   graphCore,
   aspectId,
-  instanceId,
-  labelEntry,
+  classValues,
   aspectType,
-  hasClassContent,
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
@@ -117,7 +115,7 @@ let
     shared: cnf: supplied:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
-      labelled = labelEntry cnf (shared != null);
+      labelled = classValues.labelEntry cnf (shared != null);
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
       # Outside it, the mint hands the guard to the firing, whose first act is the same comparison and
@@ -210,7 +208,7 @@ let
         } value;
       in
       {
-        id = instanceId aspect formals;
+        id = classValues.instanceId aspect formals;
         # the fired body with each class value placed and labelled in place (`labelEntry`): a class-root
         # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
         # import level added. Identity (`id`) reads none of it.
@@ -2061,7 +2059,7 @@ let
         in
         if k == "includes" then
           builtins.length (if v == null then [ ] else v)
-        else if hasClassContent v then
+        else if classValues.hasClassContent v then
           builtins.length (v.imports or [ v ])
         else
           0;
@@ -3322,7 +3320,7 @@ let
                 taken = m.formals;
                 carrier = v ? fragments;
               };
-              placed = labelEntry cnf true i.aspect v exposed.value;
+              placed = classValues.labelEntry cnf true i.aspect v exposed.value;
               listed =
                 if i.unlisted or false then
                   (if cutting then removeAttrs placed core.cutKeys else placed) // { includes = [ ]; }
