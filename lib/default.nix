@@ -84,14 +84,7 @@ let
       merge
       T
       cnfDoor
-      ;
-    inherit (types)
-      GT
-      classContentType
-      orEmpty
-      kindOf
-      oneAt
-      mintAspectId
+      types
       ;
   };
   instanceModule = import ./instance.nix {
