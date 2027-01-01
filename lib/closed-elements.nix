@@ -29,11 +29,13 @@ rec {
     GT: cnf: value: entry:
     let
       records = builtins.filter (f: f.kind == "record") (value.fragments or [ ]);
-      keys =
-        (if records == [ ] then value else (builtins.head records).guard).__keys or {
-          vocab = GT.keyVocab cnf null;
-        };
-      inherit (keys) vocab;
+      fired = if records == [ ] then value else (builtins.head records).guard;
+      loc = value.meta.loc or [ "<guard>" ];
+      holder = "aspect `${prelude.concatStringsSep "." loc}`";
+      # a guard of a tree that the aspect type never read is checked here, as its firing checks it
+      inherit ((if fired ? __keys then fired else GT.checkGuardIn null loc cnf holder fired).__keys)
+        vocab
+        ;
       # `__lifted` and `writtenAlone`: the marks of a class function answered in place (lib/class-functions.nix)
       known =
         vocab.declared
@@ -58,9 +60,7 @@ rec {
           removeAttrs e known != { } && GT.undeclaredRefusal false vocab [ ] (removeAttrs e known) != null
         then
           throw (
-            refusal vocab "aspect `${
-              prelude.concatStringsSep "." (value.meta.loc or [ "<guard>" ])
-            }`, include position ${
+            refusal vocab "${holder}, include position ${
               prelude.concatStringsSep "." (map toString (pos ++ [ i ]))
             }" (builtins.attrNames (removeAttrs e known))
           )
