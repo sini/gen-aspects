@@ -4117,6 +4117,8 @@ in
     cnf: aspects:
     let
       core = factsModule.graphCore true cnf aspects;
+      # where scopes cut, though no aspect can say so
+      coreUnderCuts = factsModule.graphCore "cuts" cnf aspects;
       publicCore = factsModule.graphCore false cnf aspects;
     in
     instancesForRecord (
@@ -4126,7 +4128,10 @@ in
         cuts,
         ...
       }:
-      scopes: instancesForCore cnf aspects core publicCore suppliers containment cuts scopes
+      scopes:
+      instancesForCore cnf aspects (
+        if cuts == { } then core else coreUnderCuts
+      ) publicCore suppliers containment cuts scopes
     )
   );
 }

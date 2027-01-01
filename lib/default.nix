@@ -213,7 +213,7 @@ in
     in
     core.facts
     // (
-      if withSupplied then
+      if withSupplied != false then
         {
           suppliedClass = import ./supplied-class.nix core.walkNodeData;
         }
