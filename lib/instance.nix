@@ -65,6 +65,7 @@
 # cost K outer applications where the scope costs none.
 {
   prelude,
+  merge,
   cnfDoor,
   hashIdentity,
   guardVocabOf,
@@ -78,6 +79,7 @@
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
+  classFunctions = import ./class-functions.nix { inherit prelude merge; };
   # a definition that outranks what is written without a priority (lib/class-functions.nix)
   isForced = p: p != null && p < 100;
   door = "gen-aspects.instanceOf";
@@ -1500,11 +1502,19 @@ let
               t
               meet
             ] reaches meet;
+            received =
+              if holder ? blockedAt then
+                builtins.filter (q: !(holder.blockedAt value.writtenAtClassKey q.t.sources)) copies
+              else
+                copies;
             mints = standing meet (
               if holdsHere t then
-                [ (made t) ]
+                if holder ? blockedAt && isClass && holder.blockedAt value.writtenAtClassKey t.sources then
+                  [ ]
+                else
+                  [ (made t) ]
               else if isClass then
-                map (q: made q.t) (builtins.filter (q: q.absent == [ ]) copies)
+                map (q: made q.t) (builtins.filter (q: q.absent == [ ]) received)
               else if holdsHere meet then
                 [ (made meet) ]
               else
@@ -1514,7 +1524,7 @@ let
           {
             inherit id mints;
             open =
-              if mints != [ ] || isClass && copies == [ ] then
+              if mints != [ ] || isClass && (holdsHere t || received == [ ]) then
                 null
               else if isClass then
                 {
@@ -1558,7 +1568,7 @@ let
                           ]
                         );
                       }
-                    ) copies;
+                    ) received;
                 }
               else if builtins.all (d: demanded.offAt d value) ([ meet ] ++ tried) then
                 null
@@ -2382,21 +2392,25 @@ let
                 let
                   m = ranked x;
                   lost = m.barred or false || m ? minted.unlisted;
-                  speak =
-                    if ps.asOccurrence || !(x.q.t ? levels) then
-                      minted
-                    else
-                      [ x ]
-                      ++ prelude.optional ps.heldHere here
-                      ++ builtins.concatMap (k: placed.${x.q.t.sources.${k}} or [ ]) (
-                        builtins.filter (k: !(ps.bound ? ${k})) (builtins.tail x.q.t.levels)
-                      );
-                  kept = map (k: if k == null then !lost else !(builtins.any (y: isForced (y.m.ranks k)) speak)) (
-                    x.m.ranks null
-                  );
+                  lifts = x.m.ranks null;
+                  forced = k: isForced against.${k};
+                  blockedAt =
+                    k: sources:
+                    forced k
+                    && builtins.any (
+                      y:
+                      isForced (y.m.ranks k)
+                      && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources
+                      && builtins.any (d: builtins.any classFunctions.hasDefinition (d.imports or [ d ])) (
+                        y.m.entry.${k}.imports or [ ]
+                      )
+                    ) minted;
+                  hasOverride = builtins.any (k: k != null && forced k) lifts;
+                  kept = map (k: if k == null then !lost else !(blockedAt k x.q.t.sources)) lifts;
+                  forRecipients = v: if hasOverride then v // { inherit blockedAt; } else v;
                 in
                 if !lost && builtins.all (l: l) kept then
-                  [ m ]
+                  [ (forRecipients m) ]
                 else
                   [
                     (
@@ -2412,7 +2426,7 @@ let
                         barePart x.q
                     )
                   ]
-                  ++ prelude.optional (builtins.any (l: l) kept) (liftedPart a kept x.m)
+                  ++ prelude.optional (builtins.any (l: l) kept) (forRecipients (liftedPart a kept x.m))
             ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
       # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands
@@ -2879,7 +2893,9 @@ let
                 };
               };
             in
-            innerAt local holder (if m ? carry then meet else m.fired.t) meet;
+            innerAt local (if m ? blockedAt then holder // { inherit (m) blockedAt; } else holder) (
+              if m ? carry then meet else m.fired.t
+            ) meet;
           heldAt =
             st: n:
             let

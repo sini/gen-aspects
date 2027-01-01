@@ -322,6 +322,7 @@ let
       };
     in
     schema.constructionRelation (if stated == null then components else components // stated) name self;
+  classFunctions = import ./class-functions.nix { inherit prelude merge; };
   t = merge.types;
   # A class key's declared type (`classOptions`, below), bound once and shared with the guard carrier's
   # content law (lib/guard.nix `applyGuardScoped`), which folds a class key's survivors by it.
@@ -2247,13 +2248,20 @@ let
         (cnfFunctor "gen-aspects.aspectSubmodule" cnf (
           if nesting == null then { } else { inherit nesting; }
         ) null null).payload;
+      coreKey = constructionKey "gen-aspects-aspect" corePayload;
+      declaredOptions = classOptions // channelOptions // facetOptions // refusedOptions;
+      mountedOptions = facetModules ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
       listsEmpty = cnf.aspectModules == [ ] && cnf.metaModules == [ ];
       # Built once per cnf: it reads neither the aspect's path nor its name nor its definitions.
       fullIncludes = t.listOf (includesElemType keyLaws cnf);
       # `meta` keeps a type in both modules: a nested option (`options.meta.<name>`) is admitted only
       # where every declaration of `meta` states one.
-      meta = merge.submodule {
-        freeformType = t.lazyAttrsOf t.raw;
+      metaOption = merge.mkOption {
+        description = "Aspect metadata";
+        default = { };
+        type = merge.submodule {
+          freeformType = t.lazyAttrsOf t.raw;
+        };
       };
       metaModulesType = merge.submodule { imports = cnf.metaModules; };
       freeformOf =
@@ -2289,7 +2297,7 @@ let
             config,
             _prefix ? [ ],
             ...
-          }:
+          }@args:
           let
             # The type's identity values, computed once: the option's default and its write check share them.
             # A tree position's declared path is `_prefix`; a `meta.loc` that says otherwise (an mkForce'd
@@ -2312,7 +2320,7 @@ let
             stampedId = builtins.seq locChecked (mintAspectId cnf.providerPrefix config);
           in
           {
-            key = constructionKey "gen-aspects-aspect" corePayload;
+            key = coreKey;
             # A type that carries the module lists has one writer per declaration: this module where the
             # lists are empty, the payload module below where they are not. Never both: the two would be
             # joined again for every aspect. So where a list is set the modules belong together: this one,
@@ -2322,7 +2330,7 @@ let
             # __defsModule seam: facet modules first, then aspectModules (which gen-schema's
             # mkAspectModule appends config.schema.aspect.__defsModule into). Dropping the tail breaks
             # schema-declared instance-option propagation.
-            imports = facetModules ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
+            imports = mountedOptions;
 
             # A-IDENT (intrinsic path identity): the aspect's option path — the eval `_prefix`
             # gen-merge threads into every module body (= the merge `loc`) — IS the identity. The
@@ -2403,22 +2411,32 @@ let
                     }' is written by the aspect type; remove the definition.";
               };
 
-              meta = merge.mkOption {
-                description = "Aspect metadata";
-                default = { };
-                type = meta;
-              };
+              meta = metaOption;
 
               includes = merge.mkOption {
                 description = "Aspects to include";
                 ${if listsEmpty then "type" else null} = fullIncludes;
                 default = includesDefault;
+                apply = map (
+                  e:
+                  if
+                    builtins.isAttrs e
+                    && e ? writtenAtClassKey
+                    && (e.__guard or false) == true
+                    && (
+                      let
+                        class = args.options.${e.writtenAtClassKey};
+                      in
+                      class.highestPrio < 100 && builtins.any classFunctions.hasDefinition class.definitions
+                    )
+                  then
+                    { }
+                  else
+                    e
+                );
               };
             }
-            // classOptions
-            // channelOptions
-            // facetOptions
-            // refusedOptions;
+            // declaredOptions;
           }
         ))
       ]
