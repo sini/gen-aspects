@@ -86,7 +86,7 @@ in
   flake.testsError.edited-copies =
     let
       inherit (import ./fixtures/edited-copies.nix { inherit aspects mkSchemaEval; }) run;
-      remedy = lib.escapeRegex ''Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include `a.fresh`.'';
+      remedy = lib.escapeRegex ''Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include `config.aspects.fresh`.'';
       clash =
         members: change: field:
         thrown (run { inherit members change; }).main (

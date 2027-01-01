@@ -217,6 +217,7 @@ in
       if withSupplied != false then
         {
           suppliedClass = import ./supplied-class.nix core.walkNodeData;
+          inherit (instanceModule.classValues) optionValue;
         }
       else
         { }
