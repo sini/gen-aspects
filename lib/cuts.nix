@@ -642,14 +642,48 @@ let
   # parts is read for them at the tuple it came with, whichever visit of the id is kept.
   visit = _: q: { inherit (q) cuts; };
   # What is itself for one the scope does not hold is marked here, and all below it is by its set.
+  setKey =
+    key: cuts:
+    builtins.toJSON [
+      key
+      (builtins.attrNames cuts)
+    ];
+  # The key of an arrival: as before any cut, and beyond that by what was found for its instance under its set.
+  arrivalKey =
+    state: alike: seen: q:
+    let
+      key = state.keyOf seen q.m;
+      same = alike.${setKey q.m.id q.cuts} or "";
+    in
+    if alike == { } || !(q.m ? at) || key != q.m.at || same == "" then key else setKey q.m.id q.cuts;
   admitted =
-    n: state: seen: came:
+    n: state: seen: bring: came:
     let
       isOwn = m: !(m ? carry) && isOwnAt n m;
       arrivals = map (q: if q.cuts ? "" || isOwn q.m then q else q // { cuts = q.cuts // foreign; }) (
         builtins.filter (q: !(q.m ? barred)) came
       );
-      keyed = map (q: q // { key = occurrence.occurrenceIn seen q.m; }) arrivals;
+      # The look-ahead over visits: an instance and a set, on through what is not stopped.
+      known =
+        if bring == null then
+          state
+        else
+          occurrence.lookAhead {
+            inherit seen;
+            known = state;
+            keyOf = q: setKey q.m.id q.cuts;
+            onward =
+              q: v:
+              let
+                led = ledTo n null v.id (planIn n v.id (bodyOf v)).entries [ q.cuts ];
+                to = led.on.right ++ led.exits.wrong;
+              in
+              {
+                ends = led.exits.right != [ ] || builtins.any (e: occurrence.mattersAt n e.target) to;
+                next = concat (e: under e.cuts (listed (bring q.m e.target))) to;
+              };
+          } (builtins.filter (q: q.m ? at && state.keyOf seen q.m == q.m.at) arrivals);
+      keyed = map (q: q // { key = arrivalKey state known.alike seen q; }) arrivals;
       a = admit visit state.kept (
         map (q: {
           inherit (q) key cuts;
@@ -663,24 +697,28 @@ let
         name = q.key;
         value = { inherit (q.m) id carry; };
       }) (builtins.filter (q: q.m ? at) keyed);
-      state = state // {
+      state = known // {
         inherit (a) kept now;
         holding = builtins.filter (q: (seen.${q.m.id} or q.m).parts != [ ]) arrivals;
       };
     };
   begin =
     n: roots: seen: arrivals:
-    (admitted n {
-      kept = { };
-      held = { };
-      asked = { };
-      foreign = [ ];
-      inherit (roots) moves;
-      tried = map (e: {
-        holder = null;
-        inherit (e) x cuts;
-      }) roots.exits;
-    } seen arrivals).state;
+    (admitted n (
+      occurrence.noOccurrence
+      // {
+        kept = { };
+        held = { };
+        asked = { };
+        foreign = [ ];
+        keyOf = occurrence.occurrenceIn { };
+        inherit (roots) moves;
+        tried = map (e: {
+          holder = null;
+          inherit (e) x cuts;
+        }) roots.exits;
+      }
+    ) seen null arrivals).state;
   # The state of a scope in the pass that meets its first cut: all it reached, it reached with nothing cut.
   # `own`: what it reached on ways of its own.
   met =
@@ -691,12 +729,15 @@ let
       own,
       seen,
       vertex,
+      keyOf,
+      known,
     }:
     let
       reachedWith = id: if own ? ${id} then { } else foreign;
       visited = id: [ { cuts = reachedWith id; } ];
     in
-    {
+    known
+    // {
       kept = builtins.mapAttrs (id: _: visited id) reached;
       now = builtins.mapAttrs (id: _: [ (reachedWith id) ]) reached;
       held = builtins.listToAttrs (
@@ -706,12 +747,13 @@ let
         }) inner
       );
       asked = { };
+      inherit keyOf;
       moves = [ ];
       tried = [ ];
       foreign = [ ];
       holding = map (m: {
         inherit m;
-        cuts = reachedWith (occurrence.occurrenceIn seen m);
+        cuts = reachedWith (keyOf seen m);
       }) holding;
       # Walked before by a walk that asks for no function in a static list: these are visited once more. One that
       # cuts is not among them: it is walked by visits in this pass, and what it cuts is not opened.
@@ -778,6 +820,7 @@ let
       handled,
       seen,
       vertex,
+      bring,
     }:
     let
       parts = partsUnder n state asked seen inner;
@@ -806,6 +849,7 @@ let
         }
       )
       seen
+      bring
       (
         concat (
           h:
@@ -834,7 +878,7 @@ let
         }) made
       );
     in
-    admitted n state seen (
+    admitted n state seen null (
       concat (
         x:
         concat (
@@ -1049,12 +1093,6 @@ let
       state = st.cuts.${n};
       edges = builtins.groupBy (m: m.aspect) st.edges.${n};
       has = set (map (m: m.target) (builtins.filter (m: !m.stopped) state.moves)) // (quietIn n st).free;
-      setKey =
-        key: cuts:
-        builtins.toJSON [
-          key
-          (builtins.attrNames cuts)
-        ];
       isWalked = cuts: builtins.any (k: within k.cuts cuts);
       arrive = cuts: ms: map (m: visitOf (if m ? also then join cuts m.also else cuts) m) (listed ms);
       # One visit below the function: what it goes on to (`on`), and what the scope does not have (`gone`). A visit
@@ -1064,7 +1102,7 @@ let
         let
           inherit (m) id;
           # which parts it has depends on whom it was reached for, too
-          at = occurrence.occurrenceIn st.seen m;
+          at = arrivalKey state state.alike st.seen { inherit m cuts; };
           key = if st.seen.${id}.parts == [ ] then at else partKey m;
           plan = state.asked.${id}.plan or (planIn n id (bodyOf st.seen.${id}));
           led = ledTo n has id plan.entries [ cuts ];

@@ -2420,10 +2420,16 @@ let
         inherit
           prelude
           core
+          cnf
+          GT
           sc
           cutting
+          suppliedNames
           set
           unique
+          mintable
+          guardValue
+          readsFor
           defsOf
           declinedOf
           canOpen
@@ -2540,14 +2546,34 @@ let
               ) nodeNames
             );
 
+          # `known`: the aspects below that read only what the node holds, each with its instance (`lookAhead`).
+          mintsKnown =
+            known: n: meet:
+            if known == { } || meet.open == { } then
+              mintsAt n meet
+            else
+              a:
+              if known ? ${a} then
+                standing meet [
+                  (
+                    known.${a}
+                    // {
+                      fired = known.${a}.fired // {
+                        t = meet;
+                      };
+                    }
+                  )
+                ]
+              else
+                mintsAt n meet a;
           plainHolder =
-            n: name: v:
+            known: n: name: v:
             let
               meet = meetAt n v;
             in
             {
               inherit name meet;
-              direct = builtins.concatMap (mintsAt n meet) v.params;
+              direct = if v.params == [ ] then [ ] else builtins.concatMap (mintsKnown known n meet) v.params;
               exits = map (request n meet) v.statics;
             };
           step =
@@ -2568,6 +2594,11 @@ let
                         own = set (ownAt st n);
                         inherit (st) seen;
                         vertex = standingAt st n;
+                        keyOf = occurrence.occurrenceIn (occAt st n).alike;
+                        # what was found holds for the empty set alone
+                        known = occAt st n // {
+                          inherit (occurrence.noOccurrence) alike once;
+                        };
                       };
                   holders = map (
                     key:
@@ -2578,7 +2609,7 @@ let
                     if cutting && (st.cuts.${n} != null || !(v.clear or true)) && cut.isLoud n st.cuts.${n} v then
                       cut.holder n {
                         inherit state v;
-                        mint = mintsAt n meet;
+                        mint = mintsKnown state.shared n meet;
                         requestOf = request n meet;
                         atScope = ownRequest n;
                       }
@@ -2586,7 +2617,7 @@ let
                         inherit meet;
                       }
                     else
-                      plainHolder n key v
+                      st.occ.${n}.made.${key} or (plainHolder st.occ.${n}.shared or { } n key v)
                   ) fr;
                   arrivals = builtins.concatMap (
                     if cutting then (h: if h ? placed then h.exits ++ h.placed else h.exits) else (h: h.exits)
@@ -2612,8 +2643,13 @@ let
                   byVisits =
                     cutting
                     && (st.cuts.${n} != null || builtins.any (h: h ? under) holders || builtins.any (m: m ? also) came);
-                  # of those that stand for somebody the node does not hold, the keys
-                  keys = occurrence.keyed seen (listed came);
+                  # Of the instances that have a second occurrence now, whether who asked matters below. A scope
+                  # that has met a cut does not ask: what stands below a visit depends on its set there.
+                  told =
+                    if byVisits then
+                      null
+                    else
+                      occurrence.askedOf n (occAt st n) seen (known: plainHolder known.shared n) came;
                 in
                 {
                   inherit
@@ -2625,13 +2661,15 @@ let
                     ;
                   # a part of an occurrence that says less than the node's own names no other entity (`wider`)
                   isPlain =
-                    keys == [ ]
+                    told == null
                     && !byVisits
                     && !(
                       occurrence.several
                       && (st.kids.${n} != { } && builtins.any (m: m ? wider) came || builtins.any (m: m ? barred) came)
                     );
-                  occ = occurrence.knownWith (occAt st n) keys came;
+                  occ = occurrence.knownWith (occAt st n) told (
+                    if byVisits then perNode.${n}.frontier.keyed else null
+                  ) came;
                   # what the pass leads on to; under a cut, visits (lib/cuts.nix)
                   frontier =
                     if byVisits then
@@ -2640,12 +2678,21 @@ let
                         inherit state holders handled;
                         inherit (st) seen;
                         vertex = standingAt st n;
+                        bring = m: mintsAt n (meetAt n m);
                       }
                     else
-                      builtins.filter (key: !(st.reached.${n} ? ${key})) (unique (occurrence.keysOf keys (listed came)));
+                      builtins.filter (key: !(st.reached.${n} ? ${key})) (
+                        unique (occurrence.keysOf (told.keys or [ ]) (listed came))
+                      );
                 }
               ) st.frontier;
-              fresh = removeAttrs (index (n: perNode.${n}.came)) (builtins.attrNames st.seen);
+              fresh = removeAttrs (index (
+                n:
+                let
+                  first = if cutting && st.cuts.${n} != null then st.cuts.${n}.first else (occAt st n).first;
+                in
+                if first == { } then perNode.${n}.came else map (m: first.${m.id} or m) perNode.${n}.came
+              )) (builtins.attrNames st.seen);
               seen = st.seen // fresh;
               next = {
                 inherit seen;
@@ -2883,7 +2930,7 @@ let
                   ) (builtins.attrNames hs)
                 ) owed;
                 msAt = n: map (x: x.m) (at.${n} or [ ]);
-                lateKeys = n: occurrence.keyed seen (msAt n);
+                lateKeys = n: occurrence.keyed (occAt st n).alike seen (msAt n);
                 fresh = removeAttrs (index msAt) (builtins.attrNames st.seen);
                 seen = st.seen // fresh;
                 frontier = prelude.genAttrs nodeNames (

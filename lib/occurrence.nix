@@ -17,13 +17,22 @@
 # occurrence its parts count as one aspect: their lists compete, and what one of them cuts is cut below all. A part
 # whose list lost is `barred` for this occurrence alone: nothing is led on from it here, and another occurrence of the
 # same instance keeps its list.
+#
+# WHO ASKED MATTERS only where something below reads it. Where nothing does, one occurrence stands for all who ask, so
+# a chain that many share is walked once (`lookAhead`).
 {
   prelude,
   core,
+  cnf,
+  GT,
   sc,
   cutting,
+  suppliedNames,
   set,
   unique,
+  mintable,
+  guardValue,
+  readsFor,
   defsOf,
   declinedOf,
   canOpen,
@@ -84,23 +93,39 @@ let
     else
       m;
   leadsOn = v: v.walked != [ ] || v.plain != [ ] || v.parts != [ ];
-  # The key of an arrival. One that leads to nothing has nobody to hand it to.
-  occurrenceIn = seen: m: if m ? at && leadsOn (seen.${m.id} or m) then m.at else m.id;
+  # The key of an arrival. One that leads to nothing has nobody to hand it to, and where nothing below asks for
+  # whom it is, one stands for all (`alike`, of `lookAhead`).
+  occurrenceIn =
+    alike: seen: m:
+    let
+      same = alike.${m.id} or "";
+    in
+    if !(m ? at) || !(leadsOn (seen.${m.id} or m)) then
+      m.id
+    else if same == "" then
+      m.at
+    else
+      same;
   # Only an aspect with several definitions has a part that loses its list.
   several = defsOf != { };
   listed = if several then builtins.filter (m: !(m ? barred)) else (ms: ms);
 
   # ── what a walk knows of them, per scope ──
-  # `far`: what each key that is no id stands for. `split`: the parts that lost their list or say less than another.
+  # `far`: what each key that is no id stands for. `split`: the parts that lost their list or say less than another. The rest is what `lookAhead` found.
   noOccurrence = {
     far = { };
     split = [ ];
+    alike = { };
+    once = { };
+    made = { };
+    first = { };
+    shared = { };
   };
   occAt = st: n: st.occ.${n} or noOccurrence;
   idIn =
     st: n: key:
     (st.occ.${n}.far.${key} or { id = key; }).id;
-  keyIn = st: _: occurrenceIn st.seen;
+  keyIn = st: n: occurrenceIn (occAt st n).alike st.seen;
   # The vertex as the occurrence `key` of the scope `n` stands.
   standingAt =
     st: n: key:
@@ -117,19 +142,23 @@ let
       };
   # Each arrival that stands for somebody, by its key.
   keyed =
-    seen: ms:
+    alike: seen: ms:
     map (m: {
-      name = occurrenceIn seen m;
+      name = occurrenceIn alike seen m;
       value = { inherit (m) id carry; };
     }) (builtins.filter (m: m ? at) ms);
   farOf = ks: builtins.listToAttrs (builtins.filter (k: k.name != k.value.id) ks);
   keysOf =
     ks: ms: if ks == [ ] then ids ms else map (k: k.name) ks ++ ids (builtins.filter (m: !(m ? at)) ms);
-  # What the scope knows once `came` arrived under the keys `ks`.
-  knownWith = before: ks: came: {
-    far = farOf ks // before.far;
-    split = before.split ++ builtins.filter (m: m ? barred || m ? wider) came;
-  };
+  # What the scope knows once `came` arrived. `told`: what was asked of them (`askedOf`); `visits`: their keys under a
+  # cut.
+  knownWith =
+    before: told: visits: came:
+    (if told == null then before else told.below)
+    // {
+      far = farOf (if visits != null then visits else told.keys or [ ]) // before.far;
+      split = before.split ++ builtins.filter (m: m ? barred || m ? wider) came;
+    };
 
   # ── several definitions ──
   # The parts of an aspect at a meet, as one occurrence holds them (`q.held`). `bare`: the part without its list.
@@ -160,6 +189,158 @@ let
       ${if loses then "barred" else null} = true;
       ${if loses then "bare" else null} = bare x.q;
     };
+
+  # ── whether who asked matters below ──
+  # what an aspect can read of its context, asked of the aspect alone
+  readsAt = builtins.mapAttrs (
+    a: v:
+    if v ? fragments then
+      readsFor v
+    else
+      GT.derivedReads cnf (if cnf.nodeKinds == null then suppliedNames.names else { }) (guardValue a)
+  ) (prelude.filterAttrs (_: mintable) core.walkNodeData);
+  mattersAt = n: x: x ? guard || builtins.any (k: !(sc.${n}.sources ? ${k})) (readsAt.${x} or [ "" ]);
+  # One look-ahead for both walks. `qs` are arrivals `{ m; … }` that stand for somebody; `keyOf` names what is asked
+  # about (the instance, or the instance and the set of its visit). It is asked once such a one has a second
+  # occurrence: from the first on through what it leads to, up to the first aspect that can read a name the scope
+  # does not hold, a function in a static list or an inner part, and back from there, so that a cycle is asked once.
+  # `onward q v` is what the walk itself does at the vertex `v`: `{ ends; next; }`, and its record `holder` where the
+  # walk can use it again. `alike.<key>` is the key of the occurrence that stands for all, `""` where none does. What
+  # was made on the way is kept for the walk (`made`, `first`, `shared`), so that nothing is applied twice.
+  lookAhead =
+    {
+      seen,
+      known,
+      keyOf,
+      onward,
+    }:
+    qs:
+    let
+      open = builtins.groupBy keyOf (builtins.filter (q: !(known.alike ? ${keyOf q})) qs);
+      firstOnes = builtins.mapAttrs (key: qs: known.once.${key} or (builtins.head qs)) open;
+      twice = builtins.filter (key: builtins.any (q: q.m.at != firstOnes.${key}.m.at) open.${key}) (
+        builtins.attrNames open
+      );
+      nodeOf =
+        q:
+        let
+          inherit (q) m;
+          v = (seen.${m.id} or m) // {
+            inherit (m) at carry;
+          };
+          key = keyOf q;
+          told = known.alike.${key} or null;
+          on = onward q v;
+          ends = if told != null then told == "" else v.parts != [ ] || on.ends;
+        in
+        {
+          inherit
+            key
+            m
+            told
+            ends
+            on
+            ;
+          next =
+            if told != null || ends then
+              [ ]
+            else
+              map nodeOf (builtins.filter (c: c.m ? at && leadsOn (seen.${c.m.id} or c.m)) on.next);
+        };
+      region = builtins.genericClosure {
+        startSet = map (key: nodeOf firstOnes.${key}) twice;
+        operator = x: x.next;
+      };
+      # back from those that end
+      into = builtins.groupBy (e: e.to) (
+        builtins.concatMap (
+          x:
+          map (c: {
+            to = c.key;
+            inherit (x) key;
+          }) x.next
+        ) region
+      );
+      matter = set (
+        map (x: x.key) (
+          builtins.genericClosure {
+            startSet = map (x: { inherit (x) key; }) (builtins.filter (x: x.ends) region);
+            operator = x: into.${x.key} or [ ];
+          }
+        )
+      );
+      asked = builtins.filter (x: x.told == null) region;
+      reached = builtins.concatMap (x: map (c: c.m) x.next) region;
+    in
+    if open == { } then
+      known
+    else if twice == [ ] then
+      known // { once = known.once // firstOnes; }
+    else
+      known
+      // {
+        once = known.once // firstOnes;
+        alike =
+          known.alike
+          // by (x: {
+            name = x.key;
+            value = if matter ? ${x.key} then "" else x.m.at;
+          }) asked;
+        made =
+          known.made
+          // by (x: {
+            name = x.m.at;
+            value = x.on.holder;
+          }) (builtins.filter (x: x.on ? holder) asked);
+        first =
+          known.first
+          // by (m: {
+            name = m.id;
+            value = m;
+          }) reached;
+        # by aspect: all of them read only what the scope holds
+        shared =
+          known.shared
+          //
+            by
+              (m: {
+                name = m.aspect;
+                value = m;
+              })
+              (
+                builtins.filter (m: !(defsOf ? ${m.aspect}) && !((guardValue m.aspect) ? writtenAtClassKey)) reached
+              );
+      };
+  # The look-ahead of a pass without a cut: what it found, and the keys of what came. `holderOf known key v`: what the
+  # walk makes of the vertex `v`. `null` where nothing that came stands for anybody.
+  askedOf =
+    n: known: seen: holderOf: came:
+    let
+      on = listed came;
+      below = lookAhead {
+        inherit seen known;
+        keyOf = q: q.m.id;
+        onward =
+          q: v:
+          let
+            holder = holderOf known q.m.at v;
+          in
+          {
+            inherit holder;
+            ends = !(v.clear or true) || builtins.any (mattersAt n) (v.params ++ v.statics);
+            next = map (m: { inherit m; }) (
+              listed (holder.direct ++ builtins.concatMap (r: r.value.mints) holder.exits)
+            );
+          };
+      } (map (m: { inherit m; }) (builtins.filter (m: m ? at && leadsOn seen.${m.id}) on));
+    in
+    if !(builtins.any (m: m ? at) came) then
+      null
+    else
+      {
+        inherit below;
+        keys = keyed below.alike seen on;
+      };
 
   # ── read side by side ──
   # the aspects that an occurrence of the vertex `v` asked for: all that it lists, unless a cut took some away
@@ -299,6 +480,7 @@ let
 in
 {
   inherit
+    askedOf
     asksOf
     farOf
     idIn
@@ -311,6 +493,9 @@ in
     knownWith
     leadsOn
     listed
+    lookAhead
+    mattersAt
+    noOccurrence
     occAt
     occurrenceIn
     openAt
