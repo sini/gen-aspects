@@ -172,7 +172,8 @@ in
   };
 
   # Where a piece ranks, at any depth of the merge, the pieces are ranked here and the other aspect keeps its mark.
-  # RED the merge left to the host: the forced rows lose `y`.
+  # RED the merge left to the host: the forced rows lose `y`. RED the pieces folded as they are written: `below`
+  # and `belowOrder` lose it.
   flake.tests.whole-class-priority.test-a-merge-with-a-priority-ranks-its-pieces-and-ends = {
     expr = lib.mapAttrs (_: body: both list (_: body)) {
       forced = M.mkMerge [
@@ -190,6 +191,24 @@ in
       switchedOff = M.mkMerge [
         (M.mkIf false (M.mkForce { l = [ "a" ]; }))
         { l = [ "b" ]; }
+      ];
+      # a priority below a piece's own ranks nothing here and goes no further
+      below = M.mkMerge [
+        (M.mkForce (
+          M.mkMerge [
+            (M.mkForce { l = [ "a" ]; })
+            { l = [ "b" ]; }
+          ]
+        ))
+        { l = [ "c" ]; }
+      ];
+      belowOrder = M.mkMerge [
+        (M.mkBefore (M.mkForce { l = [ "a" ]; }))
+        { l = [ "c" ]; }
+      ];
+      offBelow = M.mkMerge [
+        (M.mkForce (M.mkIf false { l = [ "a" ]; }))
+        { l = [ "c" ]; }
       ];
       forcedMerge = M.mkForce (
         M.mkMerge [
@@ -215,6 +234,16 @@ in
         "b"
         "y"
       ];
+      below = same [
+        "a"
+        "y"
+      ];
+      belowOrder = same [
+        "a"
+        "c"
+        "y"
+      ];
+      offBelow = same [ "y" ];
       forcedMerge = same [
         "a"
         "b"

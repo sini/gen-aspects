@@ -24,9 +24,32 @@ let
     );
   # nixpkgs takes no property for a module, so a merge that stood under one is the module's `config`.
   asModule = v: if v ? _type && v._type == "merge" then { config = v; } else v;
+  # The pieces of a merge ranked through the class option type. A piece ranks by its outermost priority, and what stands
+  # below that one is settled first, so that no priority of a piece goes on to the host.
   foldClass =
     at: file: value:
-    merge.mergeDefs at types.classContentType [ { inherit file value; } ];
+    merge.mergeDefs at types.classContentType [
+      {
+        inherit file;
+        value = pieces at file value;
+      }
+    ];
+  pieces =
+    at: file: v:
+    if !(v ? _type) then
+      v
+    else if v._type == "if" then
+      v // { content = pieces at file v.content; }
+    else if v._type == "merge" then
+      v // { contents = map (pieces at file) v.contents; }
+    else if v._type == "override" || v._type == "order" then
+      let
+        content = asModule (withoutRank at file v.content);
+      in
+      # a piece whose content is switched off defines the class still, with nothing in it
+      v // { content = if content == null && v.content != null then { } else content; }
+    else
+      v;
 
   # classContentsOf inList classes entry : what a deliverer reads of an applied entry, for each of `classes` that it
   # has. True or false as `hasClassContent`, and for a class value that says a priority this record:
@@ -54,7 +77,7 @@ let
       v.__classPriority
     else if v ? _type && ranks v then
       {
-        module = asModule (withoutRank k v);
+        module = asModule (withoutRank [ k ] "<unknown-file>" v);
         priority = classFunctions.rankIn k { value.${k} = v; };
         madeBy = null;
       }
@@ -63,12 +86,12 @@ let
   # A condition stays unread over a plain body, which is the host's to read. Over anything else it is decided here: a
   # module's `imports` or `config`, a function and null cannot stand under one.
   withoutRank =
-    k: v:
+    at: file: v:
     if !(v ? _type) then
       v
     else if v._type == "if" && ranks v.content then
       let
-        content = withoutRank k v.content;
+        content = withoutRank at file v.content;
       in
       if
         content ? _type
@@ -84,9 +107,9 @@ let
       else
         throw "‘mkIf’ called with a non-Boolean condition"
     else if v._type == "override" || v._type == "order" then
-      withoutRank k v.content
+      withoutRank at file v.content
     else if v._type == "merge" && builtins.any ranks v.contents then
-      foldClass [ k ] "<unknown-file>" v
+      foldClass at file v
     else
       v;
 
