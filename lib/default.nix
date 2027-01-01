@@ -19,8 +19,7 @@ let
   # them for the shape the aspect type IS: a freeform `merge.submodule` (`aspectSubmoduleAt`), whose
   # tree holds `_module` and `_freeformOptions` beside the declared options. The cnf door refuses a
   # keySemantics key naming one (den-hoag-jbddy). Plain data: no submodule is evaluated to read it.
-  engineOptionNames = merge.engineOptionNames.freeformSubmodule;
-  cnfDoor = cnfModule.cnfDoor engineOptionNames;
+  cnfDoor = cnfModule.cnfDoor merge.engineOptionNames.freeformSubmodule;
   types = import ./types.nix {
     inherit
       cnfDoor
@@ -52,7 +51,6 @@ let
   # THE WALK, built once (lib/walk.nix) over the type's typed-value test, so `flatten` and
   # `graphFacts` read one classification (ADR-0013).
   walker = (import ./walk.nix).walkWith { inherit (types) isTypedAspect; };
-  flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   factsModule = import ./facts.nix {
     inherit
       prelude
@@ -109,7 +107,12 @@ let
     inherit (types) GT;
   };
   schemaModule = import ./schema.nix {
-    inherit prelude merge cnfDoor;
+    inherit
+      prelude
+      merge
+      cnfDoor
+      aspectIdentity
+      ;
     genSchema = schema;
     inherit (types)
       canTake
@@ -121,12 +124,6 @@ let
       keyedConstruction
       constructionKey
       constructionPayload
-      ;
-    inherit (aspectIdentity)
-      aspectPath
-      pathKey
-      aspectKey
-      isMeaningfulName
       ;
   };
 in
@@ -178,7 +175,7 @@ in
   # `isGuardLeaf v` — whether an aspect value is a guard leaf (a `__guard` record): a node whose content exists only once a context is supplied. It is the membership
   # predicate `flatten` and `graphFacts` already stop at (`lib/walk.nix`), named here so a consumer
   # reading `graphFacts`' `nodeData` asks this library rather than re-deriving the shape test.
-  inherit (import ./walk.nix) isGuardLeaf;
+  isGuardLeaf = (import ./walk.nix).isGuardLeaf;
   # `isWrappedElem elem` — whether an ASPECT ELEMENT (an `includes` element) is a module-system wrapper,
   # a wrapper the aspect type never discharged: an attrset whose `_type` is exactly one of `if`, `merge`,
   # `override`, `order`. `definition` and every other `_type` answer false, as does any non-attrset. It
@@ -199,7 +196,7 @@ in
     ;
   # New API
   inherit (schemaModule) mkAspectSchema;
-  inherit flatten;
+  flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   # `graphFacts cnf aspects` →
   # `{ nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
   #   nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; }` —
