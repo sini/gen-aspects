@@ -189,6 +189,7 @@ let
     in
     {
       inherit relation plain;
+      facts = aspects.graphFacts cnf tree;
       ids = builtins.attrNames relation.instantiates;
       has = hasIn relation;
       hadIn = hasIn plain;
@@ -223,6 +224,67 @@ let
 in
 {
   flake.tests.cuts-at-a-place = {
+    test-a-root-cut-can-stop-an-explicit-inline-member = {
+      expr =
+        let
+          part = inc [ "x" ];
+          program = {
+            tree = {
+              r = inc [
+                part
+                part
+              ];
+              x = m "x";
+            };
+            scopes.h.members = [ "r" ];
+            cuts = _: { };
+          };
+          id = builtins.head (run program).facts.includesOf.r;
+          atRoot = program // {
+            scopes.h.members = [ id ];
+          };
+        in
+        {
+          uncut = refuses ((run atRoot).relation.byNode.h.vertices);
+          unrelated = refuses ((run (atRoot // { cuts = _: { h = [ "x" ]; }; })).stopped "h");
+          stopped = (run (atRoot // { cuts = _: { h = [ id ]; }; })).stopped "h" == { "" = [ id ]; };
+          atThePlace = (run (program // { cuts = _: { h."r/includes/0" = [ "x" ]; }; })).stopped "h";
+        };
+      expected = {
+        uncut = true;
+        unrelated = true;
+        stopped = true;
+        atThePlace."r/includes/0" = [ "x" ];
+      };
+    };
+    test-a-placed-guard-is-a-cut-target-even-when-unreached = {
+      expr =
+        let
+          program = {
+            tree = {
+              r = inc [ (guard pred.always (inc [ "x" ])) ];
+              x = m "x";
+            };
+            scopes.h.members = [ "r" ];
+            cuts = _: { };
+          };
+          uncut = run program;
+          id = builtins.head uncut.facts.includesOf.r;
+          cutGuard = program // {
+            cuts = _: { h = [ id ]; };
+          };
+        in
+        {
+          reached = uncut.relation.byNode.h.reaches.${id} != [ ];
+          stopped = (run cutGuard).stopped "h" == { r = [ id ]; };
+          idle = (run (cutGuard // { scopes.h.members = [ "x" ]; })).stopped "h";
+        };
+      expected = {
+        reached = true;
+        stopped = true;
+        idle = { };
+      };
+    };
     test-each-program-in-both-orders = {
       expr = builtins.mapAttrs (
         _: f:

@@ -333,6 +333,10 @@ in
       inlineIds =
         builtins.filter (i: builtins.match "c/includes/.*" i != null)
           (aspects.graphFacts cnf (treeWith [ ])).nodes;
+      inline = builtins.head (aspects.graphFacts cnf (treeWith [ ])).includesOf.c;
+      inlineRefusal =
+        door: position: id:
+        "${door}, position ${toString position}: '${id}' is an inline content id. Use the holder and its merged include positions as the cut's place, for example `cuts.h.\"r/includes/0\" = [ \"x\" ];`.";
       placed =
         msg: place: said "gen-aspects.instancesFor (`cuts.h`): ${msg}" { env.cuts.h.${place} = [ "x" ]; };
       noPlace =
@@ -344,6 +348,8 @@ in
           env ? {
             cuts = { };
           },
+          members ? [ "a" ],
+          peers ? { },
         }:
         aspects.instancesFor cnf (treeWith without)
           (
@@ -353,12 +359,15 @@ in
             }
             // env
           )
-          {
-            h = {
-              members = [ "a" ];
-              sources = { };
-            };
-          };
+          (
+            {
+              h = {
+                inherit members;
+                sources = { };
+              };
+            }
+            // peers
+          );
       said = msg: args: {
         expr = builtins.deepSeq (relation args).cut.h.decided null;
         expectedError = {
@@ -403,6 +412,59 @@ in
         said
           "gen-aspects.instancesFor (`cuts.h`): 'nowhere' is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
           { env.cuts.h = [ "nowhere" ]; };
+      test-an-inline-content-id-is-refused =
+        said (inlineRefusal "gen-aspects.instancesFor (`cuts.h`)" 0 inline)
+          {
+            members = [ "c" ];
+            env.cuts.h = [ inline ];
+          };
+      test-an-inline-content-id-beside-a-node-is-refused =
+        said (inlineRefusal "gen-aspects.instancesFor (`cuts.h`)" 1 inline)
+          {
+            members = [ "c" ];
+            env.cuts.h = [
+              "x"
+              inline
+              inline
+            ];
+          };
+      test-a-peers-inline-member-does-not-make-it-a-target =
+        said (inlineRefusal "gen-aspects.instancesFor (`cuts.h`)" 0 inline)
+          {
+            members = [ "c" ];
+            env.cuts = {
+              h = [ inline ];
+              k = throw "opened peer cuts";
+            };
+            peers.k = {
+              members = [ inline ];
+              sources = { };
+            };
+          };
+      test-an-inline-member-is-only-a-target-at-the-root =
+        said (inlineRefusal "gen-aspects.instancesFor (`cuts.h`, at 'c')" 0 inline)
+          {
+            members = [
+              "c"
+              inline
+            ];
+            env.cuts.h = {
+              "" = [ inline ];
+              c = [ inline ];
+            };
+          };
+      test-a-nested-inline-content-id-is-refused =
+        let
+          id = builtins.head (builtins.filter (id: id != inline) inlineIds);
+        in
+        said (inlineRefusal "gen-aspects.instancesFor (`cuts.h`)" 0 id) {
+          members = [ "c" ];
+          env.cuts.h = [ id ];
+        };
+      test-a-misspelt-inline-id-is-unknown =
+        said
+          "gen-aspects.instancesFor (`cuts.h`): '${inline}!' is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
+          { env.cuts.h = [ "${inline}!" ]; };
       test-a-scopes-list-is-a-list =
         said "gen-aspects.instancesFor (`cuts.h`): must be a list of facts ids, not a string."
           { env.cuts.h = "x"; };

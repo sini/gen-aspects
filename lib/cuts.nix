@@ -79,7 +79,16 @@ let
       door = "${rdoor} (`cuts.${n}`${if builtins.isAttrs said then ", at '${place}'" else ""})";
       list = if builtins.isAttrs said then said.${place} or [ ] else said;
       unknown = builtins.filter (
-        m: !(builtins.isString m && (core.walkNodeData ? ${m} || nodeData ? ${m}))
+        m:
+        !(
+          builtins.isString m
+          && (
+            core.walkNodeData ? ${m}
+            ||
+              nodeData ? ${m}
+              && (core.facts.placedGuards ? ${m} || place == "" && builtins.elem m sc.${n}.members)
+          )
+        )
       ) list;
       m = builtins.head unknown;
     in
@@ -92,9 +101,12 @@ let
     else if !(builtins.isList list) then
       throw "${door}: must be a list of facts ids, not a ${builtins.typeOf list}."
     else if unknown != [ ] then
-      throw "${door}: ${
-        if builtins.isString m then "'${m}'" else "a value of type ${builtins.typeOf m}"
-      } is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
+      if builtins.isString m && nodeData ? ${m} then
+        throw "${door}, position ${toString (prelude.indexOf list m)}: '${m}' is an inline content id. Use the holder and its merged include positions as the cut's place, for example `cuts.${n}.\"r/includes/0\" = [ \"x\" ];`."
+      else
+        throw "${door}: ${
+          if builtins.isString m then "'${m}'" else "a value of type ${builtins.typeOf m}"
+        } is not a node of this tree; a cut is a `graphFacts` node id, as a member is (resolve a local key through `nodeIdOf`)."
     else
       set list;
   isInstanceId = id: builtins.match "aspect-instance:[0-9a-f]{64}" id != null;
