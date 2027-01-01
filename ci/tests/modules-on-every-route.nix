@@ -1274,6 +1274,255 @@ in
           };
         };
     };
+    # A priority on a whole class ends at its aspect, also where a module says it: it ranks against what the aspect itself and
+    # its pens say, and the other aspect at the same desk stands beside it. Read as a deliverer reads it, all in one evaluation.
+    test-a-module-s-class-priority-ends-at-the-aspect =
+      let
+        at =
+          f: defs:
+          tried (
+            let
+              row = rowAt "d" {
+                modules = [ ({ name, config, ... }: { config = mkIf (name == "a") (f config); }) ];
+                defs = {
+                  x = [
+                    (on {
+                      includes = [
+                        "a"
+                        "y"
+                      ];
+                    })
+                  ];
+                  a = defs;
+                  y = [ (on (m "y")) ];
+                };
+              };
+              said =
+                i:
+                let
+                  inherit (row.vertices.${i}) entry;
+                  c = (aspects.classContentsOf false { T = null; } entry).T or false;
+                in
+                if c == false || row.outranked.T or { } ? ${i} then
+                  [ ]
+                else if c == true then
+                  [ entry.T ]
+                else
+                  (if c.module != null then [ c.module ] else [ ]);
+            in
+            sort (
+              (genMerge.evalModuleTree { } (
+                [
+                  {
+                    options.marks = mkOption {
+                      type = types.listOf types.str;
+                      default = [ ];
+                    };
+                  }
+                ]
+                ++ concatMap said (attrNames row.vertices)
+              )).config.marks
+            )
+          );
+        forced = x: { T = mkForce { marks = [ x ]; }; };
+        u = { pen, ... }: m pen;
+        shapes = {
+          guard = [ (on (m "p")) ];
+          function = [ (perDesk (m "p")) ];
+          two = [
+            (on (m "p"))
+            (perDesk (m "q"))
+          ];
+          forced = [ (on (forced "p")) ];
+          default = [ (perDesk { T = mkDefault { marks = [ "p" ]; }; }) ];
+          pens = [ u ];
+          penForces = [
+            ({ pen, ... }: { T = (if pen == "p0" then mkForce else (x: x)) { marks = [ pen ]; }; })
+          ];
+          held = [
+            (on (m "p"))
+            u
+          ];
+          heldForces = [
+            (on (forced "p"))
+            u
+          ];
+          penForcesBeside = [
+            (on (m "p"))
+            ({ pen, ... }: { T = (if pen == "p0" then mkForce else (x: x)) { marks = [ pen ]; }; })
+          ];
+        };
+        module = priority: _: { T = priority { marks = [ "am" ]; }; };
+        differs = pen: m pen // { description = if pen == "p0" then "Z" else "n"; };
+        forZ = c: {
+          T = mkIf (c.description == "Z") (mkForce {
+            marks = [ "am" ];
+          });
+        };
+      in
+      {
+        expr = {
+          plain = builtins.mapAttrs (_: at (module (x: x))) shapes;
+          forced = builtins.mapAttrs (_: at (module mkForce)) shapes;
+          default = builtins.mapAttrs (_: at (module mkDefault)) shapes;
+          # for users who differ: forced for one alone it is refused, and for both it stands
+          forOne = at forZ [ ({ pen, ... }: differs pen) ];
+          forOneBeside = at forZ [
+            (on (m "p"))
+            ({ pen, ... }: differs pen)
+          ];
+          forEach = at forZ [
+            (on (m "p"))
+            ({ pen, ... }: m pen // { description = "Z"; })
+          ];
+        };
+        expected = {
+          plain = {
+            guard = [
+              "am"
+              "p"
+              "y"
+            ];
+            function = [
+              "am"
+              "p"
+              "y"
+            ];
+            two = [
+              "am"
+              "p"
+              "q"
+              "y"
+            ];
+            forced = [
+              "p"
+              "y"
+            ];
+            default = [
+              "am"
+              "y"
+            ];
+            pens = [
+              "am"
+              "p0"
+              "p1"
+              "y"
+            ];
+            penForces = [
+              "p0"
+              "y"
+            ];
+            held = [
+              "am"
+              "p"
+              "p0"
+              "p1"
+              "y"
+            ];
+            heldForces = [
+              "p"
+              "y"
+            ];
+            penForcesBeside = [
+              "p0"
+              "y"
+            ];
+          };
+          forced = {
+            forced = [
+              "am"
+              "p"
+              "y"
+            ];
+            penForces = [
+              "am"
+              "p0"
+              "y"
+            ];
+            heldForces = [
+              "am"
+              "p"
+              "y"
+            ];
+            penForcesBeside = [
+              "am"
+              "p0"
+              "y"
+            ];
+          }
+          // builtins.listToAttrs (
+            map
+              (name: {
+                inherit name;
+                value = [
+                  "am"
+                  "y"
+                ];
+              })
+              [
+                "guard"
+                "function"
+                "two"
+                "default"
+                "pens"
+                "held"
+              ]
+          );
+          default = {
+            guard = [
+              "p"
+              "y"
+            ];
+            function = [
+              "p"
+              "y"
+            ];
+            two = [
+              "p"
+              "q"
+              "y"
+            ];
+            forced = [
+              "p"
+              "y"
+            ];
+            default = [
+              "am"
+              "p"
+              "y"
+            ];
+            pens = [
+              "p0"
+              "p1"
+              "y"
+            ];
+            penForces = [
+              "p0"
+              "y"
+            ];
+            held = [
+              "p"
+              "p0"
+              "p1"
+              "y"
+            ];
+            heldForces = [
+              "p"
+              "y"
+            ];
+            penForcesBeside = [
+              "p0"
+              "y"
+            ];
+          };
+          forOne = "refused";
+          forOneBeside = "refused";
+          forEach = [
+            "am"
+            "y"
+          ];
+        };
+      };
     # A key that nobody declared is asked about for each pen too.
     test-an-undeclared-key-for-each-pen = {
       expr =

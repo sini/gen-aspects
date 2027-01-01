@@ -1847,7 +1847,7 @@ let
               a = target.key or target;
             in
             oncePerReader n {
-              id = if target ? guard then aspectId origin value else walkIds.${a} or aspectIdOf.${a};
+              id = if target ? guard then types.aspectId origin value else walkIds.${a} or aspectIdOf.${a};
               inherit value;
               entities = map (m: m.fired.t) (forWhom mintOne target value sc.${n});
               build = as: mintPart a (as // (if target ? guard then { placed = true; } else { }));
