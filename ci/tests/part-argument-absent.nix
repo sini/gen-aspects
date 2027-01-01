@@ -196,7 +196,125 @@ let
   elsewhere.others."elsewhere:${builtins.hashString "sha256" "x"}".class = "x";
 in
 {
+  flake.tests.retained-class-function =
+    let
+      inherit (genMerge)
+        mkForce
+        mkDefault
+        mkOverride
+        mkMerge
+        mkIf
+        ;
+      lists = {
+        force = mkForce;
+        strong = mkOverride 75;
+        mergedForce = xs: mkMerge [ (mkIf true (mkForce xs)) ];
+        default = mkDefault;
+        weak = mkOverride 120;
+        conditionalDefault = xs: mkIf true (mkMerge [ (mkDefault xs) ]);
+        equal = mkOverride 100;
+      };
+      classes = {
+        plain = x: x;
+        conditional = mkIf true;
+        merge = x: mkMerge [ x ];
+      };
+      # The loader retains the lift beside the list and leaves the empty class value under its wrapper.
+      read =
+        list: class:
+        let
+          r = received {
+            at = [ "ann" ];
+            fns = {
+              shared = { host, ... }: { classOne.marks = [ "shared" ]; };
+              listed = { user, ... }: { classOne.marks = [ "list-${user}" ]; };
+              lifted = { user, ... }: {
+                classOne =
+                  if class == "conditional" then
+                    mkIf true { marks = [ "class-${user}" ]; }
+                  else
+                    { marks = [ "class-${user}" ]; };
+              };
+            };
+            definitions = nodes: [
+              {
+                part = {
+                  classOne = classes.${class} { };
+                  includes = genMerge.liftedMerge true (list [ nodes.listed ]) [
+                    (nodes.lifted // { writtenAtClassKey = "classOne"; })
+                  ];
+                };
+              }
+              { part = nodes.shared; }
+            ];
+          };
+        in
+        r.ann;
+      cell = priority: class: {
+        name = "test-${priority}-${class}";
+        value = {
+          expr = read lists.${priority} class;
+          expected = [
+            "class-ann"
+            "list-ann"
+            "shared"
+          ];
+        };
+      };
+    in
+    builtins.listToAttrs (
+      builtins.concatMap (priority: map (cell priority) (builtins.attrNames classes)) (
+        builtins.attrNames lists
+      )
+    );
+
   flake.tests.part-argument-absent = {
+    test-retained-class-with-and-without-a-list =
+      let
+        ask =
+          forced:
+          received {
+            at = [
+              "ann"
+              "bob"
+            ];
+            fns.shared = { user, ... }: mark user;
+            fns.lifted = atClass ({ guest, ... }: { marks = [ guest ]; });
+            extraNodes.bound = {
+              key = "guest";
+              parent = "ann";
+            };
+            definitions =
+              nodes:
+              [
+                {
+                  part.includes = genMerge.liftedMerge forced (if forced then genMerge.mkForce [ ] else [ ]) [
+                    (nodes.lifted // (if forced then { } else { writtenAlone = true; }))
+                  ];
+                }
+                { part = nodes.shared; }
+              ]
+              ++ (if forced then [ { part.includes = [ (throw "losing list element") ]; } ] else [ ]);
+          };
+        expected = {
+          ann = [
+            "ann"
+            "bound"
+          ];
+          bob = [ "bob" ];
+        };
+      in
+      {
+        expr = map ask [
+          false
+          true
+        ];
+        expected = [
+          expected
+          expected
+        ];
+      };
+
     # RED (absent under a declared set is FALSE, whosever name it is): every row reads as `nothing`, the
     # static marks beside the function delivered and the function lost.
     test-a-name-of-the-library-nobody-supplies-is-refused = {
