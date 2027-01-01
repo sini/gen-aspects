@@ -786,10 +786,6 @@ rec {
           let
             sites = suppliedSites id at r.target r.given;
             registered = walkNodeData.${r.target};
-            shape = s: [
-              s.kind
-              (s.target or (s.ref or null))
-            ];
           in
           if cutKeys == [ ] && withSupplied == true then
             r // { inherit sites; }
@@ -800,7 +796,7 @@ rec {
               edited =
                 if
                   builtins.attrNames r.given != builtins.attrNames registered
-                  || map shape sites != map shape localSites.${r.target}
+                  || lookOf r.given sites != lookOf registered localSites.${r.target}
                 then
                   editedRefusal id at r.target (
                     if cutKeys == [ ] then
@@ -815,6 +811,23 @@ rec {
             }
         else
           r;
+      # What an aspect's list looks like, for two values of one aspect: where each include leads, and of content the key it was
+      # written under. The id of a named value is its class's, which every list of the tree is asked for.
+      lookOf =
+        entry: sites:
+        prelude.imap0 (
+          i: s:
+          if s.kind == "content" then
+            [
+              s.kind
+              ((builtins.elemAt entry.includes i).key or null)
+            ]
+          else
+            [
+              s.kind
+              (s.target or (s.ref or null))
+            ]
+        ) sites;
       editedRefusal =
         holder: at: target: why:
         throw (
@@ -856,7 +869,18 @@ rec {
             else
               elem;
         in
-        sitesOfEntryAt target target (given // { includes = prelude.imap0 unsupported elems; });
+        # Classified by its own records, as a declaration's list is: the index of every list would open them all.
+        if isGuardLeaf given then
+          sitesOfEntryAt target target given
+        else
+          let
+            listed = prelude.imap0 unsupported elems;
+          in
+          sitesOf (static.recIndex (recordsOf target (given // { includes = listed; }))) false target true
+            target
+            [
+            ]
+            listed;
       # An anonymous node's identifier (7gp66 OQ4 (b′): an injective rendering of its declaration key,
       # never the mint). Typed content: the key the type wrote from the inclusion site's declaration
       # address (`types.nix` `unnamedSite`), so one writer. Key-less content (an applied body, a raw
@@ -1938,6 +1962,7 @@ rec {
         walkNodeData
         declarationSites
         suppliedSites
+        lookOf
         localSites
         localTargets
         targetsIn

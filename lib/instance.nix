@@ -967,11 +967,7 @@ let
               localsWith true x.sites;
           entry = key: x: x.given or (core.walkNodeData.${key} or nodeData.${key});
           shape =
-            key: x:
-            map (site: [
-              site.kind
-              (site.target or (site.ref or null))
-            ]) (x.sites or (core.walkSitesOf.${key} or includeSitesOf.${key}));
+            key: x: core.lookOf (entry key x) (x.sites or (core.localSites.${key} or includeSitesOf.${key}));
           visit =
             source: prefix: replay: state: x:
             let
