@@ -15,6 +15,20 @@ let
   strongerOf = acc: p: if acc == null || p != null && p < acc then p else acc;
   least = builtins.foldl' strongerOf null;
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
+  # Inspect selected definitions only, without entering a module body.
+  hasDefinition =
+    v:
+    let
+      t = typeOf v;
+    in
+    if t == "if" then
+      v.condition && hasDefinition v.content
+    else if t == "merge" then
+      builtins.any hasDefinition v.contents
+    else if t == "override" || t == "order" then
+      hasDefinition v.content
+    else
+      v != null;
   # The priority at which a value defines its key, null where it does not.
   priorityOf =
     v:
@@ -28,6 +42,19 @@ let
       v.priority
     else
       100;
+  activeAt =
+    priority: v:
+    let
+      t = typeOf v;
+    in
+    if t == "if" then
+      v.condition && activeAt priority v.content
+    else if t == "merge" then
+      builtins.any (activeAt priority) v.contents
+    else if t == "override" then
+      v.priority == priority && hasDefinition v.content
+    else
+      priority == 100;
   isForced = p: p != null && p < 100;
   # The lifted elements of a value of `includes`, under its conditions.
   liftedIn =
@@ -119,6 +146,7 @@ in
 rec {
   inherit
     classOf
+    hasDefinition
     isForced
     liftedIn
     strongerOf
@@ -153,7 +181,12 @@ rec {
     defs: at: type: ds:
     merge.mergeDefs at type (
       ranked (
-        k: isForced (least (map (d: if d.value ? ${k} then priorityOf d.value.${k} else null) defs))
+        k:
+        let
+          values = builtins.catAttrs k (map (d: d.value) defs);
+          priority = least (map priorityOf values);
+        in
+        isForced priority && builtins.any (activeAt priority) values
       ) ds
     );
   # The list as it is served. Where nothing is lifted it is the plain merge.

@@ -23,17 +23,18 @@ let
     marked = false;
     bindings = { };
   };
-  containment = builtins.mapAttrs (n: f: f n) {
+  allContainment = builtins.mapAttrs (n: f: f n) {
     d = entity "desk" null;
     p0 = entity "pen" "d";
     p1 = entity "pen" "d";
+    p2 = entity "pen" "d";
   };
   chain =
-    n:
+    containment: n:
     let
       e = containment.${n};
     in
-    (if e.parent == null then { } else chain e.parent) // { ${e.key} = e.identity; };
+    (if e.parent == null then { } else chain containment e.parent) // { ${e.key} = e.identity; };
   sort = builtins.sort builtins.lessThan;
   classMarks =
     c:
@@ -58,6 +59,8 @@ let
       members ? [ "x" ],
       cuts ? null,
       listed ? { },
+      penCount ? 2,
+      readPlain ? null,
       ...
     }@p:
     let
@@ -65,7 +68,10 @@ let
         "members"
         "cuts"
         "listed"
+        "penCount"
+        "readPlain"
       ];
+      containment = if penCount == 2 then removeAttrs allContainment [ "p2" ] else allContainment;
       sites = builtins.listToAttrs (
         concatMap (
           a:
@@ -141,11 +147,35 @@ let
           (
             builtins.mapAttrs (n: _: {
               inherit members;
-              sources = chain n;
+              sources = chain containment n;
             }) containment
           );
     in
-    relation.byNode;
+    if readPlain == null then
+      relation.byNode
+    else
+      let
+        e = tree.${readPlain};
+        entry.T.marks =
+          (genMerge.evalModuleTree { } [
+            {
+              options.marks = genMerge.mkOption {
+                type = genMerge.types.listOf genMerge.types.str;
+                default = [ ];
+              };
+            }
+            e.T
+          ]).config.marks;
+      in
+      builtins.mapAttrs (
+        _: row:
+        row
+        // {
+          vertices = row.vertices // {
+            plain = { inherit entry; };
+          };
+        }
+      ) relation.byNode;
 
   m = x: { T.marks = [ x ]; };
   force = genMerge.mkForce;
@@ -396,6 +426,169 @@ in
           one-pen = one;
           one-pen-and-its-list = one;
         };
+    };
+    test-a-plain-class-ranks-independently-of-its-list = {
+      expr =
+        let
+          listed.f = at ofPen;
+          f = (doorOver listed).nodes.f // {
+            writtenAlone = true;
+          };
+          define = T: { inherit T; };
+          call =
+            order: T: includes:
+            has {
+              inherit listed;
+              readPlain = "x";
+              x = order [
+                {
+                  T = { };
+                  includes = genMerge.liftedMerge false [ ] [ f ];
+                }
+                (define T // includes)
+              ];
+            };
+          direct = x: x;
+          reverse = x: [
+            (builtins.elemAt x 1)
+            (builtins.head x)
+          ];
+          plain = {
+            marks = [ "K" ];
+          };
+          cells = order: {
+            forced = call order (force plain) { includes = force [ ]; };
+            override = call order (genMerge.mkOverride 70 plain) { };
+            weak = call order (genMerge.mkDefault plain) { };
+            equal = call order plain { };
+            wrapped = call order (genMerge.mkMerge [
+              (genMerge.mkIf false (force (throw "losing class forced")))
+              (genMerge.mkIf true (genMerge.mkOverride 70 plain))
+            ]) { };
+            disabled = call order (genMerge.mkMerge [
+              (force (genMerge.mkIf false { marks = [ (throw "disabled class forced") ]; }))
+              (genMerge.mkOverride 80 { marks = [ "J" ]; })
+            ]) { };
+            disabledOutside = call order (genMerge.mkMerge [
+              (genMerge.mkIf false (force (throw "disabled class forced")))
+              (genMerge.mkOverride 80 { marks = [ "J" ]; })
+            ]) { };
+            absent = call order (genMerge.mkMerge [
+              (genMerge.mkIf false (force (throw "losing class forced")))
+              (genMerge.mkDefault plain)
+            ]) { };
+          };
+        in
+        map cells [
+          direct
+          reverse
+        ];
+      expected =
+        let
+          winning = for [ "K" ] [ "K" ] [ "K" ];
+          both = for [ "K" "fn-p0" "fn-p1" ] [ "K" "fn-p0" ] [ "K" "fn-p1" ];
+          onlyFunction = for [ "fn-p0" "fn-p1" ] [ "fn-p0" ] [ "fn-p1" ];
+          out = {
+            forced = winning;
+            override = winning;
+            weak = onlyFunction;
+            equal = both;
+            wrapped = winning;
+            disabled = onlyFunction;
+            disabledOutside = for [ "J" ] [ "J" ] [ "J" ];
+            absent = onlyFunction;
+          };
+        in
+        [
+          out
+          out
+        ];
+    };
+    test-a-listed-class-lift-ranks-for-each-pen = {
+      expr =
+        let
+          call =
+            penCount: selected:
+            has {
+              inherit penCount;
+              x = [
+                ({ desk, ... }: { includes = [ (alone ofPen) ]; })
+                ({ pen, ... }: if selected pen then { T = force { marks = [ "K-${pen}" ]; }; } else { })
+              ];
+            };
+        in
+        builtins.concatMap
+          (
+            n:
+            map (call n) [
+              (p: p == "p0")
+              (_: true)
+              (_: false)
+            ]
+          )
+          [
+            2
+            3
+          ];
+      expected = [
+        (for [ "K-p0" "fn-p1" ] [ "K-p0" ] [ "fn-p1" ])
+        (for [ "K-p0" "K-p1" ] [ "K-p0" ] [ "K-p1" ])
+        (for [ "fn-p0" "fn-p1" ] [ "fn-p0" ] [ "fn-p1" ])
+        ((for [ "K-p0" "fn-p1" "fn-p2" ] [ "K-p0" ] [ "fn-p1" ]) // { p2 = [ "fn-p2" ]; })
+        ((for [ "K-p0" "K-p1" "K-p2" ] [ "K-p0" ] [ "K-p1" ]) // { p2 = [ "K-p2" ]; })
+        ((for [ "fn-p0" "fn-p1" "fn-p2" ] [ "fn-p0" ] [ "fn-p1" ]) // { p2 = [ "fn-p2" ]; })
+      ];
+    };
+    test-a-plain-include-may-have-a-key-named-like-the-class-marker = {
+      expr =
+        let
+          tree =
+            (mkSchemaEval {
+              modules = [
+                { config.aspects.x.includes = [ { writtenAtClassKey.description = "ordinary aspect data"; } ]; }
+              ];
+            }).config.aspects;
+        in
+        (builtins.head tree.x.includes).writtenAtClassKey.description;
+      expected = "ordinary aspect data";
+    };
+    test-the-active-class-ranks-at-the-asker = {
+      expr =
+        let
+          outcome =
+            disabled:
+            has {
+              x = [
+                ({ desk, ... }: { includes = [ (alone ofPen) ]; })
+                ({ pen, ... }: {
+                  T = genMerge.mkMerge [
+                    disabled
+                    (genMerge.mkOverride 80 { marks = [ "J-${pen}" ]; })
+                  ];
+                })
+              ];
+            };
+          poison = {
+            marks = [ (throw "disabled class payload read") ];
+          };
+        in
+        {
+          inside = outcome (force (genMerge.mkIf false poison));
+          outside = outcome (genMerge.mkIf false (force poison));
+          winning = has {
+            x = [
+              ({ desk, ... }: {
+                includes = [ (alone ({ pen, ... }: throw "losing class function was applied")) ];
+              })
+              ({ pen, ... }: { T = force { marks = [ "K-${pen}" ]; }; })
+            ];
+          };
+        };
+      expected = {
+        inside = for [ "fn-p0" "fn-p1" ] [ "fn-p0" ] [ "fn-p1" ];
+        outside = for [ "J-p0" "J-p1" ] [ "J-p0" ] [ "J-p1" ];
+        winning = for [ "K-p0" "K-p1" ] [ "K-p0" ] [ "K-p1" ];
+      };
     };
     # A cut still cuts: `x` itself, and what stands beside the function in its list.
     test-a-cut-still-cuts = {
