@@ -472,7 +472,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:14112:48384 nrFunctionCalls:10696:36672 nrPrimOpCalls:12180:41760" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:14105:48360 nrFunctionCalls:10696:36672 nrPrimOpCalls:12173:41736" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -1092,7 +1092,7 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:28328 one-guard:9392 two-guards:17736 beside:11328 beside-nested:11992; do
+          for pin in no-guard:28328 one-guard:9392 two-guards:17728 beside:11320 beside-nested:11984; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

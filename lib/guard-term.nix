@@ -959,6 +959,19 @@ let
               # one instance answers alike wherever it is reached. A guard that reads the whole context (reads
               # `null`, no declared set) always does: `probe` is a coordinate only such a guard answers.
               probe = " whole context";
+              # One written at a class key that is answered here keeps a mark for its list (lib/class-functions.nix).
+              inList = builtins.length (builtins.filter (s: s == "includes") pos) == 1;
+              marked = args.markLifted or false && inner ? writtenAtClassKey && inList;
+              mark =
+                v:
+                if marked && builtins.isAttrs v then
+                  v
+                  // {
+                    __lifted = inner.writtenAtClassKey;
+                  }
+                  // (if inner.writtenAlone or false then { writtenAlone = true; } else { })
+                else
+                  v;
               r =
                 if lacks != [ ] then
                   throw (readsNotTakenRefusal at "a function" lacks)
@@ -966,7 +979,13 @@ let
                   throw (depthRefusal at pos)
                 else
                   fireScopedAt cnf at (depth + 1) (if onRootChain then takes else null) (
-                    (if onRootChain || listed then args else removeAttrs args [ "instance" ]) // { inherit scope; }
+                    removeAttrs args (
+                      (if onRootChain then [ ] else [ "markLifted" ])
+                      ++ (if onRootChain || listed then [ ] else [ "instance" ])
+                    )
+                    // {
+                      inherit scope;
+                    }
                   ) inner;
             in
             # what every node reads alike is asked only of a part that reads past what the instance takes
@@ -1112,16 +1131,22 @@ let
               # A part fired in place has no separate vertex to supply its path.
               r
               // {
+                value = mark r.value;
                 project =
                   state:
-                  r.project (
-                    state
-                    // {
-                      path = state.path ++ (describePosition res.output pos).names;
-                      carrier = false;
-                    }
-                  );
+                  let
+                    x = r.project (
+                      state
+                      // {
+                        path = state.path ++ (describePosition res.output pos).names;
+                        carrier = false;
+                      }
+                    );
+                  in
+                  if marked then x // { value = mark x.value; } else x;
               }
+            else if marked then
+              r // { value = mark r.value; }
             else
               r;
         in

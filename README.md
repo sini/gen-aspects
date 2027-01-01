@@ -280,6 +280,9 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   asks. What one user forces or cuts counts for that user alone: if bob's definition of `tools` forces its list, ann keeps
   the host's. A cut that one definition writes holds for the lists of the others where a user asks, and not where the host
   asks: there the definitions stand apart.
+- **A function written at a class key is content of its class**, although it stands in `includes` once it is lowered. It stays
+  where another definition forces the list, and a definition that writes only such a function makes no list. It ranks at
+  its class key: who forces that key takes it away.
 - **A condition that nothing decides for one who asks is refused**, also where it is true for another one. One that is false
   for somebody changes nothing for the others.
 

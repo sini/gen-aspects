@@ -741,7 +741,15 @@ let
   # scope that cuts at places reads every plan.
   cutAtFor =
     n: asked: seen: id:
-    (asked.${id}.plan or (planIn n id (bodyOf seen.${id}))).cutAt;
+    let
+      v = seen.${id};
+      # parts that stand for those of another instance are cut where that one is
+      of = v.minted.partsOf or id;
+    in
+    if of != id then
+      (planIn n of (bodyOf (v // { id = of; }))).cutAt
+    else
+      (asked.${id}.plan or (planIn n id (bodyOf v))).cutAt;
   # The parts of the holders that arrived, led on from under every set the holder is kept with at that tuple,
   # in this pass or a later one. `inner`: what was read of them, once per holder and tuple.
   partsUnder =

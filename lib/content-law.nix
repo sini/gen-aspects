@@ -11,6 +11,7 @@
   leaf,
 }:
 let
+  classFunctions = import ./class-functions.nix { inherit prelude merge; };
   # Property discharge precedes the consumer's read of a definition's file.
   asDefinition =
     file: v:
@@ -29,7 +30,8 @@ let
   contentLaw =
     meta:
     let
-      # Nested freeform positions reverse module order at each level.
+      # Nested freeform positions reverse module order at each level. `flip` is "own" at the aspect itself, whose list is the
+      # one that is delivered; a list below a nested key is opened by nobody.
       lawAt =
         flip: loc: defs:
         if
@@ -68,7 +70,9 @@ let
                   else if kd == "class" then
                     merge.mergeDefs at classContentType ds
                   else if kd == "includes" then
-                    merge.mergeDefs at includesType (if flip then prelude.reverseList ds else ds)
+                    (if flip == "own" then classFunctions.listOf defs else merge.mergeDefs) at includesType (
+                      if flip != false then prelude.reverseList ds else ds
+                    )
                   else if kd == "cut" then
                     merge.mergeDefs at includesType ds
                   else if kd == "typed" then
@@ -118,7 +122,7 @@ let
                       }) (prelude.reverseList ds);
                     }
                   else
-                    merge.mergeDefs at (if flip then selfF else selfT) (orEmpty k (prelude.reverseList ds));
+                    merge.mergeDefs at (if flip != false then selfF else selfT) (orEmpty k (prelude.reverseList ds));
               }
             ) (prelude.unique (builtins.concatMap (d: builtins.attrNames d.value) defs))
           )
@@ -176,6 +180,6 @@ let
             if ds == [ ] then { } else lawAt flip loc ds;
         };
     in
-    lawAt true;
+    lawAt "own";
 in
 contentLaw

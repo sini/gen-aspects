@@ -78,6 +78,8 @@
 }:
 let
   inherit (import ./walk.nix) isGuardLeaf;
+  # a definition that outranks what is written without a priority (lib/class-functions.nix)
+  isForced = p: p != null && p < 100;
   door = "gen-aspects.instanceOf";
   fields = [
     "aspect"
@@ -198,6 +200,8 @@ let
         fired = applyGuardScopedCore {
           inherit context sources scope;
           ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
+          # its list keeps the functions written at a class key apart (lib/class-functions.nix)
+          ${if carrier then "markLifted" else null} = true;
           ${if shared != null then "instance" else null} = {
             takes = received;
             alike = shared formals sources;
@@ -1001,6 +1005,36 @@ let
         // {
           ${if i ? ranks then "ranks" else null} = i.ranks;
         };
+      # Of a list, the elements that are `kept`, each where it stood.
+      keptOf = kept: prelude.imap0 (i: e: if builtins.elemAt kept i then e else { });
+      # A part that loses elements of its list, all but the functions written at a class key or such a function whose
+      # key is forced, has the others beside it, as one more instance that is nothing else. They were applied with it,
+      # and what stands in them is the same part as in the whole one (`partsOf`), which stands for it where the scope
+      # has that one anyway (`wider`).
+      liftedPart =
+        a: kept: m:
+        let
+          i = m.minted;
+          entry.includes = keptOf kept i.entry.includes;
+        in
+        vertexOf a (
+          i
+          // {
+            inherit entry kept;
+            partsOf = i.id;
+            id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+              l:
+              {
+                aspect = "${i.id}/lifted/${builtins.toJSON kept}";
+                inherit (i) formals;
+              }
+              .${l}
+            );
+          }
+        ) m.tuple (core.instanceSites a entry) true { inherit (m.fired) t value loc; }
+        // {
+          wider = m;
+        };
       # `i`: the minted instance; `tuple`: the bindings it hands on; `fired`: what it was fired from.
       # The walk under cuts reads the places of a body too.
       vertexOf =
@@ -1041,7 +1075,7 @@ let
             if mayHold && sites != [ ] then
               map (partCell {
                 inherit fired tuple;
-                inherit (i) id;
+                id = i.partsOf or i.id;
                 aspect = a;
               }) (partsOf [ ] sites (i.entry.includes or [ ]))
             else
@@ -2304,25 +2338,71 @@ let
               )
               && m.entry.includes != [ ];
             barePart = q: mint { unlisted = true; } (q // { id = "${q.id}/unlisted"; }) // { inherit against; };
-          in
-          map (
-            if !ps.asOccurrence then
-              (x: if unlisted x then barePart x.q else x.m // { inherit against; })
-            else
-              let
-                held = occurrence.inOccurrence barePart against minted;
-              in
-              x:
-              if unlisted x then
-                x.m
-                // {
-                  inherit against;
-                  barred = true;
-                  bare = barePart x.q;
-                }
+            # what each part is where the others stand beside it
+            ranked =
+              if !ps.asOccurrence then
+                (x: if unlisted x then barePart x.q else x.m // { inherit against; })
               else
-                held x
-          ) minted;
+                let
+                  held = occurrence.inOccurrence barePart against minted;
+                in
+                x:
+                if unlisted x then
+                  x.m
+                  // {
+                    inherit against;
+                    barred = true;
+                    bare = barePart x.q;
+                  }
+                else
+                  held x;
+            plainly = x: x.q ? absent || x.m.ranks null == null;
+          in
+          if builtins.all plainly minted then
+            map ranked minted
+          else
+            builtins.concatMap (
+              x:
+              if plainly x then
+                [ (ranked x) ]
+              else
+                # What a part still says of its list: all but the functions at a class key is gone where the list lost,
+                # and such a function where a part that speaks for the same one forces the key.
+                let
+                  m = ranked x;
+                  lost = m.barred or false || m ? minted.unlisted;
+                  speak =
+                    if ps.asOccurrence || !(x.q.t ? levels) then
+                      minted
+                    else
+                      [ x ]
+                      ++ prelude.optional ps.heldHere here
+                      ++ builtins.concatMap (k: placed.${x.q.t.sources.${k}} or [ ]) (
+                        builtins.filter (k: !(ps.bound ? ${k})) (builtins.tail x.q.t.levels)
+                      );
+                  kept = map (k: if k == null then !lost else !(builtins.any (y: isForced (y.m.ranks k)) speak)) (
+                    x.m.ranks null
+                  );
+                in
+                if !lost && builtins.all (l: l) kept then
+                  [ m ]
+                else
+                  [
+                    (
+                      if lost then
+                        m
+                      else if ps.asOccurrence then
+                        m
+                        // {
+                          barred = true;
+                          bare = barePart x.q;
+                        }
+                      else
+                        barePart x.q
+                    )
+                  ]
+                  ++ prelude.optional (builtins.any (l: l) kept) (liftedPart a kept x.m)
+            ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
       # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands
       # for and n's tuple: what n binds is bound before any fan-out is tried, so an instance inconsistent with n's
@@ -2823,12 +2903,19 @@ let
                 ) now
               );
               byHolder = builtins.groupBy (x: x.holder) made;
+              firstOf = builtins.listToAttrs (
+                map (h: {
+                  name = h.holder;
+                  value = h.key;
+                }) now
+              );
             in
             map (
               h:
               {
                 inherit (h) key holder by;
-                made = byHolder.${h.holder} or [ ];
+                # said once for a holder, with the first of its occurrences
+                made = if firstOf.${h.holder} == h.key then byHolder.${h.holder} or [ ] else [ ];
                 # of this occurrence, those another one brought first among them
                 led = builtins.concatMap (p: p.mints) h.parts;
                 # what is owed is listed only where something is
@@ -3201,7 +3288,13 @@ let
                 loc = v.meta.loc or [ "<instance>" ];
                 file = v.meta.file or "<unknown-file>";
               } exposed.value;
-              listed = if i.unlisted or false then placed // { includes = [ ]; } else placed;
+              listed =
+                if i.unlisted or false then
+                  placed // { includes = [ ]; }
+                else if i ? partsOf then
+                  { includes = keptOf i.kept placed.includes; }
+                else
+                  placed;
             in
             {
               entry = (m.finishClass or (i.finishClass or (x: x))) listed;

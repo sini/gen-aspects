@@ -168,6 +168,7 @@ in
     expected = [
       "lib/can-take.nix"
       "lib/children.nix"
+      "lib/class-functions.nix"
       "lib/cnf.nix"
       "lib/content-law.nix"
       "lib/cuts.nix"
@@ -202,6 +203,7 @@ in
     expected = [
       "lib/can-take.nix"
       "lib/children.nix"
+      "lib/class-functions.nix"
       "lib/cnf.nix"
       "lib/content-law.nix"
       "lib/cuts.nix"

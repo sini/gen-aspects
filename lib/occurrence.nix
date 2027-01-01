@@ -463,7 +463,15 @@ let
         rec {
           edges = builtins.mapAttrs listedAs st.edges;
           inner = builtins.mapAttrs (
-            n: map (h: h // { made = map (x: x // { m = builtins.head (listedAs n [ x.m ]); }) h.made; })
+            n:
+            map (
+              h:
+              h
+              // {
+                holder = (instead.${n}.${h.holder} or { id = h.holder; }).id;
+                made = map (x: x // { m = builtins.head (listedAs n [ x.m ]); }) h.made;
+              }
+            )
           ) st.inner;
           # what is listed nowhere is no vertex
           seen =

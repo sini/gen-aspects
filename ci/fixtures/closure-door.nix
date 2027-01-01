@@ -6,7 +6,8 @@
 # condition asks for the first names and those of the second without a default, as the real door's does.
 # The closures go back in `scope`. An element `{ writtenAtClassKey = <class>; fn = <function>; }` stands for a
 # function written at that class key, which the real door moves into `includes` under that mark: a function
-# of its coordinates (every formal but `config`) that returns the class value, a module over the rest.
+# of its coordinates (every formal but `config`) that returns the class value, a module over the rest. The real door says
+# `writtenAlone` of one whose definition writes no list.
 {
   aspects,
   T,
@@ -66,9 +67,12 @@ let
       in
       l
       // {
-        output = l.output // {
-          inherit (out) writtenAtClassKey;
-        };
+        output =
+          l.output
+          // {
+            inherit (out) writtenAtClassKey;
+          }
+          // (if out ? writtenAlone then { inherit (out) writtenAlone; } else { });
       }
     else if builtins.isFunction out || out ? __functor then
       let

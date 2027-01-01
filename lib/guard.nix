@@ -55,6 +55,7 @@ let
     open = true;
   };
 
+  classFunctions = import ./class-functions.nix { inherit prelude merge; };
   contentLaw = import ./content-law.nix {
     inherit
       prelude
@@ -115,11 +116,30 @@ let
               file = builtins.elemAt files i;
             }) (builtins.length g.fragments);
             kept = builtins.filter (x: x.r.value != null) fired;
-            survivors = map (x: x.r) kept;
+            # Of each element of the merged `includes`, the class key it was written at, null for one of the list; null for
+            # all where none was. Asked where definitions compete for it (`ranks`).
+            lifted =
+              if !(builtins.any classFunctions.holdsLifted kept) then
+                null
+              else
+                let
+                  ds = builtins.concatMap (
+                    x:
+                    prelude.optional (builtins.isAttrs x.r.value && x.r.value ? includes) {
+                      file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                      value = x.r.value.includes;
+                    }
+                  ) kept;
+                in
+                map classFunctions.classOf (
+                  classFunctions.marked (builtins.filter (d: builtins.isAttrs d.value) (map (x: x.r) kept)) (
+                    loc ++ [ "includes" ]
+                  ) (merge.types.listOf merge.types.raw) ds
+                );
           in
           {
             value =
-              if survivors == [ ] then
+              if kept == [ ] then
                 null
               else
                 # The position's declared law (`contentLaw`), not a pre-merge of the content: a conflicting
@@ -145,7 +165,7 @@ let
                     }) kept
                   )
                 );
-            scope = builtins.foldl' (acc: r: acc // r.scope) args.scope survivors;
+            scope = builtins.foldl' (acc: x: acc // x.r.scope) args.scope kept;
             ${if args ? instance then "project" else null} =
               state:
               let
@@ -168,42 +188,20 @@ let
                 );
                 scope = builtins.foldl' (acc: x: acc // x.r.scope) args.scope selected;
               };
-            ${if args ? instance then "keyed" else null} = builtins.any (r: r.keyed or false) survivors;
+            ${if args ? instance then "keyed" else null} = builtins.any (x: x.r.keyed or false) kept;
             # The priority under which this instance defines `k`, null where it does not: the other
             # definitions of the aspect, which stand in instances of their own, are ranked against
-            # it (lib/instance.nix `rivals`).
+            # it (lib/instance.nix `rivals`). Asked of `null`, it says what of the merged `includes` is in no such contest
+            # (`lifted`).
             ${if ranked then "ranks" else null} =
               k:
-              let
-                least =
-                  ps:
-                  if ps == [ ] then null else builtins.foldl' (a: p: if p < a then p else a) (builtins.head ps) ps;
-                priorityOf =
-                  v:
-                  if !(builtins.isAttrs v && v ? _type) then
-                    100
-                  else if v._type == "if" then
-                    if v.condition then priorityOf v.content else null
-                  else if v._type == "merge" then
-                    least (builtins.filter (p: p != null) (map priorityOf v.contents))
-                  else if v._type == "override" then
-                    v.priority
-                  else
-                    100;
-              in
-              least (
-                builtins.concatMap (
-                  r:
-                  let
-                    # A key the definition wrote, an empty `includes` at any priority included, is a
-                    # definition; one it did not write is absent, since gen-rules' door forges no
-                    # `includes` (den-hoag-7z9yc (d)), and an empty `mkMerge` ranks as none.
-                    defines = builtins.isAttrs r.value && r.value ? ${k};
-                    p = if defines then priorityOf r.value.${k} else null;
-                  in
-                  prelude.optional (p != null) p
-                ) survivors
-              );
+              if k == null then
+                lifted
+              else
+                # A key the definition wrote, an empty `includes` at any priority included, is a definition; one it did not
+                # write is absent, since gen-rules' door forges no `includes` (den-hoag-7z9yc (d)), and an empty `mkMerge`
+                # ranks as none.
+                builtins.foldl' (acc: x: classFunctions.strongerOf acc (classFunctions.rankIn k x.r)) null kept;
           }
         else if (g.__guard or false) == true then
           let
