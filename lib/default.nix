@@ -102,6 +102,7 @@ let
     inherit (factsModule) graphCore;
     inherit (types)
       aspectId
+      instanceId
       labelEntry
       aspectType
       hasClassContent
@@ -151,9 +152,12 @@ in
     # load-bearing — it also excludes the FABRICATED EMPTY deferredModule this library never emits but
     # a directly-supplied registry can — and it answers "was this key given a defining module", never
     # "does that module carry non-vacuous fields", which would force the deferred body. See lib/types.nix.
+    # `classContentsOf inList classes entry` asks it of an applied entry's classes, and beside it what a class
+    # priority says there, for the deliverer that ranks the instances of one aspect (gen-delivery).
     structuralKeys
     keyCategory
     hasClassContent
+    classContentsOf
     ;
   # `instanceOf cnf { scope ? { }; } { aspect; context; sources; } value` → `{ id; entry; formals; scope; }` — the instance
   # mint: a guard record or carrier applied to a context is a node of its own, identified by

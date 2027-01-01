@@ -2057,11 +2057,78 @@ let
   hasClassContent =
     v: v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
 
-  # Class properties rank definitions of one aspect. Passing them to the terminal would rank unrelated aspects too.
+  # A PRIORITY ON A WHOLE CLASS RANKS WHAT ONE ASPECT SAYS OF THE CLASS, and ends there. The values below are settled here;
+  # instances of one aspect meet only at a receiver, so there its deliverer ranks them (`classContentsOf`).
+  #
+  # Whether a value says a priority or an order for the class. It opens no condition: a class in which nothing ranks is
+  # for the terminal as it is written, and its conditions may ask what the host itself came to.
+  ranks =
+    v:
+    v ? _type
+    && (
+      v._type == "override"
+      || v._type == "order"
+      || v._type == "if" && ranks v.content
+      || v._type == "merge" && builtins.any ranks v.contents
+    );
+  classFunctions = import ./class-functions.nix { inherit prelude merge; };
+  # nixpkgs takes no property for a module, so a merge that stood under one is the module's `config`.
+  asModule = v: if v ? _type && v._type == "merge" then { config = v; } else v;
+  foldClass =
+    at: file: value:
+    merge.mergeDefs at classContentType [ { inherit file value; } ];
+
+  # classContentsOf inList classes entry : what a deliverer reads of an applied entry, for each of `classes` that it
+  # has. True or false as `hasClassContent`, and for a class value that says a priority this record:
+  #   module   the value without it, null where it defines none;
+  #   priority the one it says, null where it defines none;
+  #   madeBy   `id: formals:` whether that instance is the same definition applied to other formals, null where the
+  #            entry does not say.
+  # `inList`: `entry` stands in a list of the instance's entry, and can be named content, which `labelEntry` leaves as
+  # it is written. `instancesFor` leaves the priority of an applied class on its value, as a host would read it, with
+  # the record beside it.
+  classContentsOf =
+    inList: classes: entry:
+    builtins.mapAttrs (if inList || entry ? name || entry ? key then asWritten else asLabelled) (
+      builtins.intersectAttrs classes entry
+    );
+  asLabelled =
+    _: v:
+    if v ? __classPriority then
+      v.__classPriority
+    else
+      v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
+  asWritten =
+    k: v:
+    if v ? __classPriority then
+      v.__classPriority
+    else if v ? _type && ranks v then
+      {
+        module = withoutRank k v;
+        priority = classFunctions.rankIn k { value.${k} = v; };
+        madeBy = null;
+      }
+    else
+      v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
+  withoutRank =
+    k: v:
+    if !(v ? _type) then
+      v
+    else if v._type == "if" then
+      v // { content = withoutRank k v.content; }
+    else if v._type == "override" || v._type == "order" then
+      asModule (withoutRank k v.content)
+    else if v._type == "merge" && builtins.any ranks v.contents then
+      foldClass [ k ] "<unknown-file>" v
+    else
+      v;
+
+  # labelEntry cnf published aspect value entry : the fired body `entry` of `value`, minted as `aspect`, with each class
+  # value settled and labelled in place. `published`: the instance relation's, which keeps what a class priority says.
   # Covered: the entry's own class keys and, recursively, those of its key-less unnamed plain inline
   # `includes` elements. Named content, guards, references, terms and keyed elements are as authored.
   labelEntry =
-    cnf:
+    cnf: published:
     let
       category = keyCategory cnf;
       # named content is identified by its value (its sightings join by structure), so it is left
@@ -2075,18 +2142,8 @@ let
         && (e.__guard or false) != true
         && !(e ? __bodyTerm)
         && (e.__keyRef or false) != true;
-      # Whether a piece of a `mkMerge` says a priority or an order for the class. It opens no condition: without one the
-      # merge has nothing to rank here, and its conditions are for the terminal, which may ask them of the host itself.
-      ranks =
-        v:
-        v ? _type
-        && (
-          v._type == "override"
-          || v._type == "order"
-          || v._type == "if" && ranks v.content
-          || v._type == "merge" && builtins.any ranks v.contents
-        );
-      # A property of the class definition itself ends here; what it holds is the module.
+      # A condition on the class definition is discharged where the class option would discharge it. `__said`: a value
+      # that says a priority or an order, for `ended`.
       settled =
         v:
         if !(v ? _type) then
@@ -2099,13 +2156,9 @@ let
           else
             throw "‘mkIf’ called with a non-Boolean condition"
         else if (v._type == "override" || v._type == "order") && !(v ? _file) then
-          asModule (settled v.content)
+          { __said = v; }
         else
           v;
-      # nixpkgs takes no property for a module, so a merge that stood under one is the module's `config`.
-      asModule =
-        v:
-        if v ? _type && v._type == "merge" && !(builtins.any ranks v.contents) then { config = v; } else v;
       # The module with its label. What a module function returns is inside the module: a priority there is for the
       # terminal, and `{ _file; config; }` is nixpkgs' own `loadModule` reading of it.
       label =
@@ -2132,8 +2185,47 @@ let
           }
         else
           v;
+      labelAt =
+        loc: file: k:
+        "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}";
+      # What is left of a class value once its priority has ended.
+      moduleOf =
+        loc: file: k: value:
+        let
+          v = settled value;
+        in
+        if v ? __said then
+          moduleOf loc file k v.__said.content
+        else if v ? _type && v._type == "merge" && builtins.any ranks v.contents then
+          foldClass (loc ++ [ k ]) file v
+        else
+          label (labelAt loc file k) (asModule v);
+      ended =
+        loc: file: k: aspect: e: said:
+        let
+          module =
+            if said._type == "merge" then
+              foldClass (loc ++ [ k ]) file said
+            else
+              moduleOf loc file k said.content;
+        in
+        if !published then
+          module
+        else
+          {
+            __functionArgs = { };
+            __functor = _: _: {
+              _file = labelAt loc file k;
+              config = said;
+            };
+            __classPriority = {
+              inherit module;
+              priority = classFunctions.rankIn k { value = e; };
+              madeBy = if aspect == null then null else id: formals: instanceId aspect formals == id;
+            };
+          };
       go =
-        loc: file: e:
+        aspect: loc: file: e:
         let
           cls = builtins.filter (k: category k == "class") (builtins.attrNames e);
           inc = e.includes;
@@ -2148,18 +2240,14 @@ let
               v = if e.${k} ? _type && e.${k}._type != "merge" then settled e.${k} else e.${k};
             in
             if v ? _type then
-              # folded through the class option type where one of its pieces ranks, as written where none does
               if v._type == "merge" && builtins.any ranks v.contents && !(v ? _file) then
-                merge.mergeDefs (loc ++ [ k ]) classContentType [
-                  {
-                    inherit file;
-                    value = v;
-                  }
-                ]
+                ended loc file k aspect e v
               else
                 v
-            else if builtins.isAttrs v && !(v ? _file || v ? __functor) then
+            else if builtins.isAttrs v && !(v ? _file || v ? __functor || v ? __said) then
               v // { _file = "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}"; }
+            else if v ? __said then
+              ended loc file k aspect e v.__said
             else
               label "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}" v
           )
@@ -2169,7 +2257,7 @@ let
                 includes = prelude.imap0 (
                   i: x:
                   if plain x then
-                    go (
+                    go null (
                       loc
                       ++ [
                         "includes"
@@ -2184,8 +2272,16 @@ let
               { }
           );
     in
-    { loc, file }:
-    e: if plain e then go loc file e else e;
+    aspect: value: entry:
+    if plain entry then
+      go aspect (value.meta.loc or [ "<instance>" ]) (value.meta.file or "<unknown-file>") entry
+    else
+      entry;
+
+  # The identity of an instance: the aspect, or the place in a holder, and the sources of what it was applied to.
+  instanceId =
+    aspect: formals:
+    hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
 
   # The `includes` option's declared default, ONE binding: `graphFacts` reads it for a member of a
   # directly-supplied registry, which bypasses this type and so lacks the key the type always supplies.
@@ -2729,6 +2825,8 @@ in
     canTake
     aspectId
     hasClassContent
+    classContentsOf
+    instanceId
     labelEntry
     includesDefault
     namedSegment

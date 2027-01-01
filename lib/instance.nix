@@ -72,6 +72,7 @@
   T,
   graphCore,
   aspectId,
+  instanceId,
   labelEntry,
   aspectType,
   hasClassContent,
@@ -116,7 +117,7 @@ let
     shared: cnf: supplied:
     let
       inherit (guardVocabOf cnf) applyGuardScopedCore;
-      labelled = labelEntry cnf;
+      labelled = labelEntry cnf (shared != null);
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
       # Outside it, the mint hands the guard to the firing, whose first act is the same comparison and
@@ -209,25 +210,19 @@ let
         } value;
       in
       {
-        id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
+        id = instanceId aspect formals;
         # the fired body with each class value placed and labelled in place (`labelEntry`): a class-root
         # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
         # import level added. Identity (`id`) reads none of it.
         entry =
           if cnf.closedKeys then
             (import ./closed-elements.nix { inherit prelude; }).gateFired GT cnf value (
-              labelled {
-                loc = value.meta.loc or [ "<instance>" ];
-                file = value.meta.file or "<unknown-file>";
-              } fired.value
+              labelled aspect value fired.value
             )
           else
-            labelled {
-              loc = value.meta.loc or [ "<instance>" ];
-              file = value.meta.file or "<unknown-file>";
-            } fired.value;
+            labelled aspect value fired.value;
         inherit (fired) scope;
-        inherit formals fired;
+        inherit aspect formals fired;
         ${if carrier then "ranks" else null} = fired.ranks;
       };
   instancesForRecord = prelude.door {
@@ -3327,10 +3322,7 @@ let
                 taken = m.formals;
                 carrier = v ? fragments;
               };
-              placed = labelEntry cnf {
-                loc = v.meta.loc or [ "<instance>" ];
-                file = v.meta.file or "<unknown-file>";
-              } exposed.value;
+              placed = labelEntry cnf true i.aspect v exposed.value;
               listed =
                 if i.unlisted or false then
                   (if cutting then removeAttrs placed core.cutKeys else placed) // { includes = [ ]; }
@@ -3589,6 +3581,7 @@ in
         removeAttrs (mintAt (o.scope or { }) r.aspect r.context r.sources value) [
           "ranks"
           "fired"
+          "aspect"
         ]
       )
     )

@@ -42,6 +42,11 @@ let
       default = false;
     };
   };
+  relationHosts = {
+    gm = ms: (M.evalModuleTree { } ([ { options = options M.mkOption M.types; } ] ++ ms)).config;
+    np =
+      ms: (lib.evalModules { modules = [ { options = options lib.mkOption lib.types; } ] ++ ms; }).config;
+  };
   # A host with the class value of one aspect and another aspect's mark. `body` may ask what the host came to.
   hosts = {
     gm =
@@ -82,6 +87,56 @@ let
     np = v;
   };
   list = c: builtins.sort builtins.lessThan c.l;
+  # One function of the user that forces the class, and an ordinary one, at a host with two users.
+  src = k: n: genIdentity.hashIdentity "entity" [ "name" ] (_: "${k}-${n}");
+  entity = parent: key: n: {
+    inherit parent key;
+    identity = src key n;
+    marked = false;
+    bindings = { };
+  };
+  users = [
+    "ann"
+    "bob"
+  ];
+  fanned =
+    aspects.instancesFor cnf
+      (mkSchemaEval {
+        modules = [
+          {
+            config.aspects = lib.genAttrs [ "x" "y" ] (
+              n:
+              aspects.guard (aspects.pred.has "user") {
+                classOne = (if n == "x" then M.mkForce else (v: v)) { l = [ n ]; };
+              }
+            );
+          }
+        ];
+      }).config.aspects
+      {
+        suppliers = {
+          ${src "host" "h1"}.host = "h1";
+        }
+        // lib.listToAttrs (map (u: lib.nameValuePair (src "user" u) { user = u; }) users);
+        containment = {
+          h1 = entity null "host" "h1";
+        }
+        // lib.genAttrs users (entity "h1" "user");
+        cuts = { };
+      }
+      {
+        h1 = {
+          members = [
+            "x"
+            "y"
+          ];
+          sources.host = src "host" "h1";
+        };
+      };
+  # an aspect's two instances there, in its users' order
+  idsOf = n: fanned.reaches.h1.${n};
+  entryOf = id: fanned.vertices.${id}.entry;
+  contentOf = id: (aspects.classContentsOf false { classOne = null; } (entryOf id)).classOne;
 in
 {
   # A `mkMerge` in which nothing ranks has its conditions read by the host, which may ask them of itself.
@@ -167,4 +222,83 @@ in
       ];
     };
   };
+
+  # The relation leaves the priority on the value, as a host without a deliverer reads it, and says beside it what a
+  # deliverer needs: the module without it, and which instances are of the same definition.
+  # RED the relation's entries settled as `instanceOf`'s are: `alone`, `record`.
+  flake.tests.whole-class-priority.test-the-relation-keeps-the-priority-and-says-what-it-was =
+    let
+      x = contentOf (builtins.head (idsOf "x"));
+      isOf = id: x.madeBy id fanned.vertices.${id}.formals;
+    in
+    {
+      expr = {
+        alone = lib.mapAttrs (
+          _: host:
+          list (
+            host (
+              map (n: (entryOf (builtins.head (idsOf n))).classOne) [
+                "x"
+                "y"
+              ]
+            )
+          )
+        ) relationHosts;
+        record = {
+          inherit (x) priority;
+          inherit (x.module) l;
+        };
+        plain = contentOf (builtins.head (idsOf "y"));
+        sameDefinition = map isOf (idsOf "x");
+        anotherAspect = map isOf (idsOf "y");
+      };
+      expected = {
+        alone = same [ "x" ];
+        record = {
+          priority = 50;
+          l = [ "x" ];
+        };
+        plain = true;
+        sameDefinition = [
+          true
+          true
+        ];
+        anotherAspect = [
+          false
+          false
+        ];
+      };
+    };
+
+  # Content that the mint leaves as it is written says its priority to the same reader, and a condition of it stays
+  # unread. RED `asWritten` without its priority arm: `forced`, `merged`.
+  flake.tests.whole-class-priority.test-written-content-says-its-priority =
+    let
+      of = v: (aspects.classContentsOf true { classOne = null; } { classOne = v; }).classOne;
+    in
+    {
+      expr = {
+        forced = (of (M.mkForce { l = [ "a" ]; })).module;
+        merged =
+          builtins.length
+            (of (
+              M.mkMerge [
+                (M.mkForce { l = [ "a" ]; })
+                { l = [ "b" ]; }
+              ]
+            )).module.imports;
+        condition = (of (M.mkIf (throw "condition") (M.mkForce { l = [ "a" ]; }))).module.content;
+        unranked = of (M.mkMerge [ (M.mkIf (throw "condition") { l = [ "a" ]; }) ]);
+        plain = of { l = [ "a" ]; };
+        none = of null;
+      };
+      expected = {
+        forced.l = [ "a" ];
+        merged = 1;
+        condition.l = [ "a" ];
+        unranked = true;
+        plain = true;
+        none = false;
+      };
+    };
 }
