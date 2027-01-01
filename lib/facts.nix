@@ -233,7 +233,7 @@ rec {
   # `graphCore` takes a constructed `cnf` (behind `checkedEntry`) and is shared with `instancesFor`
   # (lib/instance.nix), so the relation reads the one classification rather than a second one.
   graphCore =
-    cnf: aspects:
+    withSupplied: cnf: aspects:
     let
       # THE NODE ID IS THE ORIGIN-QUALIFIED WALK KEY. The origin qualifier is just another identity
       # key (ADR-0016), which is why `aspectId` already mints over `[ "origin" "key" ]`; the
@@ -536,7 +536,7 @@ rec {
           if isIncludeContent (includesDoor id i) elem then
             { kind = "content"; }
           else
-            local (includesDoor id i) elem
+            local (includesDoor id i) elem // (if withSupplied then { given = elem; } else { })
         else if builtins.isString elem then
           # A bare string is unconditionally a REFERENCE (den-hoag-2zjg1 rulings B / TERM "i") —
           # content is never string-shaped — so it has no `isIncludeContent` escape hatch. It
@@ -782,8 +782,76 @@ rec {
                   expectList (includesDoor id at) "includes" (elem.includes or includesDefault)
                 );
           }
+        else if r ? given then
+          let
+            sites = suppliedSites id at r.target r.given;
+            registered = walkNodeData.${r.target};
+            shape = s: [
+              s.kind
+              (s.target or (s.ref or null))
+            ];
+          in
+          if cutKeys == [ ] then
+            r // { inherit sites; }
+          else
+            # Read by a walk that follows this include, never by one that a cut stops here.
+            removeAttrs r [ "given" ]
+            // {
+              edited =
+                if
+                  builtins.attrNames r.given != builtins.attrNames registered
+                  || map shape sites != map shape localSites.${r.target}
+                then
+                  editedRefusal id at r.target "a visible edit in a tree with a declared cut key"
+                else if cutsOf r.target r.given != cutsOf r.target registered then
+                  editedRefusal id at r.target "an edit of its cuts"
+                else
+                  null;
+            }
         else
           r;
+      editedRefusal =
+        holder: at: target: why:
+        throw (
+          "${includesDoor holder at}: aspect '${target}' includes ${why}. "
+          + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `a.fresh`."
+        );
+      suppliedSites =
+        holder: at: target: given:
+        let
+          elems = includesOfValue target given;
+          path = (walkNodeData.${target}.meta or { }).loc or [ ];
+          writtenIn =
+            loc:
+            path != [ ]
+            && builtins.isList loc
+            && builtins.length loc > builtins.length path
+            && builtins.genList (i: builtins.elemAt loc i) (builtins.length path) == path
+            && builtins.elemAt loc (builtins.length path) == "includes";
+          declaredGuard =
+            elem:
+            isGuardLeaf elem
+            && !(elem ? fragments)
+            && elem ? __mint
+            && builtins.isList (elem.meta.loc or null)
+            && !(builtins.elem "includes" (builtins.tail elem.meta.loc));
+          unsupported =
+            i: elem:
+            if builtins.isFunction elem then
+              editedRefusal holder at target "a function in its supplied includes list"
+            else if
+              builtins.isAttrs elem
+              && (
+                (!(elem ? key) && (elem.__keyRef or false) != true && !declaredGuard elem)
+                || (elem ? key && isIncludeContent (includesDoor target i) elem)
+              )
+              && !writtenIn ((elem.meta or { }).loc or null)
+            then
+              editedRefusal holder at target "an inline aspect or function in its supplied includes list"
+            else
+              elem;
+        in
+        sitesOfEntryAt target target (given // { includes = prelude.imap0 unsupported elems; });
       # An anonymous node's identifier (7gp66 OQ4 (b′): an injective rendering of its declaration key,
       # never the mint). Typed content: the key the type wrote from the inclusion site's declaration
       # address (`types.nix` `unnamedSite`), so one writer. Key-less content (an applied body, a raw
@@ -1211,40 +1279,52 @@ rec {
             sitesOf (static.recIndex (recordsOf id entry)) false id true id [ ] (includesOfValue id entry)
           );
       # Carry a placed guard from the list that supplied its target, at the original ordinal.
-      localTargets = builtins.mapAttrs (
-        id: v:
+      targetsIn =
         let
           go =
-            elems: sites:
+            pos: elems: sites:
             builtins.concatLists (
               prelude.imap0 (
                 i: site:
                 let
                   elem = builtins.elemAt elems i;
+                  at = pos ++ [ i ];
                 in
                 if site.kind == "local" then
                   [
                     (
-                      if walkNodeData ? ${site.target} then
-                        { key = site.target; }
+                      if site ? edited && builtins.seq site.edited false then
+                        null
+                      else if walkNodeData ? ${site.target} then
+                        {
+                          key = site.target;
+                          pos = at;
+                        }
+                        // (if site ? given then { inherit (site) given sites; } else { })
                       else if isPlacedGuard elem && placedGuardId elem == site.target then
                         {
                           key = site.target;
                           guard = elem;
+                          pos = at;
                           inherit site;
                         }
                       else
-                        { key = site.target; }
+                        {
+                          key = site.target;
+                          pos = at;
+                        }
                     )
                   ]
                 else if site.kind == "content" then
-                  go (elem.includes or [ ]) site.sites
+                  go at (elem.includes or [ ]) site.sites
                 else
                   [ ]
               ) sites
             );
         in
-        go (v.includes or [ ]) localSites.${id}
+        go [ ];
+      localTargets = builtins.mapAttrs (
+        id: v: targetsIn (v.includes or [ ]) localSites.${id}
       ) walkNodeData;
       # Connected components of the rung over one §2 key's sightings: order-free by construction.
       componentsOf = builtins.foldl' (
@@ -1852,8 +1932,10 @@ rec {
       inherit
         walkNodeData
         declarationSites
+        suppliedSites
         localSites
         localTargets
+        targetsIn
         walkSitesOf
         sitesOfEntry
         sitesOfEntryAt
@@ -1901,7 +1983,7 @@ rec {
     if said == [ ] then facts else warn' (deadNestedWarning said) facts;
 
   graphFacts = cnfDoor prelude "gen-aspects.graphFacts" (
-    cnf: aspects: sayDeadNested warn cnf (graphCore cnf aspects).facts
+    cnf: aspects: sayDeadNested warn cnf (graphCore false cnf aspects).facts
   );
 
   # `sameCopy a b`: are two sightings of one named value the same, by the comparison its classes
@@ -1931,10 +2013,26 @@ rec {
   # `<iid>/includes/<i>`, recursively, an identifier and no mint (identity design §3; 7gp66 OQ4 (b′)).
   # A named value's `target` is its class, keyed by its own sighting (`classing`). Partially applied to
   # `cnf`, `aspects` and `instances`, the registry and the per-vertex indexes are built once.
-  includeSitesOfInstance = cnfDoor prelude "gen-aspects.includeSitesOfInstance" (
-    cnf: aspects: instances:
+  siteModeDoor =
+    name: body:
     let
-      core = graphCore cnf aspects;
+      public = cnfDoor prelude name (body false);
+      internal = cnfDoor prelude name (body true);
+    in
+    public
+    // {
+      __functor =
+        _: cnf:
+        if builtins.isAttrs cnf && (cnf.__suppliedSites or false) == true then
+          internal (removeAttrs cnf [ "__suppliedSites" ])
+        else
+          public cnf;
+    };
+
+  includeSitesOfInstance = siteModeDoor "gen-aspects.includeSitesOfInstance" (
+    withSupplied: cnf: aspects: instances:
+    let
+      core = graphCore withSupplied cnf aspects;
       at = core.sitesOfInstances (instances.vertices or { }) (instances.instantiates or { });
     in
     if !(builtins.isAttrs instances) then
@@ -1956,4 +2054,5 @@ rec {
       else
         at iid e
   );
+
 }

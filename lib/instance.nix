@@ -240,7 +240,7 @@ let
     open = true;
   };
   instancesForCore =
-    cnf: aspects: core: suppliers: containment: cuts: scopes:
+    cnf: aspects: core: publicCore: suppliers: containment: cuts: scopes:
     let
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
@@ -336,6 +336,27 @@ let
           }) xs
         );
       unique = xs: if builtins.length xs < 2 then xs else builtins.attrNames (builtins.groupBy (x: x) xs);
+      inOrder =
+        xs:
+        if builtins.length xs < 2 then
+          xs
+        else
+          map (x: x.key) (
+            builtins.genericClosure {
+              startSet = map (key: { inherit key; }) xs;
+              operator = _: [ ];
+            }
+          );
+      beforePos =
+        a: b:
+        if b == [ ] then
+          false
+        else if a == [ ] then
+          true
+        else if builtins.head a != builtins.head b then
+          builtins.head a < builtins.head b
+        else
+          beforePos (builtins.tail a) (builtins.tail b);
       # A target is an aspect's id, or a function written in a plain aspect's list, which has one as its `key`.
       targetId = x: x.key or x;
       # the same for targets
@@ -839,16 +860,44 @@ let
       aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
 
       localsWith =
-        keyed: sites:
-        builtins.concatMap (
-          s:
-          if s.kind == "local" then
-            [ (if keyed then { key = s.target; } else s.target) ]
-          else if s.kind == "content" then
-            localsWith keyed s.sites
-          else
-            [ ]
-        ) sites;
+        keyed:
+        let
+          walk =
+            pos: sites:
+            builtins.concatLists (
+              prelude.imap0 (
+                i: s:
+                let
+                  at = pos ++ [ i ];
+                in
+                if s.kind == "local" then
+                  [
+                    (
+                      if keyed then
+                        {
+                          key = s.target;
+                          pos = at;
+                        }
+                        // (
+                          if s ? given then
+                            { inherit (s) given sites; }
+                          else if s ? edited then
+                            { inherit (s) edited; }
+                          else
+                            { }
+                        )
+                      else
+                        s.target
+                    )
+                  ]
+                else if s.kind == "content" then
+                  walk at s.sites
+                else
+                  [ ]
+              ) sites
+            );
+        in
+        walk [ ];
       missingTarget =
         id:
         throw (
@@ -859,7 +908,6 @@ let
           + "function, write the plain definition as a function too, or make an aspect of the written function and "
           + "include that by name."
         );
-      # The parametric nodes reached from `ids` through static nodes, never entering a parametric one.
       paramsFrom =
         local: ids:
         map (x: if x ? guard then x else x.key) (
@@ -891,6 +939,121 @@ let
               }
             )
         );
+      plainWalk =
+        local: receiver: holder: prior: ids:
+        let
+          renderPlace = p: "${p.holder}/includes/${prelude.concatStringsSep "/" (map toString p.pos)}";
+          canonicalKids =
+            key:
+            if core.walkNodeData ? ${key} then
+              if isGuardLeaf core.walkNodeData.${key} then
+                [ ]
+              else if local then
+                placedRequests.${key}
+              else
+                localsWith true core.walkSitesOf.${key}
+            else if local || !(nodeData ? ${key}) then
+              missingTarget key
+            else if isGuardLeaf nodeData.${key} then
+              [ ]
+            else
+              localsWith true includeSitesOf.${key};
+          suppliedKids =
+            x:
+            if local then
+              requestsOf (core.targetsIn (x.given.includes or [ ]) x.sites)
+            else
+              localsWith true x.sites;
+          entry = key: x: x.given or (core.walkNodeData.${key} or nodeData.${key});
+          shape =
+            key: x:
+            map (site: [
+              site.kind
+              (site.target or (site.ref or null))
+            ]) (x.sites or (core.walkSitesOf.${key} or includeSitesOf.${key}));
+          visit =
+            source: prefix: replay: state: x:
+            let
+              inherit (x) key;
+              rank = prefix ++ x.pos;
+              place = {
+                holder = source;
+                inherit (x) pos;
+              };
+              known = state.winners ? ${key};
+              wasSupplied = state.supplied ? ${key};
+              first = state.supplied.${key} or { };
+              field =
+                if builtins.attrNames (entry key first) != builtins.attrNames (entry key x) then
+                  "keys"
+                else if shape key first != shape key x then
+                  "includes"
+                else
+                  null;
+              isParam =
+                x ? guard || mintable (core.walkNodeData.${key} or (nodeData.${key} or (missingTarget key)));
+              revisit = prior.winners ? ${key};
+              kids =
+                if wasSupplied then
+                  first.children
+                else if !known && x ? given then
+                  suppliedKids x
+                else
+                  canonicalKids key;
+            in
+            if known && !replay && (wasSupplied || x ? given) && field != null then
+              throw (
+                "${rdoor}: receiver '${receiver}' reaches '${key}' at '${
+                  renderPlace state.winners.${key}
+                }' and '${renderPlace place}' with different ${field}. "
+                + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `a.fresh`."
+              )
+            else if isParam then
+              if state.asked ? ${key} then
+                state
+              else
+                state
+                // {
+                  asked = state.asked // {
+                    ${key} = rank;
+                  };
+                  params = state.params ++ [ (if x ? guard then x else key) ];
+                }
+            else if known && (!revisit || state.replayed ? ${key}) then
+              state
+            else
+              builtins.foldl' (visit key rank known) {
+                inherit (state) asked params;
+                replayed = if revisit then state.replayed // { ${key} = true; } else state.replayed;
+                winners = if known then state.winners else state.winners // { ${key} = place; };
+                supplied =
+                  if !known && x ? given then
+                    state.supplied
+                    // {
+                      ${key} = x // {
+                        inherit place;
+                        children = kids;
+                      };
+                    }
+                  else
+                    state.supplied;
+              } kids;
+          start = prior // {
+            params = [ ];
+            asked = { };
+            replayed = { };
+          };
+        in
+        if holder != "" then
+          builtins.foldl' (visit holder [ ] false) start ids
+        else
+          builtins.foldl' (
+            state: key:
+            visit "member ${key}" [ ] false state {
+              inherit key;
+              pos = [ 0 ];
+            }
+          ) start ids;
       # ── a vertex: one record per mint, whose body is classified once ──
       # The supplier numbering belongs to the relation. Each path reuses the same digit selectors.
       sourceNames = builtins.attrNames suppliers;
@@ -1090,6 +1253,16 @@ let
           plain = builtins.filter (
             r: !(isGuardLeaf (core.walkNodeData.${r} or (nodeData.${r} or (missingTarget r))))
           ) targets;
+          plainSites = builtins.filter (
+            x: !(isGuardLeaf (core.walkNodeData.${x.key} or (nodeData.${x.key} or (missingTarget x.key))))
+          ) localSites;
+          localSites = localsWith true sites;
+          directPlaces = builtins.listToAttrs (
+            map (x: {
+              name = x.key;
+              value = x.pos;
+            }) localSites
+          );
         in
         {
           inherit (i)
@@ -1121,11 +1294,13 @@ let
           statics =
             if plain == [ ] then
               [ ]
+            else if cutting && builtins.any (x: builtins.seq (x.edited or null) false) localSites then
+              null
             else if builtins.length plain == 1 then
               closureOf.${builtins.head plain} or (paramsFrom true plain)
             else
               paramsFrom true plain;
-          inherit plain;
+          inherit plain plainSites directPlaces;
         };
       argumentDoor =
         n: aspect: loc: scope: id: value: class:
@@ -1477,6 +1652,7 @@ let
             handedOn
             build
             ;
+          pos = s.at;
           selected = shared (GT.derivedReads cnf (
             if cnf.nodeKinds == null then suppliedNames.names else { }
           ) value) build;
@@ -1535,6 +1711,7 @@ let
           in
           {
             inherit id mints;
+            inherit (s) pos;
             open =
               if mints != [ ] || isClass && copies == [ ] then
                 null
@@ -2574,8 +2751,9 @@ let
         standing
         standingAt
         ;
-      placedRequests = builtins.mapAttrs (
-        _: targets:
+      placedRequests = builtins.mapAttrs (_: requestsOf) core.localTargets;
+      requestsOf =
+        targets:
         map (
           x:
           if !(x ? guard) then
@@ -2602,8 +2780,14 @@ let
                   };
                 };
             }
-        ) targets
-      ) core.localTargets;
+        ) targets;
+      leaf = builtins.mapAttrs (
+        key: v: !(isGuardLeaf v) && core.localTargets.${key} == [ ]
+      ) core.walkNodeData;
+      emptyDecisions = {
+        winners = { };
+        supplied = { };
+      };
       expanded =
         local: mintOne:
         let
@@ -2696,15 +2880,27 @@ let
               else
                 mintsAt n meet a;
           plainHolder =
-            known: n: name: v:
+            known: n: name: v: statics: exitPlaces:
             let
               meet = meetAt n v;
+              requests = map (a: {
+                mints = mintsKnown known n meet a;
+                pos = v.directPlaces.${a} or [ ];
+              }) v.params;
             in
             {
               inherit name meet;
-              direct = if v.params == [ ] then [ ] else builtins.concatMap (mintsKnown known n meet) v.params;
-              exits = map (exitOf n meet) v.statics;
-            };
+              direct = builtins.concatMap (r: r.mints) requests;
+              exits = map (x: exitOf n meet x // { pos = exitPlaces.${targetId x} or [ ]; }) statics;
+              ordered = builtins.concatMap (
+                r:
+                map (m: {
+                  inherit m;
+                  inherit (r) pos;
+                }) r.mints
+              ) requests;
+            }
+            // (if cutting then { } else { asked = once (v.walked ++ statics); });
           step =
             st:
             let
@@ -2727,6 +2923,29 @@ let
                           inherit (occurrence.noOccurrence) alike once;
                         };
                       };
+                  round =
+                    if cutting then
+                      null
+                    else
+                      builtins.foldl'
+                        (
+                          acc: key:
+                          let
+                            v = standingAt st n key;
+                            result = plainWalk local n v.id acc.decisions (v.plainSites or [ ]);
+                          in
+                          {
+                            decisions = { inherit (result) winners supplied; };
+                            exits = acc.exits // {
+                              ${key} = result;
+                            };
+                          }
+                        )
+                        {
+                          decisions = st.decisions.${n};
+                          exits = { };
+                        }
+                        st.turn.${n};
                   holders = map (
                     key:
                     let
@@ -2742,10 +2961,12 @@ let
                       // {
                         inherit meet;
                       }
+                    else if !cutting && (v.plainSites or [ ]) != [ ] then
+                      plainHolder (st.occ.${n}.shared or { }) n key v round.exits.${key}.params round.exits.${key}.asked
                     else if st.occ ? ${n} then
-                      st.occ.${n}.made.${key} or (plainHolder st.occ.${n}.shared n key v)
+                      st.occ.${n}.made.${key} or (plainHolder st.occ.${n}.shared n key v v.statics { })
                     else
-                      plainHolder { } n key v
+                      plainHolder { } n key v v.statics { }
                   ) fr;
                   arrivals = builtins.concatMap (h: h.exits) holders;
                   previous = st.handled.${n};
@@ -2759,13 +2980,46 @@ let
                         inherit (h) meet;
                         children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
                       }
-                      // (if cutting && h ? asked then { asked = once (h.asked.direct ++ h.asked.exits); } else { });
+                      // (
+                        if cutting && h ? asked then
+                          { asked = once (h.asked.direct ++ h.asked.exits); }
+                        else if !cutting && h ? asked then
+                          { inherit (h) asked; }
+                        else
+                          { }
+                      );
                     }) holders
                   );
                   cs = builtins.concatMap (h: h.direct) holders;
                   inner = if st.holding == { } then [ ] else heldAt st n;
                   ps = builtins.concatMap (h: map (x: x.m) h.made) inner;
                   came = ms ++ cs ++ ps;
+                  orderedCame =
+                    if builtins.length came < 2 then
+                      came
+                    else
+                      let
+                        parts = builtins.groupBy (h: h.by) inner;
+                        from = h: map (x: x.m) h.made;
+                        inPlace =
+                          h:
+                          map (x: x.m) (
+                            builtins.sort (a: b: beforePos a.pos b.pos) (
+                              h.ordered
+                              ++ builtins.concatMap (
+                                e:
+                                map (m: {
+                                  inherit m;
+                                  inherit (e) pos;
+                                }) (pending.${e.name}.mints or [ ])
+                              ) h.exits
+                              ++ builtins.concatMap (p: p.made) (parts.${h.name} or [ ])
+                            )
+                          );
+                        main = set (map (h: h.name) holders);
+                      in
+                      builtins.concatMap inPlace holders
+                      ++ builtins.concatMap from (builtins.filter (h: !(main ? ${h.by})) inner);
                   byVisits =
                     cutting
                     && (st.cuts.${n} != null || builtins.any (h: h ? under) holders || builtins.any (m: m ? also) came);
@@ -2775,7 +3029,10 @@ let
                     if byVisits || !(builtins.any (m: m ? at) came) then
                       null
                     else
-                      occurrence.askedOf n (occAt st n) seen (known: plainHolder known.shared n) came;
+                      occurrence.askedOf n (occAt st n) seen (
+                        known: key: v:
+                        plainHolder known.shared n key v (if cutting then v.statics else [ ]) { }
+                      ) came;
                 in
                 {
                   inherit
@@ -2785,6 +3042,21 @@ let
                     handled
                     inner
                     ;
+                  decisions = if cutting then emptyDecisions else round.decisions;
+                  # The holders of the next pass as they are written: whose copy of an aspect is first. Edges keep the order
+                  # of the ids, as in a tree with cuts.
+                  ${if cutting then null else "turn"} =
+                    let
+                      next = perNode.${n}.frontier;
+                    in
+                    if next == [ ] || builtins.tail next == [ ] then
+                      next
+                    else
+                      builtins.filter (key: !(st.reached.${n} ? ${key})) (
+                        inOrder (
+                          map (occurrence.occurrenceIn (told.below.alike or (occAt st n).alike) seen) (listed orderedCame)
+                        )
+                      );
                   # What the node knows of occurrences from here on, or null where nothing new came. A part of an occurrence
                   # that says less than the node's own names no other entity (`wider`).
                   occ =
@@ -2858,7 +3130,15 @@ let
                 edges = builtins.mapAttrs (n: e: e ++ perNode.${n}.ms) st.edges;
                 kids = builtins.mapAttrs (n: k: k // perNode.${n}.kids) st.kids;
               }
-              // (if cutting then { cuts = builtins.mapAttrs (_: p: cut.stateOf p.frontier) perNode; } else { });
+              // (
+                if cutting then
+                  { cuts = builtins.mapAttrs (_: p: cut.stateOf p.frontier) perNode; }
+                else
+                  {
+                    decisions = builtins.mapAttrs (_: p: p.decisions) perNode;
+                    turn = builtins.mapAttrs (_: p: p.turn) perNode;
+                  }
+              );
             in
             if next.holding == { } && builtins.all (n: next.frontier.${n} == [ ]) nodeNames then
               next
@@ -2939,6 +3219,7 @@ let
                         (m.carry or { })
                       ];
                       inherit (h) holder;
+                      inherit (p) pos;
                       inherit m;
                     }) p.mints
                   ) h.parts
@@ -2989,6 +3270,23 @@ let
 
           start =
             let
+              written = builtins.mapAttrs (
+                n: s:
+                let
+                  key = if builtins.length s.members == 1 then builtins.head s.members else null;
+                in
+                if key != null && (leaf.${key} or false) then
+                  {
+                    params = [ ];
+                    winners.${key} = {
+                      holder = "member ${key}";
+                      pos = [ 0 ];
+                    };
+                    supplied = { };
+                  }
+                else
+                  plainWalk local n "" emptyDecisions s.members
+              ) active;
               p0 =
                 if cutting then
                   builtins.mapAttrs (
@@ -2996,7 +3294,7 @@ let
                     if cut.rootsOf.${n} == null then paramsFrom local s.members else cut.membersUnder cut.rootsOf.${n}
                   ) active
                 else
-                  builtins.mapAttrs (_: s: paramsFrom local s.members) active;
+                  builtins.mapAttrs (_: s: s.params) written;
               roots = builtins.mapAttrs (n: map (request n sc.${n})) p0;
               m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
               seen = index (n: m0.${n});
@@ -3036,7 +3334,10 @@ let
                   ) roots;
                 }
               else
-                { }
+                {
+                  decisions = written;
+                  turn = builtins.mapAttrs (_: ms: inOrder (ids ms)) m0;
+                }
             );
           # The holders with a part that has no instance at a node though something is owed, and why (`innerAt`). A
           # function written at a class key that one of the node's ways to its holder serves is served.
@@ -3098,6 +3399,15 @@ let
                     );
                   fresh = builtins.attrNames fresh;
                   reached = builtins.mapAttrs (n: r: r // set frontier.${n}) st.reached;
+                  ${if cutting then null else "turn"} = builtins.mapAttrs (
+                    n: next:
+                    if next == [ ] || builtins.tail next == [ ] then
+                      next
+                    else
+                      builtins.filter (key: !(st.reached.${n} ? ${key})) (
+                        inOrder (occurrence.keysOf (lateKeys n) (msAt n))
+                      )
+                  ) frontier;
                   holding = holdingIn seen msAt;
                   inner = builtins.mapAttrs (
                     n: hs:
@@ -3143,7 +3453,7 @@ let
                 // {
                   occurrences = n: occurrence.occurrencesOf n st (whole.instead.${n} or { });
                 };
-              walked = withUnsupplied (step start);
+              walked = withUnsupplied (if !cutting && start.fresh == [ ] then start else step start);
               own =
                 if !local then
                   set (builtins.attrValues aspectIdOf)
@@ -3214,15 +3524,33 @@ let
           expanded true (a: t: if cut.isOwn.${a} or false then mintOne a t else askedMint a t)
         else
           expanded true askedMint;
+      inertSites = map (
+        site:
+        if site.kind == "local" && (site ? given || site ? edited) then
+          removeAttrs site [
+            "edited"
+            "given"
+            "sites"
+          ]
+        else if site.kind == "content" then
+          site // { sites = inertSites site.sites; }
+        else
+          site
+      );
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
           walk = if cutting then cut.walks.${n} else asked [ n ] { ${n} = coordinate; };
           local = project n walk [ n ];
-          classify = core.sitesOfInstances local.vertices local.instantiates;
+          classify = publicCore.sitesOfInstances local.vertices local.instantiates;
         in
         {
           inherit (local) vertices instantiates;
+          supplied =
+            if cutting then
+              { }
+            else
+              builtins.mapAttrs (_: x: x.place // { sites = inertSites x.sites; }) walk.decisions.${n}.supplied;
           sites = builtins.mapAttrs (iid: v: classify iid v.entry) local.vertices;
           reaches = local.reaches.${n};
           nestedAt = local.nestedAt.${n};
@@ -3804,7 +4132,8 @@ in
   instancesFor = cnfDoor prelude "gen-aspects.instancesFor" (
     cnf: aspects:
     let
-      core = graphCore cnf aspects;
+      core = graphCore true cnf aspects;
+      publicCore = graphCore false cnf aspects;
     in
     instancesForRecord (
       {
@@ -3813,7 +4142,7 @@ in
         cuts,
         ...
       }:
-      scopes: instancesForCore cnf aspects core suppliers containment cuts scopes
+      scopes: instancesForCore cnf aspects core publicCore suppliers containment cuts scopes
     )
   );
 }
