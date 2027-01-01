@@ -534,7 +534,7 @@ A function at a class key, which gen-rules moves into the list, is part of its c
 One that writes that class anew and keeps the list, or writes the list anew and keeps the class, is refused by name
 when the class is asked (gen-delivery). `role.includes ++ [ … ]` keeps it.
 
-In a tree with a declared cut key, a visible edit and an edit of the copy's own cuts are refused where an include of the
+Where something can be cut, by a declared cut key or by `cuts` of any scope in the call, a visible edit and an edit of the copy's own cuts are refused where an include of the
 copy is followed, and a class-only edit uses the registered body. A copy that a cut stops is not compared.
 Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then
 include `config.aspects.fresh`.
