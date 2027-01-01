@@ -10,10 +10,7 @@
   schemaRoot,
   keyLawsOf,
   mkIsModuleFn,
-  aspectPath,
-  pathKey,
-  aspectKey,
-  isMeaningfulName,
+  aspectIdentity,
   canTake,
   keyCategory,
   keyedConstruction,
@@ -309,7 +306,7 @@ in
 
       # Re-exports for convenience
       inherit aspectType;
-      inherit
+      inherit (aspectIdentity)
         aspectPath
         pathKey
         aspectKey
@@ -320,7 +317,7 @@ in
 
       # Bundled identity functions for structured access
       identity = {
-        inherit
+        inherit (aspectIdentity)
           aspectPath
           pathKey
           aspectKey
