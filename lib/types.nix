@@ -1326,6 +1326,19 @@ let
       # text names the mount by gen-aspects' own vocabulary, never by a gen-rules parameter.
       bareClosureRefusal =
         loc:
+        let
+          key = if builtins.length loc >= 2 then prelude.last loc else null;
+          undeclaredKeyHint =
+            if
+              key != null
+              && !(cnf.keySemantics ? ${key})
+              && key != "includes"
+              && builtins.substring 0 1 key != "["
+            then
+              " If `${key}` is an undeclared class key holding a module function, declare `${key}` in the aspect schema (`cnf.keySemantics.${key}.category = \"class\"`)."
+            else
+              "";
+        in
         "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a context closure reached a gen-aspects-typed "
         + "position. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the "
         + "aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, "
@@ -1334,7 +1347,8 @@ let
         + "the lowering reaches it only where the framework mounts gen-rules' registration table inside the aspect "
         + "submodule (`cnf.aspectModules`); "
         + "without that mount the closure arrives here unlowered. A closure that reads none of the module function's "
-        + "arguments can also be written beside the function instead of inside it.";
+        + "arguments can also be written beside the function instead of inside it."
+        + undeclaredKeyHint;
       # The plain plane's reading of `refusalShapeOf` (top of file): an encoding whose keys this aspect
       # type DECLARES is not recognised, because a declared key is the author's and the value is that
       # author's aspect. The declared set is read only once a shape matched, inline, so an aspect pays

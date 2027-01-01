@@ -2018,6 +2018,106 @@ in
           scope.nope = null;
         };
       })) (shape "a scope key that is not a nested registration identifier: nope");
+      # den-hoag-gxh0f: an over-length nested registration id (> maxIdLength = 8192 bytes) is
+      # diagnosed in the existing `located` / `problems` path through `shape`, naming the nest depth,
+      # byte length, byte limit, and remedy without adding a pass on success or reordering an earlier
+      # malformed scope key; an over-length non-nested key keeps the existing malformed-key message.
+      test-door-overlength-nested-id-names-nest-depth =
+        let
+          longNested =
+            "{\"nested\":{\"outer\":\""
+            + builtins.concatStringsSep "" (builtins.genList (_: "a") 8200)
+            + "\"}}";
+        in
+        thrown
+          (go (_: {
+            right = {
+              output = { };
+              scope.${longNested} = null;
+            };
+          }))
+          (
+            shape "a nested registration identifier at nest depth 1 of ${toString (builtins.stringLength longNested)} bytes, exceeding the 8192-byte identifier limit (flatten the nested functions or split the inner function into a separate aspect)"
+          );
+      test-door-ninth-nested-function-names-depth-8 =
+        let
+          longNested =
+            "{\"nested\":{\"outer\":\""
+            + builtins.concatStringsSep "" (builtins.genList (_: "a") 8200)
+            + "\"}}";
+          mkNested =
+            k:
+            (T.refId {
+              nested = {
+                outer =
+                  (T.refId {
+                    declared = {
+                      site = "s${toString k}";
+                      reads = [ ];
+                    };
+                  }).right;
+                sources.thimble = src "p";
+                position = [
+                  "includes"
+                  0
+                ];
+                reads = [ ];
+              };
+            }).right;
+          chainIds = builtins.genList mkNested 7;
+          stepAt =
+            i:
+            let
+              nextId = if i < 7 then builtins.elemAt chainIds i else longNested;
+            in
+            {
+              right = {
+                output.includes = [ (aspects.guard aspects.pred.always (t.ref nextId)) ];
+                scope.${nextId} = { };
+              };
+            };
+          indexOf =
+            id:
+            let
+              found = builtins.filter (i: builtins.elemAt chainIds i == id) (builtins.genList (i: i) 7);
+            in
+            if id == rid then 0 else (builtins.head found) + 1;
+        in
+        thrown (go ({ id, ... }: stepAt (indexOf id))) (
+          let
+            lastId = builtins.elemAt chainIds 6;
+            shortLast =
+              if builtins.stringLength lastId > 120 then builtins.substring 0 120 lastId + "…" else lastId;
+          in
+          exactly "gen-aspects.guard: aspect `<guard>`: door-result-shape: the door (`cnf.ref`) answered ${shortLast} with a nested registration identifier at nest depth 8 of ${toString (builtins.stringLength longNested)} bytes, exceeding the 8192-byte identifier limit (flatten the nested functions or split the inner function into a separate aspect); a door answers `{ right = { output; scope; }; }`, its scope keyed by nested registration identifiers (gen-algebra `refId`) each naming the position of a guard in `output`."
+        );
+      test-door-earlier-bad-key-keeps-order-ahead-of-later-overlength =
+        let
+          longNested =
+            "{\"nested\":{\"outer\":\""
+            + builtins.concatStringsSep "" (builtins.genList (_: "a") 8200)
+            + "\"}}";
+        in
+        thrown (go (_: {
+          right = {
+            output = { };
+            scope = {
+              "0-bad" = null;
+              ${longNested} = null;
+            };
+          };
+        })) (shape "a scope key that is not a nested registration identifier: 0-bad");
+      test-door-overlength-non-nested-key-stays-shape =
+        let
+          longGarbage = builtins.concatStringsSep "" (builtins.genList (_: "x") 8200);
+          shortGarbage = builtins.substring 0 120 longGarbage + "…";
+        in
+        thrown (go (_: {
+          right = {
+            output = { };
+            scope.${longGarbage} = null;
+          };
+        })) (shape "a scope key that is not a nested registration identifier: ${shortGarbage}");
       test-door-scope-position-absent = thrown (go (_: {
         right = {
           output = { };
@@ -2243,6 +2343,25 @@ in
       test-closure-inside-module-fn-result =
         thrown (place [ { x = { config, ... }: { includes = [ ({ host, ... }: { }) ]; }; } ]).x.includes
           (bare "x.includes.[definition 1-entry 1]");
+      # den-hoag-20yyg: an undeclared namespace class key holding a module function (e.g. a class
+      # module taking a class-specific argument like `osConfig` outside `cnf.moduleArgs`) names the
+      # undeclared key and the schema declaration that admits it.
+      test-undeclared-namespace-class-key-names-key-and-declaration =
+        thrown (place [ { foo.bar.extra = { osConfig, ... }: { }; } ]).foo.bar.extra
+          (
+            exactly (
+              "gen-aspects: aspect `foo.bar.extra`: a context closure reached a gen-aspects-typed position. gen-aspects "
+              + "holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the "
+              + "framework's surface, so that gen-rules' lowering turns the closure into a door node, or write it as a "
+              + "guard term (`guard (pred.has <coordinate>) <body>`). If the closure sits in the result of a module "
+              + "function written at an aspect position (`{ config, ... }: { includes = [ ({ thimble, ... }: …) ]; }`), the "
+              + "lowering reaches it only where the framework mounts gen-rules' registration table inside the aspect "
+              + "submodule (`cnf.aspectModules`); "
+              + "without that mount the closure arrives here unlowered. A closure that reads none of the module function's "
+              + "arguments can also be written beside the function instead of inside it."
+              + " If `extra` is an undeclared class key holding a module function, declare `extra` in the aspect schema (`cnf.keySemantics.extra.category = \"class\"`)."
+            )
+          );
       test-closure-guard-body =
         thrown (place [ { g = aspects.guard aspects.pred.always ({ host, ... }: { }); } ]).g
           (

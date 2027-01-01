@@ -888,7 +888,14 @@ let
               ) res.output p;
             in
             if r == null || !(r ? nested) then
-              "a scope key that is not a nested registration identifier: ${shortId id}"
+              if
+                builtins.isString id
+                && builtins.stringLength id > maxIdLength
+                && builtins.substring 0 10 id == "{\"nested\":"
+              then
+                "a nested registration identifier at nest depth ${toString (depth + 1)} of ${toString (builtins.stringLength id)} bytes, exceeding the ${toString maxIdLength}-byte identifier limit (flatten the nested functions or split the inner function into a separate aspect)"
+              else
+                "a scope key that is not a nested registration identifier: ${shortId id}"
             else if reach == null then
               "a scope position ${builtins.toJSON p} that `output` does not hold"
             else if !(builtins.isAttrs reach && (reach.__guard or false) == true) then
