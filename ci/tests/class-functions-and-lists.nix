@@ -49,6 +49,11 @@ let
     );
   # `definitions.<aspect>`: a list, one for each module that defines it; a function is handed to the door.
   has =
+    p:
+    builtins.mapAttrs (_: row: sort (concatMap (v: marks v.entry) (attrValues row.vertices))) (
+      rowsOf p
+    );
+  rowsOf =
     {
       members ? [ "x" ],
       cuts ? null,
@@ -138,9 +143,7 @@ let
             }) containment
           );
     in
-    builtins.mapAttrs (
-      n: _: sort (concatMap (v: marks v.entry) (attrValues relation.byNode.${n}.vertices))
-    ) containment;
+    relation.byNode;
 
   m = x: { T.marks = [ x ]; };
   force = genMerge.mkForce;
@@ -405,6 +408,46 @@ in
               "fn-p1"
             ];
       };
+    };
+    # A body that holds functions at several places: its first one has the edge to all of them, and each of the others is
+    # marked where it stands, so that a reader can say of each place what is written there.
+    test-every-place-of-a-written-function-is-marked = {
+      expr =
+        let
+          row =
+            (rowsOf {
+              x = [
+                (
+                  { desk, ... }:
+                  {
+                    includes = [
+                      (m "A" // { includes = [ ({ pen, ... }: m "P-${pen}") ]; })
+                      (m "B" // { includes = [ ({ pen, ... }: m "Q-${pen}") ]; })
+                      (m "C")
+                    ];
+                  }
+                )
+              ];
+            }).d;
+          holder = builtins.head (builtins.filter (i: row.vertices.${i} ? parts) (attrNames row.vertices));
+        in
+        map (s: map (s: removeAttrs s [ "target" ]) s.sites) row.sites.${holder};
+      expected = [
+        [
+          {
+            kind = "local";
+            part = true;
+          }
+        ]
+        [
+          {
+            kind = "content";
+            sites = [ ];
+            part = true;
+          }
+        ]
+        [ ]
+      ];
     };
   };
 }

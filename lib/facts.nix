@@ -944,7 +944,7 @@ rec {
       # The sites of an instance some node is served the parts of: a part names the declaration it is
       # written in, whose further instances the holder's `nestedAt` lists. That one edge lists every part of
       # the instance, at any depth of its inline content, so the first part carries it and the others are
-      # content that is no node: an edge per part would list every part once for each. Elsewhere a part
+      # content that is no node, marked `part`: an edge per part would list every part once for each. Elsewhere a part
       # stays sealed.
       partedSites =
         a:
@@ -980,6 +980,7 @@ rec {
                   {
                     kind = "content";
                     sites = [ ];
+                    part = true;
                   }
               else if s.kind == "content" then
                 s // { sites = go (i == first) (insideOf e) s.sites; }
