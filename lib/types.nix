@@ -1961,7 +1961,15 @@ let
       opaque =
         c:
         (c.__guard or false) == true
-        || c ? _type
+        || (
+          (c ? _type || c ? __lifted || c ? writtenAtClassKey)
+          && (
+            if vocab.closedKeys && !vocab.recursiveClosed then
+              (import ./closed-elements.nix { inherit prelude; }).isFiredElementMarker c
+            else
+              c ? _type
+          )
+        )
         || c ? __functor
         || T.isTerm c
         || T.isRefusal c

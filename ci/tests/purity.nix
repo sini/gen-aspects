@@ -181,6 +181,7 @@ in
       "lib/guard.nix"
       "lib/identity.nix"
       "lib/instance.nix"
+      "lib/is-wrapped-element.nix"
       "lib/namespace.nix"
       "lib/occurrence.nix"
       "lib/path.nix"
