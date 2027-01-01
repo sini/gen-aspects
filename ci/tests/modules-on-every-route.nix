@@ -1085,6 +1085,44 @@ in
               includes = [ (deskFn // { writtenAlone = true; }) ];
             })
           ];
+          # a module that asks nothing writes the same default
+          defaultClassUnasked = has "d" {
+            modules = [ { T = mkDefault { marks = [ "am" ]; }; } ];
+            defs.x = [ (perDesk { includes = [ (deskFn // { writtenAlone = true; }) ]; }) ];
+          };
+          # nothing held at the desk, and the module forces the class for one pen alone: the other class is served
+          otherClassOfThePens =
+            let
+              p = {
+                modules = [
+                  (
+                    { name, config, ... }:
+                    {
+                      T = mkIf (name == "a" && config.description == "p0") (mkForce {
+                        marks = [ "am" ];
+                      });
+                    }
+                  )
+                ];
+                defs = {
+                  x = [ (on { includes = [ "a" ]; }) ];
+                  a = [
+                    (
+                      { pen, ... }:
+                      {
+                        description = pen;
+                        U.marks = [ "h" ];
+                        includes = [ (fn true) ];
+                      }
+                    )
+                  ];
+                };
+              };
+            in
+            {
+              T = has' "T" "d" p;
+              U = has' "U" "d" p;
+            };
           # a pen's function makes no list, so the module's default stands
           noListOfThePens = at (_: { includes = mkDefault [ "k" ]; }) ([ (m "p") ] ++ ofPens);
           noModuleIsForIt = has "d" {
@@ -1191,6 +1229,14 @@ in
           asksTheClass = pens;
           defaultClassAtTheDesk = [ "of d" ];
           asksAtTheDesk = [ "of d" ];
+          defaultClassUnasked = [ "of d" ];
+          otherClassOfThePens = {
+            T = "refused";
+            U = [
+              "h"
+              "h"
+            ];
+          };
           noListOfThePens = [ "k" ] ++ pens ++ [ "p" ];
           noModuleIsForIt = [
             "am"
