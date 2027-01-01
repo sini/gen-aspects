@@ -1441,7 +1441,7 @@ let
               t
               meet
             ] reaches meet;
-            mints =
+            mints = standing meet (
               if holdsHere t then
                 [ (made t) ]
               else if isClass then
@@ -1449,7 +1449,8 @@ let
               else if holdsHere meet then
                 [ (made meet) ]
               else
-                map made (builtins.filter holdsHere tried);
+                map made (builtins.filter holdsHere tried)
+            );
           in
           {
             inherit id mints;
@@ -1477,22 +1478,26 @@ let
                       {
                         inherit loc;
                         inherit (q) absent;
-                        m =
-                          vertexOf holder.aspect
-                            (
-                              i
-                              // {
-                                inherit entry;
-                                finishClass = classEntry q filled;
+                        m = builtins.head (
+                          standing meet [
+                            (vertexOf holder.aspect
+                              (
+                                i
+                                // {
+                                  inherit entry;
+                                  finishClass = classEntry q filled;
+                                }
+                              )
+                              (handedOn (i // { formals = removeAttrs i.formals q.absent; }) q.t)
+                              (core.partSites holder.aspect entry)
+                              true
+                              {
+                                t = filled;
+                                inherit value loc;
                               }
                             )
-                            (handedOn (i // { formals = removeAttrs i.formals q.absent; }) q.t)
-                            (core.partSites holder.aspect entry)
-                            true
-                            {
-                              t = filled;
-                              inherit value loc;
-                            };
+                          ]
+                        );
                       }
                     ) copies;
                 }
@@ -1780,7 +1785,101 @@ let
             t = s;
           };
           all = builtins.genList (i: i) (builtins.length defs);
-          away = builtins.filter (i: !(holdsIn s (builtins.elemAt defs i))) all;
+          heldAt = t: builtins.filter (i: holdsIn t (builtins.elemAt defs i));
+          said = builtins.partition (i: holdsIn s (builtins.elemAt defs i)) all;
+          held = said.right;
+          away = said.wrong;
+          crossing = s: t: builtins.filter (i: crossesFor s t (builtins.elemAt defs i));
+          # An unconditional fragment already needs masking at every descendant.
+          hasPlain = builtins.elem null defs;
+          # the definitions `is`, one instance at `t`; it names those it holds where the whole aspect says more there
+          partOf =
+            is: t:
+            if hasPlain || builtins.any (i: !(builtins.elem i is)) (heldAt t all) then
+              {
+                id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
+                value = onlyThese is v;
+                keep = is;
+                inherit t;
+              }
+            else
+              whole // { inherit t; };
+          # ASKED FOR BY AN OCCURRENCE that stands for entities the node does not hold, each definition is for
+          # those of them that it takes, as if it were an aspect of its own: one instance for the definitions
+          # that take the same ones, and the one the node itself gets where it asks. `wider`: that one, where
+          # it says more. The first is the node's, if some definition takes none of them.
+          open = s.open or { };
+          byTaken = builtins.groupBy (
+            i:
+            let
+              g = builtins.elemAt defs i;
+              keys =
+                if g == null then [ ] else builtins.filter (k: open ? ${k}) (GT.derivedReads cnf s.context g);
+              above =
+                k: if byIdentity ? ${open.${k}} then builtins.tail chains.${byIdentity.${open.${k}}}.up else [ ];
+            in
+            builtins.toJSON (
+              builtins.filter (
+                k: !(builtins.any (j: builtins.elem (byIdentity.${open.${k}} or null) (above j)) keys)
+              ) (builtins.sort builtins.lessThan keys)
+            )
+          ) held;
+          taken = builtins.concatMap (
+            key:
+            let
+              is = byTaken.${key};
+              ks = builtins.fromJSON key;
+              k = builtins.head ks;
+              below = builtins.filter (
+                d: builtins.head d.levels == k && d.sources.${k} == open.${k}
+              ) sc.${n}.descendants;
+              t =
+                if ks == [ ] then
+                  sc.${n}
+                else if builtins.tail ks == [ ] && below != [ ] then
+                  builtins.head below
+                else
+                  s;
+              atNode = heldAt sc.${n} all;
+              # the instance the node has at `t` where it asks itself, and the definitions that speak in it
+              own =
+                if ks == [ ] then
+                  whole // { inherit t; }
+                else
+                  partOf (crossing sc.${n} t (builtins.filter (i: !(builtins.elem i atNode)) all)) t;
+              spoken = if t ? open then [ ] else heldAt t (own.keep or all);
+              both = builtins.partition (i: builtins.elem i spoken) is;
+            in
+            map
+              (
+                q:
+                q
+                // {
+                  held = true;
+                  depth =
+                    if ks == [ ] then
+                      0
+                    else if t ? levels then
+                      builtins.length t.levels
+                    else
+                      1000;
+                }
+              )
+              (
+                prelude.optional (both.right != [ ]) (
+                  if both.right == spoken then
+                    own
+                  else
+                    partOf both.right t
+                    // {
+                      wider = own // {
+                        held = true;
+                      };
+                    }
+                )
+                ++ prelude.optional (both.wrong != [ ]) (partOf both.wrong t)
+              )
+          ) (builtins.attrNames byTaken);
           # those that lack nothing are among `further`
           owed = builtins.concatMap (
             i:
@@ -1815,49 +1914,30 @@ let
                 )
               )
           ) (builtins.filter (i: (builtins.elemAt defs i) ? writtenAtClassKey) away);
-          further =
-            # An unconditional fragment already needs masking at every descendant.
+          further = builtins.concatMap (
+            t:
             let
-              hasPlain = builtins.elem null defs;
+              is = crossing s t away;
             in
-            builtins.concatMap (
-              t:
-              let
-                is = builtins.filter (i: crossesFor s t (builtins.elemAt defs i)) away;
-              in
-              if builtins.any (i: holdsIn t (builtins.elemAt defs i)) is then
-                [
-                  (
-                    if
-                      hasPlain || builtins.any (i: !(builtins.elem i is) && holdsIn t (builtins.elemAt defs i)) all
-                    then
-                      {
-                        # it names the definitions it holds: the whole aspect says more there
-                        id = "${whole.id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
-                        value = onlyThese is v;
-                        keep = is;
-                        inherit t;
-                      }
-                    else
-                      whole // { inherit t; }
-                  )
-                ]
-              else
-                [ ]
-            ) s.descendants;
+            prelude.optional (heldAt t is != [ ]) (partOf is t)
+          ) s.descendants;
         in
         {
           parts =
-            if away == [ ] then
+            if away == [ ] && open == { } then
               [ whole ]
             # one of several definitions is undecided, so the reach is: none of them is served without it
             else if demanded.among.${a} != [ ] && demanded.open s a then
               [ ]
+            else if open == { } then
+              prelude.optional (held != [ ]) whole ++ further ++ owed
             else
-              prelude.optional (builtins.length away != builtins.length all) whole ++ further ++ owed;
+              builtins.sort (x: y: x.depth < y.depth) taken ++ further ++ owed;
           inherit all;
           inherit (s) bound;
-          heldByNone = builtins.length away == builtins.length all;
+          heldByNone = held == [ ];
+          heldHere = if open == { } then held != [ ] else byTaken ? "[]";
+          asOccurrence = open != { };
         };
       # WHAT AN ASPECT MODULE WRITES INTO AN ASPECT NO DEFINITION HOLDS AT THE SCOPE. A carrier is no
       # aspect submodule (lib/types.nix `carrierSub`), so what `cnf.aspectModules` write into the
@@ -2116,7 +2196,8 @@ let
             as: q:
             if q ? absent then
               classMint a as q
-            else if !local || cutting && cut.isOwn.${a} or false then
+            # a part of an occurrence is one for all who ask, so it is taken from the shared table
+            else if !(q ? held) && (!local || cutting && cut.isOwn.${a} or false) then
               mintPart a as q.id q.value q.t
             else
               let
@@ -2131,7 +2212,7 @@ let
               };
         in
         if qs == [ ] || builtins.tail qs == [ ] then
-          map (q: mint { } q) qs
+          map (q: mint { } q // (if q ? wider then { wider = mint { } q.wider; } else { })) qs
         else
           let
             minted = map (
@@ -2141,6 +2222,7 @@ let
               in
               rec {
                 inherit q m;
+                ${if q ? wider then "wider" else null} = mint { } q.wider;
                 # Only a new coordinate can change a guard below its origin.
                 guards = builtins.filter (
                   i:
@@ -2155,7 +2237,7 @@ let
                 # Share the stable rank and each conditional list rank across receivers.
                 own =
                   is:
-                  if local && !(q ? absent) then
+                  if (local || q ? held) && !(q ? absent) then
                     (carriers.${a} q).rank is q.t.sources
                   else
                     (mintAt { } q.id q.t.context q.t.sources (onlyThese is q.value)).ranks "includes";
@@ -2176,13 +2258,11 @@ let
                 if acc == null || p != null && p < acc then p else acc
               ) null minted;
             against = prelude.genAttrs classKeysHere strongest;
-            # partsAt places the scope first when it holds a definition.
+            # partsAt places the scope first when it holds a definition. An occurrence can hold more than one part at
+            # an entity, the one the node itself gets there and one of the other definitions: each of them speaks.
             here = builtins.head minted;
-            placed = builtins.listToAttrs (
-              map (x: {
-                name = x.q.t.sources.${builtins.head x.q.t.levels};
-                value = x;
-              }) (builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted)
+            placed = builtins.groupBy (x: x.q.t.sources.${builtins.head x.q.t.levels}) (
+              builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted
             );
             before = r: p: r != null && r < p;
             ranksBefore =
@@ -2204,45 +2284,68 @@ let
               && q.t ? levels
               && p != null
               && (
-                (!ps.heldByNone && ranksBefore q.t p here)
+                (ps.heldHere && ranksBefore q.t p here)
                 || builtins.any (
                   k:
                   let
                     y = q.t.sources.${k};
                   in
-                  !(ps.bound ? ${k}) && placed ? ${y} && ranksBefore q.t p placed.${y}
+                  !(ps.bound ? ${k}) && builtins.any (ranksBefore q.t p) (placed.${y} or [ ])
                 ) (builtins.tail q.t.levels)
               )
               && m.entry.includes != [ ];
+            barePart = q: mint { unlisted = true; } (q // { id = "${q.id}/unlisted"; }) // { inherit against; };
           in
           map (
-            x:
-            (if unlisted x then mint { unlisted = true; } (x.q // { id = "${x.q.id}/unlisted"; }) else x.m)
-            // {
-              inherit against;
-            }
+            if !ps.asOccurrence then
+              (x: if unlisted x then barePart x.q else x.m // { inherit against; })
+            else
+              let
+                held = occurrence.inOccurrence barePart against minted;
+              in
+              x:
+              if unlisted x then
+                x.m
+                // {
+                  inherit against;
+                  barred = true;
+                  bare = barePart x.q;
+                }
+              else
+                held x
           ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
-      # THE MEET (den-hoag-8g2rn, OQ1 ruled S3c). A vertex read at node n fans its nested parametric
-      # targets out at the meet of its tuple and n's: what n binds is bound before any fan-out is tried,
-      # so an instance inconsistent with n's coordinates is never minted on n's account. The vertex's
-      # value is shared (one id, one application); its nested EDGES are per reading node.
+      # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands
+      # for and n's tuple: what n binds is bound before any fan-out is tried, so an instance inconsistent with n's
+      # coordinates is never minted on n's account. The vertex's value is shared (one id, one application); its
+      # nested EDGES are per reading node and occurrence. Before any cut, an edge depends only on the reading node's own
+      # coordinates and on the identity of the occurrence that includes it, which is its instance and the entities it
+      # stands for, and never on the path by which that occurrence was reached; a cut acts on the way it stands on.
       askedAt =
         n:
         if sc.${n}.inner == [ ] then null else byIdentity.${sc.${n}.sources.${builtins.head sc.${n}.inner}};
       meetAt =
         n: v:
         let
+          # what the occurrence stands for: what the instance received, and what the occurrences it was
+          # included by stand for
+          received = if v ? carry then v.carry // v.tuple.sources else v.tuple.sources;
           t = {
             # Keep the actual received coordinate distinct from the meet. R10
             # permits a descendant to re-declare an argument supplied by the node.
-            received = v.tuple.sources;
-            sources = sc.${n}.sources // v.tuple.sources;
-            context = sc.${n}.context // v.tuple.context;
+            inherit received;
+            sources = sc.${n}.sources // received;
+            context =
+              if v ? carry then
+                sc.${n}.context // builtins.mapAttrs (k: src: suppliers.${src}.${k}) v.carry // v.tuple.context
+              else
+                sc.${n}.context // v.tuple.context;
           };
         in
         t
         // {
+          # of it, what the node does not hold itself
+          open = occurrence.openAt n received;
           # the levels already crossed are the reading node's, never the vertex's
           bound = sc.${n}.bound;
           descendants = neighbourhood "${rdoor} (vertex of '${v.aspect}' at node '${n}')" (askedAt n) t (
@@ -2312,6 +2415,29 @@ let
             if open == { } then ms else builtins.filter (m: !(open ? ${m.aspect})) ms
           ) st.edges;
         };
+      # FOR WHOM AN INCLUDED ASPECT IS (lib/occurrence.nix).
+      occurrence = import ./occurrence.nix {
+        inherit
+          prelude
+          core
+          sc
+          cutting
+          set
+          unique
+          defsOf
+          declinedOf
+          canOpen
+          ;
+      };
+      inherit (occurrence)
+        asksOf
+        keyIn
+        leadsOn
+        listed
+        occAt
+        standing
+        standingAt
+        ;
       placedRequests = builtins.mapAttrs (
         _: targets:
         map (
@@ -2353,7 +2479,12 @@ let
       expanded =
         local: mintOne:
         let
-          mintsAt = mintWith (if local then (target: target.apply or (mintOne target)) else mintOne) local;
+          mintsAt =
+            let
+              made = mintWith (if local then (target: target.apply or (mintOne target)) else mintOne) local;
+            in
+            n: s: target:
+            standing s (made n s target);
           request =
             n: meet: aspect:
             if local && aspect ? guard then
@@ -2392,9 +2523,7 @@ let
                 own = true;
               };
             };
-          childrenOf =
-            n: s: v:
-            builtins.concatMap (mintsAt n s) v.params;
+
         in
         nodeNames: active:
         let
@@ -2406,11 +2535,21 @@ let
                 n:
                 map (m: {
                   name = m.id;
-                  value = m;
+                  value = occurrence.instanceOf m;
                 }) (at n)
               ) nodeNames
             );
 
+          plainHolder =
+            n: name: v:
+            let
+              meet = meetAt n v;
+            in
+            {
+              inherit name meet;
+              direct = builtins.concatMap (mintsAt n meet) v.params;
+              exits = map (request n meet) v.statics;
+            };
           step =
             st:
             let
@@ -2428,11 +2567,12 @@ let
                         holding = st.holding.${n} or [ ];
                         own = set (ownAt st n);
                         inherit (st) seen;
+                        vertex = standingAt st n;
                       };
                   holders = map (
-                    id:
+                    key:
                     let
-                      v = st.seen.${id};
+                      v = standingAt st n key;
                       meet = meetAt n v;
                     in
                     if cutting && (st.cuts.${n} != null || !(v.clear or true)) && cut.isLoud n st.cuts.${n} v then
@@ -2446,12 +2586,7 @@ let
                         inherit meet;
                       }
                     else
-                      {
-                        name = v.id;
-                        inherit meet;
-                        direct = childrenOf n meet v;
-                        exits = map (request n meet) v.statics;
-                      }
+                      plainHolder n key v
                   ) fr;
                   arrivals = builtins.concatMap (
                     if cutting then (h: if h ? placed then h.exits ++ h.placed else h.exits) else (h: h.exits)
@@ -2473,41 +2608,59 @@ let
                   cs = builtins.concatMap (h: h.direct) holders;
                   inner = if st.holding == { } then [ ] else heldAt st n;
                   ps = builtins.concatMap (h: map (x: x.m) h.made) inner;
+                  came = ms ++ cs ++ ps;
+                  byVisits =
+                    cutting
+                    && (st.cuts.${n} != null || builtins.any (h: h ? under) holders || builtins.any (m: m ? also) came);
+                  # of those that stand for somebody the node does not hold, the keys
+                  keys = occurrence.keyed seen (listed came);
                 in
                 {
                   inherit
+                    came
                     ms
-                    cs
-                    ps
                     kids
                     handled
                     inner
                     ;
+                  # a part of an occurrence that says less than the node's own names no other entity (`wider`)
+                  isPlain =
+                    keys == [ ]
+                    && !byVisits
+                    && !(
+                      occurrence.several
+                      && (st.kids.${n} != { } && builtins.any (m: m ? wider) came || builtins.any (m: m ? barred) came)
+                    );
+                  occ = occurrence.knownWith (occAt st n) keys came;
                   # what the pass leads on to; under a cut, visits (lib/cuts.nix)
                   frontier =
-                    if cutting && (st.cuts.${n} != null || builtins.any (h: h ? under) holders) then
+                    if byVisits then
                       cut.arrive n {
                         inner = st.inner.${n} or [ ] ++ inner;
                         inherit state holders handled;
                         inherit (st) seen;
+                        vertex = standingAt st n;
                       }
                     else
-                      builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids ms ++ ids cs ++ ids ps));
+                      builtins.filter (key: !(st.reached.${n} ? ${key})) (unique (occurrence.keysOf keys (listed came)));
                 }
               ) st.frontier;
-              fresh = removeAttrs (index (n: perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps)) (
-                builtins.attrNames st.seen
-              );
+              fresh = removeAttrs (index (n: perNode.${n}.came)) (builtins.attrNames st.seen);
               seen = st.seen // fresh;
               next = {
                 inherit seen;
+                occ =
+                  st.occ
+                  // prelude.genAttrs (builtins.filter (n: !perNode.${n}.isPlain) nodeNames) (n: perNode.${n}.occ);
                 inherit (st) first;
                 holding = holdingIn seen (
                   n:
                   if cutting && !(builtins.isList perNode.${n}.frontier) then
                     map (q: q.m) perNode.${n}.frontier.arrivals
+                  else if perNode.${n}.isPlain then
+                    perNode.${n}.came
                   else
-                    perNode.${n}.ms ++ perNode.${n}.cs ++ perNode.${n}.ps
+                    listed perNode.${n}.came
                 );
                 inner =
                   if st.holding == { } then
@@ -2562,15 +2715,17 @@ let
             );
           partsHeld =
             holder: n: m:
-            innerAt local holder m.fired.t (
-              meetAt n {
+            let
+              meet = meetAt n {
+                ${if m ? carry then "carry" else null} = m.carry;
                 inherit (holder) aspect;
                 tuple = {
                   sources = holder.formals;
                   context = builtins.intersectAttrs holder.formals holder.fired.t.context;
                 };
-              }
-            );
+              };
+            in
+            innerAt local holder (if m ? carry then meet else m.fired.t) meet;
           heldAt =
             st: n:
             let
@@ -2580,10 +2735,12 @@ let
                 builtins.toJSON [
                   m.id
                   m.fired.t.sources
+                  (m.carry or { })
                 ];
               now = map (m: {
                 key = keyOf m;
                 holder = m.id;
+                by = keyIn st n m;
                 parts = partsHeld st.seen.${m.id} n m;
               }) (firstBy (set (map (h: h.key) before)) keyOf st.holding.${n});
               made = firstBy (set (builtins.concatMap (h: map (x: x.key) h.made) before)) (x: x.key) (
@@ -2595,6 +2752,7 @@ let
                       key = builtins.toJSON [
                         p.id
                         m.fired.t.sources
+                        (m.carry or { })
                       ];
                       inherit (h) holder;
                       inherit m;
@@ -2607,7 +2765,7 @@ let
             map (
               h:
               {
-                inherit (h) key holder;
+                inherit (h) key holder by;
                 made = byHolder.${h.holder} or [ ];
                 # what is owed is listed only where something is
                 open =
@@ -2653,6 +2811,7 @@ let
             in
             {
               inherit seen;
+              occ = { };
               fresh = builtins.attrNames seen;
               frontier = f0;
               # what the scope's own static closure asked for, where every way of its own begins
@@ -2724,6 +2883,7 @@ let
                   ) (builtins.attrNames hs)
                 ) owed;
                 msAt = n: map (x: x.m) (at.${n} or [ ]);
+                lateKeys = n: occurrence.keyed seen (msAt n);
                 fresh = removeAttrs (index msAt) (builtins.attrNames st.seen);
                 seen = st.seen // fresh;
                 frontier = prelude.genAttrs nodeNames (
@@ -2731,13 +2891,20 @@ let
                   if cutting && st.cuts.${n} != null then
                     cut.late n st.cuts.${n} seen (at.${n} or [ ])
                   else
-                    builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
+                    builtins.filter (key: !(st.reached.${n} ? ${key})) (
+                      unique (occurrence.keysOf (lateKeys n) (msAt n))
+                    )
                 );
               in
               step (
                 st
                 // {
                   inherit seen frontier;
+                  occ =
+                    st.occ
+                    // prelude.genAttrs (builtins.filter (n: builtins.any (m: m ? at) (msAt n)) nodeNames) (
+                      n: occAt st n // { far = occurrence.farOf (lateKeys n) // (occAt st n).far; }
+                    );
                   fresh = builtins.attrNames fresh;
                   reached = builtins.mapAttrs (n: r: r // set frontier.${n}) st.reached;
                   holding = holdingIn seen msAt;
@@ -2776,7 +2943,9 @@ let
             st: n:
             let
               parts = builtins.groupBy (h: h.holder) (st.inner.${n} or [ ]);
+              # one that carries what the node does not hold stands for another
               keys = xs: map (key: { inherit key; }) (builtins.filter (id: isOwnAt n st.seen.${id}) xs);
+              own = ms: ids (builtins.filter (m: !(m ? carry)) ms);
             in
             map (x: x.key) (
               builtins.genericClosure {
@@ -2784,8 +2953,8 @@ let
                 operator =
                   x:
                   keys (
-                    ids (st.kids.${n}.${x.key}.children or [ ])
-                    ++ builtins.concatMap (h: map (y: y.m.id) h.made) (parts.${x.key} or [ ])
+                    own (st.kids.${n}.${x.key}.children or [ ])
+                    ++ builtins.concatMap (h: own (map (y: y.m) h.made)) (parts.${x.key} or [ ])
                   );
               }
             );
@@ -2844,32 +3013,41 @@ let
                 if cutting && !local then
                   cut.sideBySide
                 else if cutting then
-                  settled (builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames)
+                  told (builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames)
                 else
-                  settled walked;
+                  told walked;
+              told = st: settled (occurrence.joined st);
               walked = withUnsupplied (withOwn (step start));
               # what a holder's request for an aspect gave, or gives where it never asked
               asksOf =
                 st: n:
                 let
+                  # An instance that the scope has, for whomever: its content is there. What its occurrence brings is
+                  # asked below it.
+                  here = set (map (occurrence.idIn st n) (builtins.attrNames st.reached.${n}));
+                  isHere = m: m ? barred || here ? ${m.id};
                   kidOf =
-                    id:
-                    if id == null then
+                    m:
+                    if m == null then
                       {
                         meet = sc.${n};
                         children = [ ];
                       }
                     else
-                      st.kids.${n}.${id};
+                      st.kids.${n}.${keyIn st n m} or {
+                        meet = meetAt n m;
+                        children = [ ];
+                      };
                 in
                 {
+                  inherit isHere;
                   mint =
-                    id: a:
+                    m: a:
                     let
-                      made = builtins.filter (m: m.aspect == a) (kidOf id).children;
+                      made = builtins.filter (x: x.aspect == a) (kidOf m).children;
                     in
-                    if made != [ ] then made else mintsAt n (kidOf id).meet a;
-                  isOff = id: a: declinedOf { } (kidOf id).meet [ a ] != [ ];
+                    if made != [ ] then made else mintsAt n (kidOf m).meet a;
+                  isOff = m: a: declinedOf { } (kidOf m).meet [ a ] != [ ];
                   # a part nothing supplies is there once no way to its holder serves it (`withUnsupplied`)
                   partsOf =
                     m:
@@ -2880,7 +3058,7 @@ let
                       in
                       {
                         inherit (p) id;
-                        mints = p.mints ++ builtins.filter (m: st.reached.${n} ? ${m.id}) (map (x: x.m) late);
+                        mints = p.mints ++ builtins.filter isHere (map (x: x.m) late);
                         isOpen = p.open != null && !(p.open ? unsupplied);
                       }
                     ) (partsHeld st.seen.${m.id} n m);
@@ -2931,6 +3109,7 @@ let
           byNode
           isOwnAt
           leads
+          occurrence
           ;
         # what each parametric aspect reads of its context
         readsOf = builtins.mapAttrs (
@@ -3088,16 +3267,25 @@ let
               id: e:
               let
                 v = final.seen.${id};
-              in
-              let
-                of = declinedOf e final.kids.${n}.${id}.meet (
-                  if cutting && final.kids.${n}.${id} ? asked then
-                    final.kids.${n}.${id}.asked
-                  else if v.statics == [ ] then
-                    v.walked
+                kid = final.kids.${n}.${id};
+                # false for each occurrence that asked
+                all = map (
+                  k:
+                  let
+                    asks = asksOf v k;
+                  in
+                  {
+                    asks = set asks;
+                    off = set (declinedOf e k.meet asks);
+                  }
+                ) kid.all;
+                of =
+                  if kid ? all then
+                    builtins.filter (a: builtins.all (k: k.off ? ${a} || !(k.asks ? ${a})) all) (
+                      unique (builtins.concatMap (asksOf v) kid.all)
+                    )
                   else
-                    unique (v.walked ++ v.statics)
-                );
+                    declinedOf e kid.meet (asksOf v kid);
               in
               if v.parts == [ ] then
                 of
@@ -3183,12 +3371,24 @@ let
                     o = builtins.head parts;
                   in
                   said (
-                    prelude.genAttrs (
-                      if cutting && final.kids.${n}.${id} ? asked then
-                        final.kids.${n}.${id}.asked
-                      else
-                        unique (v.walked ++ v.statics)
-                    ) (why n e [ final.kids.${n}.${id}.meet ])
+                    let
+                      kid = final.kids.${n}.${id};
+                    in
+                    if kid ? all then
+                      # asked for at the meet of each occurrence that did
+                      builtins.mapAttrs (a: xs: why n e (map (x: x.meet) xs) a) (
+                        builtins.groupBy (x: x.a) (
+                          builtins.concatMap (
+                            k:
+                            map (a: {
+                              inherit a;
+                              inherit (k) meet;
+                            }) (asksOf v k)
+                          ) kid.all
+                        )
+                      )
+                    else
+                      prelude.genAttrs (asksOf v kid) (why n e [ kid.meet ])
                   )
                   // (if parts == [ ] then { } else { ${v.aspect} = text n v.aspect o.loc o.lacks; })
                 )
@@ -3323,7 +3523,8 @@ in
   # → [ids]`), their ids in minting order, each at its first occurrence. Never by id: ADR-0016 r5 lets
   # nothing durable depend on an `id_hash`, and an instance id moves when its aspect is renamed. A
   # vertex is shared by every node reaching it (one id, one application); its nested EDGES are per
-  # reading node, because a nested include fans out at the meet of the vertex and the node (S3c).
+  # reading node and occurrence, because a nested include fans out at the meet of what the including occurrence
+  # stands for and the node (lib/occurrence.nix). `nestedAt` is their union by instance.
   # ORDER IS CANONICAL (ruling 13, den-hoag-8g2rn). A fan-out's siblings are the descendants in the
   # order of their IDENTIFIERS, `containment`'s attribute names (ADR-0016 r5's readable vertex names),
   # so ADR-0029's invariance under presentation is discharged here, by construction: the order reads
@@ -3412,11 +3613,11 @@ in
   # each vertex's `instantiates` edge: its declaration's published sites (`graphCore`'s
   # `instanceSites`, the classification `project` descends, inline `content` included), each `deferred`
   # one classified at its own position of the vertex's fired `includes` and no other field read. Its
-  # parametric targets are minted, per node reaching the vertex, at THE MEET of the vertex's tuple and
-  # the node's (den-hoag-8g2rn S3c, den v1's binding order): what the node binds is bound before any
+  # parametric targets are minted, per node and occurrence of the vertex there, at THE MEET of what the occurrence
+  # stands for and the node's tuple: what the node binds is bound before any
   # fan-out is tried, so an instance inconsistent with the node is never minted on its account, and the
   # levels already crossed are the node's, never the vertex's. The meet is built once per (node,
-  # vertex), in the pass that reaches the pair, and the decision reads that stored meet. Its STATIC
+  # occurrence), in the pass that reaches the pair, and the decision reads that stored meet. Its STATIC
   # targets resolve at NODE
   # scope (htfv3 Open 4): their parametric includes become `reaches.<node>` edges for every node
   # reaching the vertex, never `nested` ones. One vertex index over all depths at once diverges

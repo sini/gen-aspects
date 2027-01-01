@@ -132,6 +132,9 @@ let
       }
     else
       let
+        # a list under a priority keeps it
+        forced = (out.includes._type or null) == "override";
+        list = if forced then out.includes.content else out.includes;
         kids = builtins.genList (
           i:
           lower id received (
@@ -140,12 +143,13 @@ let
               "includes"
               i
             ]
-          ) (builtins.elemAt out.includes i)
-        ) (builtins.length out.includes);
+          ) (builtins.elemAt list i)
+        ) (builtins.length list);
+        lowered = map (k: k.output) kids;
       in
       {
         output = out // {
-          includes = map (k: k.output) kids;
+          includes = if forced then out.includes // { content = lowered; } else lowered;
         };
         captured = builtins.concatMap (k: k.captured) kids;
       };

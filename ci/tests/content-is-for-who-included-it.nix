@@ -1,20 +1,26 @@
-# WHAT AN ASPECT BRINGS IS FOR WHOM IT WAS INCLUDED, read off the relation. The host `h` holds the users `ann` and
-# `bob`; `who` is listed by the host and includes `kit` for some of them. What stands below `kit` is for those alone,
+# WHAT AN ASPECT BRINGS IS FOR WHOM IT WAS INCLUDED, read off the relation. The rack `r` holds the host `h`, which holds
+# the users `ann` and `bob`, and ann has the dot `mail`; `who` is listed by the host and includes `kit` for some of them. What stands below `kit` is for those alone,
 # however `kit` is written. Two users stand in every program, so that each answer says who gets what.
 {
   aspects,
   genAlgebra,
   genIdentity,
+  genMerge,
   mkSchemaEval,
+  prelude,
   ...
 }:
 let
   inherit (aspects) guard pred;
   src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
   entities = {
+    r = {
+      key = "rack";
+      parent = null;
+    };
     h = {
       key = "host";
-      parent = null;
+      parent = "r";
     };
     ann = {
       key = "user";
@@ -24,6 +30,10 @@ let
       key = "user";
       parent = "h";
     };
+    mail = {
+      key = "dot";
+      parent = "ann";
+    };
   };
   nameOf = builtins.listToAttrs (
     map (n: {
@@ -31,17 +41,21 @@ let
       value = n;
     }) (builtins.attrNames entities)
   );
-  has = ks: guard (pred.all (map pred.has ks));
+  doorOver = import ../fixtures/closure-door.nix {
+    inherit aspects;
+    T = genAlgebra.term genIdentity.hashIdentity;
+  };
+  inherit (genMerge) mkForce;
   mark = n: { nixos.marks = [ n ]; };
   lists = includes: { inherit includes; };
   # `who`: everybody, or the one named, includes `xs`
-  everybody = xs: has [ "user" ] (lists xs);
-  only = user: xs: guard (pred.eq [ "user" ] user) (lists xs);
+  everybody = xs: { user, ... }: lists xs;
+  only = name: xs: { user, ... }: lists (if user == name then xs else [ ]);
   # the ways in which an aspect that says nothing of users can be written
   ways = xs: {
     plain = lists xs;
-    host = has [ "host" ] (lists xs);
-    empty = guard (pred.all [ ]) (lists xs);
+    host = { host, ... }: lists xs;
+    empty = { }: lists xs;
     guarded = guard (pred.eq [ "host" ] "h") (lists xs);
   };
   relationOf =
@@ -50,19 +64,47 @@ let
       members ? [ "who" ],
       at ? "h",
       nodeKinds ? [
+        "rack"
         "host"
         "user"
+        "dot"
       ],
+      # what a user's name is, for those who read it
+      name ? (n: n),
     }:
     let
+      # each function of each definition goes to the door under a name of its own
+      named = prelude.imap0 (i: d: {
+        fns = prelude.filterAttrs (_: builtins.isFunction) d;
+        site = name: "${toString i}:${name}";
+        rest = prelude.filterAttrs (_: x: !(builtins.isFunction x)) d;
+      }) defs;
+      door = doorOver (
+        builtins.foldl' (
+          acc: d:
+          acc
+          // builtins.listToAttrs (
+            map (name: {
+              name = d.site name;
+              value = d.fns.${name};
+            }) (builtins.attrNames d.fns)
+          )
+        ) { } named
+      );
       cnf = {
         inherit nodeKinds;
-        keySemantics.nixos.category = "class";
+        inherit (door) ref;
+        keySemantics = {
+          nixos.category = "class";
+          without.category = "cut";
+        };
       };
       values =
         (mkSchemaEval {
-          inherit (cnf) nodeKinds keySemantics;
-          modules = map (d: { config.aspects = d; }) defs;
+          inherit (cnf) nodeKinds keySemantics ref;
+          modules = map (d: {
+            config.aspects = d.rest // builtins.mapAttrs (name: _: door.nodes.${d.site name}) d.fns;
+          }) named;
         }).config.aspects;
       inherit (aspects.graphFacts cnf values) nodeIdOf;
       sourcesOf =
@@ -77,7 +119,7 @@ let
         suppliers = builtins.listToAttrs (
           map (n: {
             name = src n;
-            value.${entities.${n}.key} = n;
+            value.${entities.${n}.key} = name n;
           }) (builtins.attrNames entities)
         );
         containment = builtins.mapAttrs (n: e: {
@@ -94,6 +136,32 @@ let
           sources = sourcesOf at;
         };
       };
+  # Every instance that the scope lists, as `aspect@whom`, each as often as it is an instance of its own.
+  listing =
+    p:
+    let
+      r = (relationOf p).byNode.${p.at or "h"};
+      below = id: builtins.concatLists (builtins.attrValues (r.nestedAt.${id} or { }));
+      all = builtins.genericClosure {
+        startSet = map (key: { inherit key; }) (builtins.concatLists (builtins.attrValues r.reaches));
+        operator = x: map (key: { inherit key; }) (below x.key);
+      };
+      whom =
+        id:
+        builtins.concatStringsSep "+" (map (s: nameOf.${s}) (builtins.attrValues r.vertices.${id}.formals));
+      aspect = id: builtins.head r.instantiates.${id};
+    in
+    builtins.concatStringsSep " " (
+      builtins.sort builtins.lessThan (
+        map (x: "${aspect x.key}@${whom x.key}") (
+          # `who` is the same in every program
+          builtins.filter (x: aspect x.key != "who") all
+        )
+      )
+    );
+  # the same for each way of writing `kit`
+  perWay = f: builtins.mapAttrs (_: f) (ways [ "label" ]);
+  label = { user, ... }: mark "label";
   # Whether the scope leaves `a` to its reader to refuse: in none of what it reaches and what is off there.
   leftOpen =
     a: p:
@@ -110,6 +178,302 @@ let
 in
 {
   flake.tests.content-is-for-who-included-it = {
+    # RED before: `label@bob` too, where `kit` names the host, nobody, or tests the host.
+    test-one-asks = {
+      expr = perWay (
+        kit:
+        listing {
+          defs = [
+            {
+              who = only "ann" [ "kit" ];
+              inherit kit label;
+            }
+          ];
+        }
+      );
+      expected = {
+        plain = "label@ann";
+        host = "kit@h label@ann";
+        empty = "kit@ label@ann";
+        guarded = "kit@h label@ann";
+      };
+    };
+    test-everybody-asks-or-the-host-does = {
+      expr =
+        map
+          (
+            x:
+            listing (
+              {
+                defs = [
+                  {
+                    who = x.who or (everybody [ "kit" ]);
+                    kit = { host, ... }: lists [ "label" ];
+                    inherit label;
+                  }
+                ];
+              }
+              // removeAttrs x [ "who" ]
+            )
+          )
+          [
+            { }
+            {
+              who = only "ann" [ "kit" ];
+              members = [
+                "who"
+                "kit"
+              ];
+            }
+            {
+              who = only "ann" [ "kit" ];
+              members = [
+                "kit"
+                "who"
+              ];
+            }
+          ];
+      expected = [
+        "kit@h label@ann label@bob"
+        "kit@h label@ann label@bob"
+        "kit@h label@ann label@bob"
+      ];
+    };
+    # Two ways to one occurrence are one: by a plain aspect, by a function, and by both.
+    test-the-way-is-not-asked = {
+      expr =
+        map
+          (
+            xs:
+            listing {
+              defs = [
+                {
+                  who = only "ann" xs;
+                  near = lists [ "kit" ];
+                  far = { host, ... }: lists [ "near" ];
+                  kit = { host, ... }: lists [ "label" ];
+                  inherit label;
+                }
+              ];
+            }
+          )
+          [
+            [ "near" ]
+            [
+              "kit"
+              "near"
+            ]
+            [
+              "near"
+              "kit"
+            ]
+            [
+              "far"
+              "kit"
+            ]
+          ];
+      expected = [
+        "kit@h label@ann"
+        "kit@h label@ann"
+        "kit@h label@ann"
+        "far@h kit@h label@ann"
+      ];
+    };
+    # A function written in the list is for the same people as one that is named, one and three deep. RED before: for
+    # bob too.
+    test-a-function-written-in-the-list = {
+      expr =
+        let
+          deep = n: inside: if n == 0 then inside else deep (n - 1) ({ host, ... }: lists [ inside ]);
+        in
+        map
+          (
+            kit:
+            listing {
+              defs = [
+                {
+                  who = only "ann" [ "kit" ];
+                  inherit kit;
+                }
+              ];
+            }
+          )
+          [
+            (deep 1 label)
+            (deep 3 label)
+            ({ }: lists [ label ])
+          ];
+      expected = [
+        "kit@h kit@h+ann"
+        "kit@h kit@h+ann"
+        "kit@ kit@ann"
+      ];
+    };
+    # `x` by the host and by the user. RED before: the host's part once for each who asks, through a plain `kit`.
+    test-each-definition-once = {
+      expr = perWay (
+        kit:
+        map
+          (
+            who:
+            listing {
+              defs = [
+                {
+                  inherit who kit;
+                  label = { user, ... }: mark "u";
+                }
+                { label = { host, ... }: mark "h"; }
+              ];
+            }
+          )
+          [
+            (everybody [ "kit" ])
+            (only "ann" [ "kit" ])
+          ]
+      );
+      expected =
+        let
+          with' = kit: [
+            (kit + "label@ann label@bob label@h")
+            (kit + "label@ann label@h")
+          ];
+        in
+        {
+          plain = with' "";
+          host = with' "kit@h ";
+          empty = with' "kit@ ";
+          guarded = with' "kit@h ";
+        };
+    };
+    # `kit` by the host (lists `label`) and by the user (lists `l2`): whose list stands, for whom.
+    test-lists-compete-within-one-occurrence = {
+      expr =
+        let
+          at =
+            user: who: members:
+            listing {
+              inherit members;
+              defs = [
+                {
+                  inherit who label;
+                  kit = { host, ... }: lists [ "label" ];
+                  l2 = { user, ... }: mark "l2";
+                }
+                { kit = user; }
+              ];
+            };
+          forced = { user, ... }: lists (mkForce [ "l2" ]);
+          bobForces = { user, ... }: lists (if user == "bob" then mkForce [ "l2" ] else [ ]);
+          empty = { user, ... }: lists (mkForce [ ]);
+          equal = { user, ... }: lists [ "l2" ];
+          ann = only "ann" [ "kit" ];
+          both = everybody [ "kit" ];
+        in
+        builtins.mapAttrs
+          (_: user: {
+            ann = at user ann [ "who" ];
+            both = at user both [ "who" ];
+            host = at user ann [
+              "who"
+              "kit"
+            ];
+          })
+          {
+            inherit
+              forced
+              bobForces
+              empty
+              equal
+              ;
+          };
+      expected = {
+        forced = {
+          ann = "kit@ann kit@h l2@ann";
+          both = "kit@ann kit@bob kit@h l2@ann l2@bob";
+          host = "kit@ann kit@bob kit@h l2@ann l2@bob label@ann label@bob";
+        };
+        bobForces = {
+          ann = "kit@ann kit@h label@ann";
+          both = "kit@ann kit@bob kit@h l2@bob label@ann";
+          host = "kit@ann kit@bob kit@h l2@bob label@ann label@bob";
+        };
+        empty = {
+          ann = "kit@ann kit@h";
+          both = "kit@ann kit@bob kit@h";
+          host = "kit@ann kit@bob kit@h label@ann label@bob";
+        };
+        equal = {
+          ann = "kit@ann kit@h l2@ann label@ann";
+          both = "kit@ann kit@bob kit@h l2@ann l2@bob label@ann label@bob";
+          host = "kit@ann kit@bob kit@h l2@ann l2@bob label@ann label@bob";
+        };
+      };
+    };
+    # The rack asks. An occurrence holds two parts of `a` for ann, one of them with a forced list, and the dot's
+    # list loses to it: `e` of the user alone, which only that list leads to, is not there (`e@ann`).
+    test-a-list-that-was-forced-away-does-not-act = {
+      expr = listing {
+        at = "r";
+        members = [ "c" ];
+        defs = [
+          {
+            c = lists [ "e" ];
+            e = { host, user, ... }: lists [ "b" ];
+            b = lists [ "a" ];
+            a =
+              {
+                host,
+                user,
+                dot,
+                ...
+              }:
+              lists [ "c" ];
+          }
+          {
+            a = { user, ... }: lists (mkForce [ ]);
+            e = { user, ... }: mark "e2";
+          }
+          {
+            a = { host, user, ... }: mark "a1";
+          }
+        ];
+      };
+      expected = "a@ann a@bob a@h+ann a@h+bob a@mail+h+ann e@h+ann e@h+bob";
+    };
+    # A cut acts on the way it stands on: bob's way cuts `label`. RED before, through a function: `label@bob` too.
+    test-a-cut-is-for-whom-it-stands = {
+      expr = perWay (
+        kit:
+        listing {
+          defs = [
+            {
+              who = { user, ... }: lists [ "kit" ] // { without = if user == "bob" then [ "label" ] else [ ]; };
+              inherit kit label;
+            }
+          ];
+        }
+      );
+      expected = {
+        plain = "label@ann";
+        host = "kit@h label@ann";
+        empty = "kit@ label@ann";
+        guarded = "kit@h label@ann";
+      };
+    };
+    # For whom an occurrence stands is told by ids: no name of a user is read.
+    test-no-value-is-read = {
+      expr = listing {
+        name = n: throw "the name of ${n} was read";
+        defs = [
+          {
+            who = everybody [ "kit" ];
+            kit = { host, ... }: lists [ "label" ];
+            inherit label;
+          }
+        ];
+      };
+      expected = "kit@h label@ann label@bob";
+    };
     # Served before: what nobody can decide for bob was dropped without a word as soon as ann was served.
     test-what-nobody-decides-for-one-is-open-for-all = {
       expr =

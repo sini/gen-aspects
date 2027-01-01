@@ -60,8 +60,10 @@
   walkOf,
   isOwnAt,
   leads,
+  occurrence,
 }:
 let
+  inherit (occurrence) idIn listed;
   # ── sets of ids ──
   within = c: d: removeAttrs c (builtins.attrNames d) == { };
   join =
@@ -487,7 +489,7 @@ let
   # places all are, and none is asked for `clear`, which walks what it holds.
   isLoud =
     n: state: v:
-    state != null && !(builtins.all bare state.now.${v.id})
+    state != null && !(builtins.all bare state.now.${v.at or v.id})
     || placesOf.${n} != { }
     || !(v.clear or true)
     || state != null && leads v;
@@ -526,12 +528,13 @@ let
       atScope,
     }:
     let
+      key = v.at or v.id;
       plan = before.plan or (planIn n v.id (bodyOf v));
       # Where nothing was cut it asked for all, and that is read off the instance (`isLoud`).
       before =
-        state.asked.${v.id} or (
+        state.asked.${key} or (
           # the ways first, as in `quietIn`
-          if placesOf.${n} == { } && builtins.any (k: bare k.cuts) state.kept.${v.id} && v.clear or true then
+          if placesOf.${n} == { } && builtins.any (k: bare k.cuts) state.kept.${key} && v.clear or true then
             {
               direct = v.walked;
               exits = v.statics;
@@ -539,7 +542,7 @@ let
           else
             { }
         );
-      led = ledTo n null v.id plan.entries state.now.${v.id};
+      led = ledTo n null v.id plan.entries state.now.${key};
       direct = led.on.right;
       exits = led.exits.wrong;
       # the functions in static lists, on a foreign way and on one of the scope's own
@@ -554,7 +557,7 @@ let
       mints = prelude.genAttrs asked.direct mint;
     in
     {
-      name = v.id;
+      name = key;
       direct = concat (r: mints.${r}) asked.direct;
       exits = map requestOf asked.exits;
       ${if placed == null then null else "placed"} = map (e: atScope e.x) placed.wrong;
@@ -585,11 +588,12 @@ let
           );
       };
     };
+  # `also`: what the other parts of the same occurrence cut
   under =
     c:
     map (m: {
       inherit m;
-      cuts = c;
+      cuts = if m ? also then join c m.also else c;
     });
 
   # ── a scope's members ──
@@ -641,18 +645,24 @@ let
   admitted =
     n: state: seen: came:
     let
-      isOwn = isOwnAt n;
-      arrivals = map (q: if q.cuts ? "" || isOwn q.m then q else q // { cuts = q.cuts // foreign; }) came;
+      isOwn = m: !(m ? carry) && isOwnAt n m;
+      arrivals = map (q: if q.cuts ? "" || isOwn q.m then q else q // { cuts = q.cuts // foreign; }) (
+        builtins.filter (q: !(q.m ? barred)) came
+      );
+      keyed = map (q: q // { key = occurrence.occurrenceIn seen q.m; }) arrivals;
       a = admit visit state.kept (
         map (q: {
-          key = q.m.id;
-          inherit (q) cuts;
-        }) arrivals
+          inherit (q) key cuts;
+        }) keyed
       );
     in
     {
       ids = builtins.attrNames a.now;
       inherit arrivals;
+      keyed = map (q: {
+        name = q.key;
+        value = { inherit (q.m) id carry; };
+      }) (builtins.filter (q: q.m ? at) keyed);
       state = state // {
         inherit (a) kept now;
         holding = builtins.filter (q: (seen.${q.m.id} or q.m).parts != [ ]) arrivals;
@@ -680,6 +690,7 @@ let
       holding,
       own,
       seen,
+      vertex,
     }:
     let
       reachedWith = id: if own ? ${id} then { } else foreign;
@@ -691,7 +702,7 @@ let
       held = builtins.listToAttrs (
         map (h: {
           name = h.key;
-          value = visited h.holder;
+          value = visited h.by;
         }) inner
       );
       asked = { };
@@ -700,11 +711,11 @@ let
       foreign = [ ];
       holding = map (m: {
         inherit m;
-        cuts = reachedWith m.id;
+        cuts = reachedWith (occurrence.occurrenceIn seen m);
       }) holding;
       # Walked before by a walk that asks for no function in a static list: these are visited once more. One that
       # cuts is not among them: it is walked by visits in this pass, and what it cuts is not opened.
-      again = builtins.filter (id: seen.${id}.clear or true && leads seen.${id}) (
+      again = builtins.filter (id: (vertex id).clear or true && leads (vertex id)) (
         builtins.attrNames reached
       );
     };
@@ -713,18 +724,19 @@ let
     builtins.toJSON [
       m.id
       m.fired.t.sources
+      (m.carry or { })
     ];
   # `cutAt` is the holder's body's, made once for all its parts: it walks every inline value.
   cutsAtPart = cutAt: part: cutAt.${around part};
   # The places of a holder: of the plan it was walked with, or of its body's where no visit had to read it. A
   # scope that cuts at places reads every plan.
   cutAtFor =
-    asked: seen: id:
-    (asked.${id}.plan or (bodyOf seen.${id})).cutAt;
+    n: asked: seen: id:
+    (asked.${id}.plan or (planIn n id (bodyOf seen.${id}))).cutAt;
   # The parts of the holders that arrived, led on from under every set the holder is kept with at that tuple,
   # in this pass or a later one. `inner`: what was read of them, once per holder and tuple.
   partsUnder =
-    state: asked: seen: inner:
+    n: state: asked: seen: inner:
     let
       a = admit visit state.held (
         map (q: {
@@ -742,7 +754,7 @@ let
       cutAtOf = builtins.listToAttrs (
         map (h: {
           name = h.holder;
-          value = cutAtFor asked seen h.holder;
+          value = cutAtFor n asked seen h.holder;
         }) inner
       );
     in
@@ -765,9 +777,10 @@ let
       holders,
       handled,
       seen,
+      vertex,
     }:
     let
-      parts = partsUnder state asked seen inner;
+      parts = partsUnder n state asked seen inner;
       loud = builtins.filter (h: h ? under) holders;
       again = removeAttrs (set state.again or [ ]) (map (h: h.name) loud);
       asked =
@@ -805,7 +818,7 @@ let
             )
         ) holders
         ++ parts.arrivals
-        ++ concat (id: under (builtins.head state.kept.${id}).cuts [ seen.${id} ]) (
+        ++ concat (id: under (builtins.head state.kept.${id}).cuts [ (vertex id) ]) (
           builtins.attrNames again
         )
       );
@@ -817,7 +830,7 @@ let
       cutAtOf = builtins.listToAttrs (
         map (x: {
           name = x.holder;
-          value = cutAtFor state.asked seen x.holder;
+          value = cutAtFor n state.asked seen x.holder;
         }) made
       );
     in
@@ -881,8 +894,12 @@ let
         id:
         # the ways first: `clear` opens the cuts of what stands below, stopped or not
         (state == null || builtins.any (k: bare k.cuts) (state.kept.${id} or [ ]))
-        && walk.seen.${id}.clear or true;
-      quiet = if hasPlaces n then [ ] else builtins.filter isQuiet (builtins.attrNames walk.reached.${n});
+        && walk.seen.${idIn walk n id}.clear or true;
+      quiet =
+        if hasPlaces n then
+          [ ]
+        else
+          unique (map (idIn walk n) (builtins.filter isQuiet (builtins.attrNames walk.reached.${n})));
       # the static members of a scope that neither cuts nor lists what does
       plainMembers =
         if rootsOf.${n} != null then
@@ -1025,13 +1042,13 @@ let
       mint,
       isOff,
       partsOf,
+      isHere,
     }:
     st:
     let
       state = st.cuts.${n};
       edges = builtins.groupBy (m: m.aspect) st.edges.${n};
       has = set (map (m: m.target) (builtins.filter (m: !m.stopped) state.moves)) // (quietIn n st).free;
-      isHere = m: st.reached.${n} ? ${m.id};
       setKey =
         key: cuts:
         builtins.toJSON [
@@ -1039,7 +1056,7 @@ let
           (builtins.attrNames cuts)
         ];
       isWalked = cuts: builtins.any (k: within k.cuts cuts);
-      arrive = cuts: map (visitOf cuts);
+      arrive = cuts: ms: map (m: visitOf (if m ? also then join cuts m.also else cuts) m) (listed ms);
       # One visit below the function: what it goes on to (`on`), and what the scope does not have (`gone`). A visit
       # the walk made with these cuts or fewer brought all that this one would.
       visitOf =
@@ -1047,7 +1064,8 @@ let
         let
           inherit (m) id;
           # which parts it has depends on whom it was reached for, too
-          key = if st.seen.${id}.parts == [ ] then id else partKey m;
+          at = occurrence.occurrenceIn st.seen m;
+          key = if st.seen.${id}.parts == [ ] then at else partKey m;
           plan = state.asked.${id}.plan or (planIn n id (bodyOf st.seen.${id}));
           led = ledTo n has id plan.entries [ cuts ];
           # A function in a static list is asked for at the scope, any other by the holder.
@@ -1059,7 +1077,7 @@ let
               isGone = if mints == [ ] then !(isOff holder a) else !(builtins.all isHere mints);
             };
           asks =
-            map (m: ask id m.target (mint id m.target) m) (led.on.right ++ led.exits.wrong)
+            map (e: ask m e.target (mint m e.target) e) (led.on.right ++ led.exits.wrong)
             ++ map (e: ask null e.x (edges.${e.x.key} or (mint null e.x)) e) led.exits.right;
           parts = partsOf m;
         in
@@ -1068,7 +1086,7 @@ let
         }
         // (
           if
-            isWalked cuts (state.kept.${id} or [ ]) && (key == id || isWalked cuts (state.held.${key} or [ ]))
+            isWalked cuts (state.kept.${at} or [ ]) && (key == at || isWalked cuts (state.held.${key} or [ ]))
           then
             {
               on = [ ];
