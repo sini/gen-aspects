@@ -1907,7 +1907,7 @@ let
         ms:
         let
           here = sc.${n};
-          bare = withCuts value (k: (at { } "").entry.${k} or [ ]) (silent value);
+          bare = withCuts value (k: placed.entry.${k} or [ ]) (silent value);
           of = as: suffix: build as "${id}/bare${suffix}" bare;
           # as written, and so without what the modules cut, which is told from it
           each = map (build { } "${id}/bare" (silent value)) entities;
@@ -1923,10 +1923,8 @@ let
               bared
             else
               map (m: of { } "" m.fired.t) ms;
-          at =
-            as: suffix:
-            build (as // { place = true; })
-              "${id}/place${suffix}/${builtins.hashString "sha256" (builtins.toJSON here.sources)}"
+          placed =
+            build { place = true; } "${id}/place/${builtins.hashString "sha256" (builtins.toJSON here.sources)}"
               (value // { __place = map (m: m.minted.fired.written) each; })
               here;
           rankOf = m: m.minted.ranks;
@@ -1941,9 +1939,9 @@ let
             ) null;
           # A list and a class are one contest over the aspect, the modules' and the entities' together.
           before = a: b: a != null && b != null && a < b;
-          own = rankOf (at { } "") "includes";
+          own = rankOf placed "includes";
           all = [
-            (if before (least "includes" each) own then at { unlisted = true; } "/unlisted" else at { } "")
+            placed
           ]
           ++ map (
             b: if before own (rankOf b "includes") then of { unlisted = true; } "/unlisted" b.fired.t else b
@@ -1974,13 +1972,17 @@ let
           id = walkIds.${a} or aspectIdOf.${a};
           here = sc.${n};
           atNode = builtins.any (holdsIn here) defsOf.${a};
-          # what the modules alone write at this node, asked with what is held there
-          modulesHere = mintPart a { place = true; } id (
-            v
-            // {
-              __place = [ (((bareCarriers.${a} { }).listed here.sources).minted.fired.written or [ ]) ];
-            }
-          ) here;
+          # what the modules alone write at this node
+          modulesHere =
+            let
+              heldHere = ((bareCarriers.${a} { }).listed here.sources).minted.fired.written or [ ];
+            in
+            mintPart a { place = true; } id (
+              v
+              // {
+                __place = if besides == [ ] then [ heldHere ] else map (ds: heldHere ++ ds) besides;
+              }
+            ) here;
           masked = is: "${id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
           held = q: !(q ? absent) && !(q ? keep) && !(q.t ? levels) && q.t.open or { } == { };
           below =
@@ -2025,16 +2027,40 @@ let
               ]
             else
               (((cellOf b).${a} b).listed b.t.sources).minted.fired.written or [ ];
-          atEntity = builtins.groupBy (b: b.t.sources.${builtins.head b.t.levels}) (
-            builtins.filter (b: !(b ? absent)) beside
-          );
-          aboveOf = levels: b: builtins.concatMap (k: atEntity.${b.t.sources.${k}} or [ ]) levels;
+          entityOf = t: t.sources.${builtins.head t.levels};
+          split = builtins.partition (b: b.t ? levels) beside;
+          atEntity = builtins.groupBy (b: entityOf b.t) split.right;
+          # For each entity that a definition not held here is for, what it says there, with what those above the entity say;
+          # of one entity within another the inner one. Nothing, where its condition does not hold.
+          besides =
+            let
+              away = builtins.filter (g: !(holdsIn here g)) defsOf.${a};
+              asked = builtins.filter (d: builtins.any (crossesFor here d) away) here.descendants;
+              outer = set (builtins.concatMap (d: map (k: d.sources.${k}) (builtins.tail d.levels)) asked);
+            in
+            map (
+              d:
+              builtins.concatMap writtenOf (
+                split.wrong
+                ++ builtins.concatMap (k: atEntity.${d.sources.${k}} or [ ]) (
+                  builtins.tail d.levels ++ [ (builtins.head d.levels) ]
+                )
+              )
+            ) (builtins.filter (d: !(outer ? ${entityOf d})) asked);
           part =
             q:
             (
               if !(held q) then
                 below q
-              else if beside == [ ] || !(moduleAccount.accountOf v).listens then
+              else if
+                beside == [ ]
+                || (
+                  let
+                    account = moduleAccount.accountOf v;
+                  in
+                  !(account.listens || account.writes "includes")
+                )
+              then
                 q
               else
                 q
@@ -2042,11 +2068,7 @@ let
                   id = "${id}/beside/${builtins.hashString "sha256" (builtins.toJSON here.sources)}";
                   own = true;
                   value = v // {
-                    # One list for each entity below: what its own part says and what those above it say, which hold
-                    # there too.
-                    __beside = map (
-                      b: builtins.concatMap writtenOf (aboveOf (builtins.tail b.t.levels) b) ++ writtenOf b
-                    ) beside;
+                    __beside = besides;
                   };
                 }
             )

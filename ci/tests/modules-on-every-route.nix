@@ -17,13 +17,16 @@ let
     mkForce
     mkIf
     mkOption
+    mkOverride
     types
     ;
   inherit (builtins) attrNames attrValues concatMap;
-  doorOver = import ../fixtures/closure-door.nix {
-    inherit aspects;
-    T = genAlgebra.term genIdentity.hashIdentity;
-  };
+  doorOver =
+    nestedKeys:
+    import ../fixtures/closure-door.nix {
+      inherit aspects nestedKeys;
+      T = genAlgebra.term genIdentity.hashIdentity;
+    };
   src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
   entity = key: parent: n: {
     inherit key parent;
@@ -78,6 +81,8 @@ let
       schema ? { },
       # more pens of the desk
       pens ? [ ],
+      # keys below which the door looks, and the properties of a list with them
+      nestedKeys ? [ ],
     }:
     let
       everyone =
@@ -118,7 +123,7 @@ let
             [ ]
         ) (attrNames sites)
       );
-      door = doorOver functions;
+      door = doorOver nestedKeys functions;
       cnf = {
         nodeKinds = [
           "desk"
@@ -636,15 +641,33 @@ in
         {
           alone = reached (at [ ]);
           held = reached (at [ (m "p") ]);
+          forThePens =
+            reached
+              (rowAt "d" {
+                modules = [
+                  ({ name, config, ... }: { config.without = mkIf (name == "x" && config.U != null) [ "q" ]; })
+                ];
+                keys.without.category = "cut";
+                defs = {
+                  x = [
+                    (m "p")
+                    (perPen {
+                      U.marks = [ "h" ];
+                      includes = [ "q" ];
+                    })
+                  ];
+                  q = [ (on (m "q")) ];
+                };
+              }).vertices;
         };
       expected = {
         alone = false;
         held = false;
+        forThePens = false;
       };
     };
-    # What the pens' definition says would change what the module writes at the desk: refused there, where it is read.
-    # Said alike, or not asked for, it is served. Another class of the same aspect is served beside a refused one.
-    test-what-a-definition-below-would-change = {
+    # What the pens' definition says changes what the module writes at the desk, where it says the same for every pen.
+    test-what-a-definition-below-changes = {
       expr =
         let
           u = body: [
@@ -734,33 +757,17 @@ in
           };
         in
         {
-          value = {
-            desk = "refused";
-            pen = [
-              "am B"
-              "p"
-              "u"
-            ];
-          };
-          condition = {
-            desk = "refused";
-            pen = [
-              "am"
-              "p"
-              "u"
-            ];
-          };
+          value = served [ "am B" ];
+          condition = served [ "am" ];
           sameCondition = served [ ];
           sameValue = served [ "am B" ];
-          inAFunction = {
-            desk = "refused";
-            pen = [
-              "am B"
-              "p"
-              "u"
-            ];
-          };
-          option = "refused";
+          inAFunction = served [ "am B" ];
+          option = [
+            "level 2"
+            "p"
+            "u"
+            "u"
+          ];
           notAsked = served [ "am Aspect x" ];
           otherClass = {
             T = [
@@ -769,9 +776,238 @@ in
               "u"
               "u"
             ];
-            U = "refused";
+            U = [ "of B" ];
           };
-          whetherThereIsContent = "refused";
+          whetherThereIsContent = [
+            "am"
+            "p"
+          ];
+        };
+    };
+    # For each pen everything is folded, and what survives of the module's content is kept: it loses to what outranks it there,
+    # and takes away what it outranks there. Two pens that differ in it are refused; what loses for both is no difference.
+    test-what-survives-for-each-pen = {
+      expr =
+        let
+          at =
+            f: held: own:
+            has "d" {
+              modules = [ ({ name, config, ... }: { config = mkIf (name == "x") (f config); }) ];
+              defs = {
+                x = (if held == null then [ ] else [ held ]) ++ [ own ];
+                w = [ (on (m "w")) ];
+                k = [ (on (m "k")) ];
+              };
+            };
+          z = v: c: mkIf (c.description == "Z") v;
+          bare = v: c: mkIf (c.U == null) v;
+          own = f: { pen, ... }: f pen;
+          u = perPen { U.marks = [ "h" ]; };
+          listed = m "p" // {
+            includes = [ "w" ];
+          };
+        in
+        {
+          defaultLoses = at (z { T = mkDefault { marks = [ "am" ]; }; }) { includes = [ "w" ]; } (
+            own (pen: m pen // { description = "Z"; })
+          );
+          defaultLosesAlone = at (z { T = mkDefault { marks = [ "am" ]; }; }) null (
+            own (pen: m pen // { description = if pen == "p1" then "n" else "Z"; })
+          );
+          forceWins = at (z (m "am")) (m "p") (
+            own (pen: {
+              T = mkForce { marks = [ pen ]; };
+              description = "Z";
+            })
+          );
+          forcedHere = at (z { T = mkForce { marks = [ "am" ]; }; }) (m "p" // { description = "Z"; }) (
+            own (pen: m pen // { description = mkForce "n"; })
+          );
+          forcedHome = at (bare { T = mkForce { marks = [ "am" ]; }; }) (m "p") u;
+          forcedHomeU = at (bare { T = mkForce { marks = [ "am" ]; }; }) (m "p") (
+            perPen (m "u" // { U.marks = [ "h" ]; })
+          );
+          forcedList = at (bare { includes = mkForce [ "k" ]; }) listed u;
+          forcedListEmpty = at (bare { includes = mkForce [ ]; }) listed u;
+          forcedEmpty = at (bare { T = mkForce { }; }) (m "p") u;
+          plainUnset = at (bare (m "am")) (m "p") u;
+          # the same modules where the condition holds for the pens alone
+          forcesForThem = at (c: mkIf (c.U != null) { T = mkForce { marks = [ "am" ]; }; }) (m "p") (
+            perPen (m "u" // { U.marks = [ "h" ]; })
+          );
+          emptiesTheList = at (c: mkIf (c.U != null) { includes = mkForce [ ]; }) listed u;
+          # a list that the module gives by default yields to the pens' own; one that the desk gives so does not
+          defaultList = at (_: { includes = mkDefault [ "k" ]; }) (m "p") (perPen {
+            includes = [ "w" ];
+          });
+          defaultListUnasked = has "d" {
+            modules = [ { includes = mkDefault [ "k" ]; } ];
+            defs = {
+              x = [
+                (m "p")
+                (perPen { includes = [ "w" ]; })
+              ];
+              w = [ (on (m "w" // { includes = [ ]; })) ];
+              k = [ (on (m "k" // { includes = [ ]; })) ];
+            };
+          };
+          # the function at a class key that the door keeps beside a forced list stays there, once
+          keptBesideAList =
+            map
+              (
+                modules:
+                has "d" {
+                  inherit modules;
+                  nestedKeys = [ "none" ];
+                  defs = {
+                    x = [
+                      (perDesk {
+                        includes = genMerge.liftedMerge true (mkForce [ "w" ]) [
+                          {
+                            writtenAtClassKey = "T";
+                            fn = { desk, ... }: { marks = [ "of ${desk}" ]; };
+                          }
+                        ];
+                      })
+                      u
+                    ];
+                    w = [ (on (m "w")) ];
+                    k = [ (on (m "k")) ];
+                  };
+                }
+              )
+              [
+                [ (named { includes = [ "k" ]; }) ]
+                [ (named { includes = mkForce [ "k" ]; }) ]
+                [ (named { includes = mkOverride 40 [ "k" ]; }) ]
+              ];
+          # one pen writes a list and the other none, and the module writes none for either; beside the desk's empty default
+          # stands the option's own, which is nobody's
+          listOfOne =
+            at (bare { includes = [ "k" ]; }) (m "p" // { includes = genMerge.mkOptionDefault [ ]; })
+              (
+                own (pen: {
+                  U.marks = [ "h" ];
+                  ${if pen == "p0" then "includes" else null} = [ "w" ];
+                })
+              );
+          # the module's order among the definitions stays
+          ordered = builtins.filter (l: l != [ ]) (
+            map (e: e.includes or [ ]) (
+              entriesAt "d" {
+                modules = [
+                  (
+                    { name, config, ... }:
+                    {
+                      includes = mkIf (name == "x" && config.U != null) (genMerge.mkBefore [ "k" ]);
+                    }
+                  )
+                ];
+                defs = {
+                  x = [
+                    { includes = [ "w" ]; }
+                    u
+                  ];
+                  w = [ (m "w") ];
+                  k = [ (m "k") ];
+                };
+              }
+            )
+          );
+          # the class of the desk is one contest: what a pen forces away is there for none
+          forcedByOne = at (c: { T.marks = [ c.description ]; }) (m "p") (
+            own (pen: {
+              T = (if pen == "p0" then mkForce else (x: x)) { marks = [ pen ]; };
+              description = pen;
+            })
+          );
+          desksDefaultList = at (bare { }) (m "p" // { includes = mkDefault [ "k" ]; }) (perPen {
+            U.marks = [ "h" ];
+            includes = [ "w" ];
+          });
+          # a guard that holds for one pen: the other is asked too
+          ofOnePen = at (z (m "am")) (m "p") (guard (pred.eq [ "pen" ] "p0") { description = "Z"; });
+          ofOnePenAlike = at (z (m "am")) (m "p" // { description = "Z"; }) (
+            guard (pred.eq [ "pen" ] "p0") { description = mkForce "Z"; }
+          );
+        };
+      expected =
+        let
+          pens =
+            xs:
+            xs
+            ++ [
+              "p0"
+              "p1"
+            ];
+        in
+        {
+          defaultLoses = pens [ ] ++ [ "w" ];
+          defaultLosesAlone = pens [ ];
+          forceWins = pens [ ];
+          forcedHere = pens [ "p" ];
+          forcedHome = [ "p" ];
+          forcedHomeU = [
+            "p"
+            "u"
+            "u"
+          ];
+          forcedList = [
+            "p"
+            "w"
+          ];
+          forcedListEmpty = [
+            "p"
+            "w"
+          ];
+          forcedEmpty = [ "p" ];
+          plainUnset = [ "p" ];
+          forcesForThem = [ "am" ];
+          emptiesTheList = [ "p" ];
+          defaultList = [
+            "p"
+            "w"
+          ];
+          defaultListUnasked = [
+            "p"
+            "w"
+          ];
+          keptBesideAList = [
+            [
+              "of d"
+              "w"
+            ]
+            [
+              "k"
+              "of d"
+              "w"
+            ]
+            [
+              "k"
+              "of d"
+            ]
+          ];
+          listOfOne = [
+            "p"
+            "w"
+          ];
+          ordered = [
+            [
+              "k"
+              "w"
+            ]
+          ];
+          forcedByOne = [ "p0" ];
+          desksDefaultList = [
+            "k"
+            "p"
+            "w"
+          ];
+          ofOnePen = "refused";
+          ofOnePenAlike = [
+            "am"
+            "p"
+          ];
         };
     };
     # The module's priority ranks against the pens' definition as the desk's own does.
@@ -896,10 +1132,15 @@ in
           force = served;
           default = served;
           condition = served;
-          forcedInto = "refused";
+          forcedInto = sort (served ++ [ "am" ]);
           function = [ "am" ] ++ served;
           conflict = "refused";
-          order = "refused";
+          order = [
+            "am"
+            "p"
+            "u"
+            "u"
+          ];
         };
     };
     # A guard that a module writes into the list is decided for each who reads it: nothing where it is false, its body where
