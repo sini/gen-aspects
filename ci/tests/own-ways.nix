@@ -1,6 +1,5 @@
-# A FUNCTION IN A PLAIN ASPECT'S LIST, REACHED THROUGH AN INSTANCE, read off the relation. Where a way of the
-# scope's own leads to it, the scope decides it; where only an instance does that received what the scope does not
-# hold, it stays undecided for whom it stands. The programs are `../fixtures/own-ways.nix`.
+# A FUNCTION IN A PLAIN ASPECT'S LIST, REACHED THROUGH AN INSTANCE, read off the relation: it is for whom the instance
+# is, and each way brings what it does not cut itself. The programs are `../fixtures/own-ways.nix`.
 {
   aspects,
   genAlgebra,
@@ -232,16 +231,7 @@ let
   unlike = asWritten programs.plain.x;
   onlyReason =
     p: builtins.concatStringsSep "" (builtins.attrValues (run true p).row.undecided.reaches);
-  uncovered =
-    { by, brings }:
-    "gen-aspects.instancesFor (node 'h'): function-uncovered: the function at 'rel/includes/[\"a:2\",\"aspects\",\"rel\",\"includes\",0]' is reached on a way of this node's own, and also below an instance that received what the node does not hold, where other aspects are cut. It is decided for the node, and ${by}. Cut '${brings}' on both ways, or include it where the node's own way reaches it.";
   below = "k/includes/[\"a:2\",\"aspects\",\"k\",\"includes\",0]";
-  # the reasons with the ids of instances taken out
-  idless =
-    t:
-    builtins.concatStringsSep "<instance>" (
-      filter builtins.isString (builtins.split "aspect-instance:[0-9a-f]{64}" t)
-    );
 in
 {
   flake.tests.own-ways = {
@@ -265,19 +255,17 @@ in
       expr = served true programs.places;
       expected = wanted programs.places;
     };
-    # An uncovered function is in none of the edges, is not said to be off, and has its reason.
-    test-an-uncovered-function-leaves-what-the-relation-lists = {
+    # The function is an edge of the scope, and nothing is open. One whose condition is false is said to be off, and
+    # nothing else.
+    test-a-function-on-two-ways-is-one-edge = {
       expr =
         let
-          r = (run true unlike).row;
-          named = builtins.attrValues r.undecided.reaches;
+          inherit ((run true unlike)) row;
         in
         {
-          reaches = attrNames r.reaches;
-          nested = builtins.concatLists (map attrNames (builtins.attrValues r.nestedAt));
-          declined = r.declined.reaches;
-          reasons = builtins.length named;
-          # one whose condition is false is said to be off, and nothing else
+          reaches = attrNames row.reaches;
+          declined = row.declined.reaches;
+          undecided = row.undecided.reaches;
           off =
             let
               row = (run true (asWritten programs.ways.a-condition-nobody-meets)).row;
@@ -288,50 +276,21 @@ in
             ];
         };
       expected = {
-        reaches = [ "foreign" ];
-        nested = [ ];
+        reaches = [
+          "foreign"
+          "rel/includes/[\"a:2\",\"aspects\",\"rel\",\"includes\",0]"
+        ];
         declined = [ ];
-        reasons = 1;
+        undecided = { };
         off = [
           1
           { }
         ];
       };
     };
-    test-the-reasons = {
-      expr = {
-        a-plain-aspect = idless (onlyReason unlike);
-        a-function-nothing-decides = idless (onlyReason (asWritten programs.plain.x-is-undecided));
-        a-function-in-a-list = idless (onlyReason (asWritten programs.plain.a-function-in-a-list));
-        a-function-in-a-list-nothing-decides = idless (
-          onlyReason (asWritten programs.plain.a-function-in-a-list-nothing-decides)
-        );
-        an-inner-function = idless (onlyReason (asWritten programs.plain.an-inner-function-for-one-user));
-        undecided = onlyReason (asWritten programs.ways.undecided);
-      };
-      expected = {
-        a-plain-aspect = uncovered {
-          by = "'x', included at '<instance>', would be missing, since only the other way brings it";
-          brings = "x";
-        };
-        a-function-nothing-decides = uncovered {
-          by = "'x', included at '<instance>', is reached on the other way alone, where nothing decides its condition";
-          brings = "x";
-        };
-        a-function-in-a-list = uncovered {
-          by = "'${below}', included at 'k', would be missing, since only the other way brings it";
-          brings = below;
-        };
-        a-function-in-a-list-nothing-decides = uncovered {
-          by = "'${below}', included at 'k', is reached on the other way alone, where nothing decides its condition";
-          brings = below;
-        };
-        an-inner-function = uncovered {
-          by = "the function at '<instance>/includes/0', inside 'y', would be missing, since only the other way brings it";
-          brings = "y";
-        };
-        undecided = "gen-aspects.instancesFor (node 'h'): function-undecided: no condition decides the function at 'w/includes/[\"a:2\",\"aspects\",\"w\",\"includes\",0]', which is reached through an instance that received only what this node holds: it tests `someone`, and no entry of `suppliers` supplies what decides it. Correct a misspelt name, or supply the one left out.";
-      };
+    test-the-reason-of-what-nothing-decides = {
+      expr = onlyReason (asWritten programs.ways.undecided);
+      expected = "gen-aspects.instancesFor (node 'h'): function-undecided: no condition decides the function at 'w/includes/[\"a:2\",\"aspects\",\"w\",\"includes\",0]', which is reached through an instance that received only what this node holds: it tests `someone`, and no entry of `suppliers` supplies what decides it. Correct a misspelt name, or supply the one left out.";
     };
     # What a cut stops behind a function that nothing decides is published (`pending`), on the scope's own way to it.
     # With a second way that does not cut, it is not: a question about `x` stays open there.
@@ -347,19 +306,19 @@ in
         {
           plain = behind (alone programs.plain.x);
           function = behind (alone programs.function.x);
-          uncovered =
+          second-way =
             builtins.attrValues
               (run true (over unlike { rel = inc [ known ]; } { })).relation.cut.h.pending;
         };
       expected = {
         plain = [ [ "x" ] ];
         function = [ [ "x" ] ];
-        uncovered = [ ];
+        second-way = [ ];
       };
     };
-    # Whose a way is, is read off the sources: no value, no body and no class content is opened for it. The body of
-    # a function that the scope decides is opened, as below a plain aspect. The number of aspects with an edge at the
-    # scope, without a cut key and with one: a foreign way adds none for the function.
+    # For whom an instance is, is read off the sources: no value and no class content is opened for it. The body of a
+    # function that is reached is opened, for a user as for the scope. The number of aspects with an edge at the scope,
+    # without a cut key and with one.
     test-what-the-question-does-not-open = {
       expr =
         let
@@ -427,7 +386,9 @@ in
           own = all 2 // {
             body = each "THROWS";
           };
-          foreign = all 1;
+          foreign = all 2 // {
+            body = each "THROWS";
+          };
         };
     };
     # An aspect names what it cuts, and a function in a list has no name: its id is refused there, never ignored.
@@ -437,21 +398,22 @@ in
       );
       expected = "THROWS";
     };
-    # `x` stands nowhere uncut, so the scope opened neither its cuts nor what stands below it, nor does the question.
-    test-the-cuts-of-what-is-lost-stay-closed = {
+    # Where every way cuts `x`, its own cuts are not opened.
+    test-the-cuts-of-what-every-way-cuts-stay-closed = {
       expr = tried (
-        builtins.length (
-          builtins.attrValues
-            (run true (
-              over unlike {
-                x = m "x" // {
-                  without = throw "opened";
-                };
-              } { }
-            )).row.undecided.reaches
-        )
+        attrNames
+          (run true (
+            over unlike {
+              x = m "x" // {
+                without = throw "opened";
+              };
+            } { }
+            // {
+              scopes.h.members = [ "cutter" ];
+            }
+          )).row.reaches
       );
-      expected = 1;
+      expected = [ "rel/includes/[\"a:2\",\"aspects\",\"rel\",\"includes\",0]" ];
     };
     test-what-else-a-way-decides = {
       expr = served true programs.others;

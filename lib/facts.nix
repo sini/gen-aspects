@@ -1813,7 +1813,7 @@ rec {
       # The dead-nested view (ADR-0012 clause 2: a view has a name and a defining query): the nested
       # aspects whose subtree delivers nothing.
       deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
-      # The placed guards' ids, as a set: the instance relation mints one only at node scope (lib/instance.nix).
+      # The placed guards' ids, as a set.
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
       # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
       # the cnf-aware walk (`walked`: `walkSkipping` over `includes` and the declared keys), so a

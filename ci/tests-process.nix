@@ -1088,12 +1088,11 @@
           done
 
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
-          # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
-          # four shapes read 2 thunks an aspect more than before the judgement existed, or less: an instance is asked
-          # whether it leads to a function in a static list. The last read 11664.
+          # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The last
+          # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:28328 one-guard:9408 two-guards:17752 beside:11344 beside-nested:12008; do
+          for pin in no-guard:28328 one-guard:9392 two-guards:17736 beside:11328 beside-nested:11992; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
@@ -1133,8 +1132,8 @@
               || die definitions-for-whom "the cost for a user grows with the users:$series at 32 64 128"
           done
 
-          # What a function in a static list would bring on ways that are not the scope's own is asked once for each
-          # set of cuts, not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
+          # What stands below a function in a static list is walked once for each set of cuts that the ways to it have,
+          # not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
           # they cost with 1, where a question for each way reads 1.6x; and with a set for each way, from 16 to 32 ways
           # no more than twice what they grow from 8 to 16.
           linksCost() {

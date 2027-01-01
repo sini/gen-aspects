@@ -234,19 +234,14 @@ them, are the union of all ways: with both `server` and `laptop` on a host, `bas
 although nothing came to it from `server` that way. Following the edges from the scope's own members gives
 exactly what the scope has. Following them from one aspect does not say what that aspect alone would bring.
 
-**Two ways to one function, with unlike cuts.** A function in a plain aspect's list is decided once for a scope, on the
-scope's own way to it ([below](#a-function-in-a-plain-aspects-list)), and with the cuts of that way. Say that way cuts `fonts`, and a
-second way to the same function, through an instance made for one user, does not. Then `fonts` ought to be there, and
-only the second way would bring it. Where the scope has `fonts` by any other way, nothing is missing and the answer
-stands. Where it does not, the function is refused by name (`function-uncovered`), and the reason says what would be missing and
-at which place. Cut it on both ways, or include it where the scope's own way reaches it. A cut that takes nothing
-away below the function changes nothing.
+**Two ways to one function, with unlike cuts.** Each way brings what it does not cut itself. Say the scope's own way to a
+function in a plain aspect's list cuts `fonts`, and a second way to the same function, through an instance made for one user,
+does not: then `fonts` is there, by the second way, and for the scope it is missing only where both cut it.
 
 **A cut that is not decided yet.** While you do not know whether a cut will apply, ask twice, with it and
 without. What is there with every possible cut is there; what is missing without any of them is missing; the rest
-is open. An aspect you cannot name yet as a possible target has to be treated as open too. A yes from the reading
-with every possible cut can still end in a refusal by name, since fewer cuts on one way can leave a function uncovered; it never
-ends in a silent no.
+is open. An aspect you cannot name yet as a possible target has to be treated as open too. A yes from the
+reading with every possible cut stays a yes with fewer of them.
 
 **What it costs.** Nothing that grows, where no cut key is declared. A cut that a scope hands for a place costs what the same cut written
 in the tree costs in one scope; over several, the handed one is joined for each scope. A tree that declares one and never uses it pays one
@@ -279,9 +274,7 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
 - `byNode.<scope>.occurrences` says it for each one: `<key> = { instance; leads; parts; follows; }`, and under `""` what the scope
   asked for itself. `leads.<aspect>` are the keys of the occurrences it leads to, `parts.<place>` those of the functions written at a
   place of its body, and `follows.<place>` the targets that it follows there: `null` where it follows all, and `{ }` where its
-  list was lost to another definition's priority. `leads` names a function in a plain aspect's list as well. The scope
-  asks for that one itself, for everybody; where it leads on, a user's occurrence that leads to it is refused by name when
-  `leads` is read, since what it brings for that user alone is not known. Ids and keys alone, in no order that means anything, made when read. A key is opaque
+  list was lost to another definition's priority. `leads` names a function in a plain aspect's list as well. Ids and keys alone, in no order that means anything, made when read. A key is opaque
   and holds within one relation. Delivered content is asked through gen-delivery's `occurrenceAt`.
 - **Each definition of an aspect is a part of its own.** It is there once for each set of entities that it takes, whoever
   asks. What one user forces or cuts counts for that user alone: if bob's definition of `tools` forces its list, ann keeps
@@ -298,23 +291,17 @@ aspects.server = { host, ... }: { includes = [ "greeting" ]; };
 aspects.shell = { host, user, ... }: { includes = [ "greeting" ]; };
 ```
 
-For whom does the function in `greeting` stand? Listed by a host, or by a plain aspect the host lists: for that host. `server`
-received only the host, which the scope itself holds, so what stands below it stands where it would stand below a
-plain aspect, and the function is served. `shell` was made for one user. Whether the function is then meant for that user or for
-everybody is not said, so that way does not decide it.
+It is for whom the one who includes `greeting` is, as the same function listed by name would be.
 
-- **A way is the scope's own** while each instance on it received only coordinates that the scope holds from the same
-  source. One such way is enough, wherever it is found; if there is none, the function is refused.
-- It counts for the whole way: `server` reached through `shell` is still behind a user.
-- "The same source" is read off the identities in `sources`. No value is opened for it, and an equal value from another
-  source is another source.
-- A scope that holds the user itself, a home for example, has its own way through `shell`, for that user.
+- Listed by a host, or by a plain aspect that the host lists, it is for that host. `server` received only the host, so what stands
+  below it is for the host too.
+- `shell` was made for one user, so the function is there for that user. What it includes is for that user as well, and where it
+  takes a coordinate below the user, it is for those below that user.
+- Reached both ways it is there for both. Where it received the same, that is one instance, applied once.
 
-`byNode.<scope>` says one of three things of a function that an own way leads to through an instance: an edge in `reaches`, an entry in
-`declined.reaches` where its condition is false, or a reason in `undecided.reaches`: `function-undecided` where nothing decides its
-condition, with the names it tests, and `function-uncovered` where a second way with other cuts would bring something the
-scope does not have ([above](#cutting-an-aspect-out-of-a-subgraph)). In none of the three, no way of the scope's own
-leads there: list the plain aspect where one does.
+`byNode.<scope>` says one of three things of such a function: an edge in `reaches`, an entry in `declined.reaches` where its
+condition is false, or, where nothing decides its condition and the scope itself asks for it through an instance, a reason in
+`undecided.reaches`: `function-undecided`, with the names it tests.
 
 ## Aspect identity (A-IDENT)
 

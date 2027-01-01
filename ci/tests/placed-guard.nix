@@ -187,12 +187,10 @@ in
         };
       };
 
-    # A placed guard reached only UNDER A BOUND OCCURRENCE (a vertex bound to `u1` reaching the plain
-    # `Pplaced`) is neither minted nor declined at the node: its binding there is undecided
-    # (den-hoag-vy2fy), so gen-delivery refuses its site as sealed. Reached through the node's own static
-    # closure it is minted over both users, alone or beside the bound path, in either member order. RED (minting it on the
-    # vertex's account, as the static-node rule does a named guard): `bound` reads 2 instances.
-    test-a-placed-guard-under-a-bound-occurrence-is-not-minted =
+    # A placed guard reached only UNDER A BOUND OCCURRENCE (a vertex bound to `u1` reaching the plain `Pplaced`) is for
+    # that user alone, as a named guard is. Reached through the node's own static closure it is minted over both users,
+    # alone or beside the bound path, in either member order. RED (minting it at the node's tuple): `bound` reads 2.
+    test-a-placed-guard-under-a-bound-occurrence-is-for-that-one =
       let
         q = anon "Pplaced" 0;
         count = r: builtins.length (r.reaches.n.${q} or [ ]);
@@ -221,7 +219,7 @@ in
           ]);
         };
         expected = {
-          bound = 0;
+          bound = 1;
           boundDeclined = false;
           unbound = 2;
           mixed = 2;

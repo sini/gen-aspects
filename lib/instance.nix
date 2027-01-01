@@ -323,6 +323,22 @@ let
           }) xs
         );
       unique = xs: if builtins.length xs < 2 then xs else builtins.attrNames (builtins.groupBy (x: x) xs);
+      # A target is an aspect's id, or a function written in a plain aspect's list, which has one as its `key`.
+      targetId = x: x.key or x;
+      # the same for targets
+      once =
+        xs:
+        if builtins.all builtins.isString xs then
+          unique xs
+        else
+          builtins.attrValues (
+            builtins.listToAttrs (
+              map (x: {
+                name = targetId x;
+                value = x;
+              }) xs
+            )
+          );
 
       # ── the doors ──
       supplied =
@@ -1033,16 +1049,15 @@ let
           aspect = a;
           # the parametric targets this vertex's tuple decided, admitted or not
           walked = unique params;
-          # Static exits keep the reaching meet. A placed guard is not minted
-          # on a vertex's account: under a bound occurrence its binding is undecided (den-hoag-vy2fy), so
-          # it is minted only where a way of the node's own reaches it (`withOwn`), and refused elsewhere.
+          # What its static includes lead to, each asked for at the reaching meet: an aspect by its id, and a function
+          # written in a plain aspect's list (a placed guard) as it stands there. Both are for whom the instance is.
           statics =
             if plain == [ ] then
               [ ]
             else if builtins.length plain == 1 then
-              closureOf.${builtins.head plain}.named or (unplaced (paramsFrom true plain))
+              closureOf.${builtins.head plain} or (paramsFrom true plain)
             else
-              unplaced (paramsFrom true plain);
+              paramsFrom true plain;
           inherit plain;
         };
       argumentDoor =
@@ -1510,20 +1525,8 @@ let
           }
         ) holder.parts;
       # The plain walk is structural. Only its exits depend on the holder's meet.
-      unplaced = builtins.filter builtins.isString;
       # Of each declaration, the parametric aspects and the placed guards its static closure comes to.
-      closureOf = builtins.mapAttrs (
-        a: _:
-        let
-          all = paramsFrom true [ a ];
-        in
-        {
-          named = unplaced all;
-          placed = builtins.filter (x: x ? guard) all;
-        }
-      ) core.walkNodeData;
-      # Whether a static include of the instance leads to a placed guard: one fact per declaration.
-      leads = v: builtins.any (r: (closureOf.${r}.placed or [ ]) != [ ]) v.plain;
+      closureOf = builtins.mapAttrs (a: _: paramsFrom true [ a ]) core.walkNodeData;
       # A descendant is tried only when the aspect takes the coordinate of every LEVEL its chain crosses
       # below what the reading node binds (den-hoag-8g2rn T1, den v1's fan-out): a {dot} aspect does not
       # fan through the user level from a host node, a co-destructured {user, dot} one fans over pairs.
@@ -2439,14 +2442,13 @@ let
           suppliedNames
           set
           unique
+          once
           mintable
           guardValue
           readsFor
           defsOf
           declinedOf
           canOpen
-          closureOf
-          rdoor
           ;
       };
       inherit (occurrence)
@@ -2488,14 +2490,6 @@ let
             }
         ) targets
       ) core.localTargets;
-      # Whether an instance received only coordinates that the scope `n` holds from the same source. The sources
-      # tell, so no value is read.
-      isOwnAt =
-        n:
-        let
-          inherit (sc.${n}) sources;
-        in
-        m: builtins.intersectAttrs m.formals sources == m.formals;
       expanded =
         local: mintOne:
         let
@@ -2531,18 +2525,25 @@ let
                   mints = mintsAt n meet aspect;
                 };
               };
-          # A placed guard that an instance leads to, asked for at the scope as `start` asks for the members'.
-          ownRequest =
-            n: x:
-            let
-              r = request n sc.${n} (if local then x else x.key);
-            in
-            r
-            // {
-              value = r.value // {
-                own = true;
-              };
-            };
+          # What an instance leads to through its static includes. `own`: a function written in a plain aspect's list
+          # that the scope itself asks for there, so that its place can be named where no condition decides it.
+          exitOf =
+            n: meet: x:
+            if x ? guard then
+              let
+                r = request n meet (if local then x else x.key);
+              in
+              if meet.open != { } then
+                r
+              else
+                r
+                // {
+                  value = r.value // {
+                    own = true;
+                  };
+                }
+            else
+              request n meet x;
 
         in
         nodeNames: active:
@@ -2588,7 +2589,7 @@ let
             {
               inherit name meet;
               direct = if v.params == [ ] then [ ] else builtins.concatMap (mintsKnown known n meet) v.params;
-              exits = map (request n meet) v.statics;
+              exits = map (exitOf n meet) v.statics;
             };
           step =
             st:
@@ -2605,9 +2606,7 @@ let
                         reached = st.reached.${n};
                         inner = st.inner.${n} or [ ];
                         holding = st.holding.${n} or [ ];
-                        own = set (ownAt st n);
                         inherit (st) seen;
-                        vertex = standingAt st n;
                         keyOf = occurrence.occurrenceIn (occAt st n).alike;
                         # what was found holds for the empty set alone
                         known = occAt st n // {
@@ -2624,8 +2623,7 @@ let
                       cut.holder n {
                         inherit state v;
                         mint = mintsKnown state.shared n meet;
-                        requestOf = request n meet;
-                        atScope = ownRequest n;
+                        requestOf = exitOf n meet;
                       }
                       // {
                         inherit meet;
@@ -2635,9 +2633,7 @@ let
                     else
                       plainHolder { } n key v
                   ) fr;
-                  arrivals = builtins.concatMap (
-                    if cutting then (h: if h ? placed then h.exits ++ h.placed else h.exits) else (h: h.exits)
-                  ) holders;
+                  arrivals = builtins.concatMap (h: h.exits) holders;
                   previous = st.handled.${n};
                   pending = builtins.listToAttrs (builtins.filter (r: !(previous ? ${r.name})) arrivals);
                   handled = if arrivals == [ ] then previous else previous // pending;
@@ -2649,7 +2645,7 @@ let
                         inherit (h) meet;
                         children = h.direct ++ builtins.concatMap (r: handled.${r.name}.mints) h.exits;
                       }
-                      // (if cutting && h ? asked then { asked = unique (h.asked.direct ++ h.asked.exits); } else { });
+                      // (if cutting && h ? asked then { asked = once (h.asked.direct ++ h.asked.exits); } else { });
                     }) holders
                   );
                   cs = builtins.concatMap (h: h.direct) holders;
@@ -2698,7 +2694,6 @@ let
                         inner = st.inner.${n} or [ ] ++ inner;
                         inherit state holders handled;
                         inherit (st) seen;
-                        vertex = standingAt st n;
                         bring = m: mintsAt n (meetAt n m);
                       }
                     else
@@ -2720,7 +2715,6 @@ let
                 occ =
                   st.occ
                   // prelude.genAttrs (builtins.filter (n: perNode.${n}.occ != null) nodeNames) (n: perNode.${n}.occ);
-                inherit (st) first;
                 holding = holdingIn seen (
                   n:
                   if cutting && !(builtins.isList perNode.${n}.frontier) then
@@ -2884,8 +2878,6 @@ let
               occ = { };
               fresh = builtins.attrNames seen;
               frontier = f0;
-              # what the scope's own static closure asked for, where every way of its own begins
-              first = f0;
               reached = builtins.mapAttrs (_: set) f0;
               handled = builtins.mapAttrs (_: builtins.listToAttrs) roots;
               edges = m0;
@@ -3008,80 +3000,11 @@ let
                     { }
                 )
               );
-          # What the scope `n` reached on ways of its own: from what its members ask for, through its own instances.
-          ownAt =
-            st: n:
-            let
-              parts = builtins.groupBy (h: h.holder) (st.inner.${n} or [ ]);
-              # one that carries what the node does not hold stands for another
-              keys = xs: map (key: { inherit key; }) (builtins.filter (id: isOwnAt n st.seen.${id}) xs);
-              own = ms: ids (builtins.filter (m: !(m ? carry)) ms);
-            in
-            map (x: x.key) (
-              builtins.genericClosure {
-                startSet = keys st.first.${n};
-                operator =
-                  x:
-                  keys (
-                    own (st.kids.${n}.${x.key}.children or [ ])
-                    ++ builtins.concatMap (h: own (map (y: y.m) h.made)) (parts.${x.key} or [ ])
-                  );
-              }
-            );
-          # A function written in a static aspect's list that an instance leads to is decided at the scope where
-          # one way to it is the scope's own. Asked when the walk is done, and where no instance leads to one that
-          # question is all. A scope that has met a cut asks on its visits instead (lib/cuts.nix `holder`).
-          withOwn =
-            st:
-            if
-              cutting && builtins.all (n: st.cuts.${n} != null) nodeNames
-              || !(builtins.any leads (builtins.attrValues st.seen))
-            then
-              st
-            else
-              let
-                wantedAt =
-                  n:
-                  if cutting && st.cuts.${n} != null then
-                    [ ]
-                  else
-                    builtins.filter (r: !(st.handled.${n} ? ${r.name})) (
-                      map (ownRequest n) (builtins.concatMap (id: occurrence.writtenBelow st.seen.${id}) (ownAt st n))
-                    );
-                asked = prelude.genAttrs nodeNames (n: builtins.listToAttrs (wantedAt n));
-                msAt = n: builtins.concatMap (r: r.mints) (builtins.attrValues asked.${n});
-                seen = st.seen // removeAttrs (index msAt) (builtins.attrNames st.seen);
-                frontier = prelude.genAttrs nodeNames (
-                  n: builtins.filter (id: !(st.reached.${n} ? ${id})) (unique (ids (msAt n)))
-                );
-              in
-              if builtins.all (n: asked.${n} == { }) nodeNames then
-                st
-              else
-                withOwn (
-                  step (
-                    st
-                    // {
-                      inherit seen frontier;
-                      first = builtins.mapAttrs (n: xs: xs ++ ids (msAt n)) st.first;
-                      reached = builtins.mapAttrs (n: r: r // set frontier.${n}) st.reached;
-                      handled = builtins.mapAttrs (n: h: h // asked.${n}) st.handled;
-                      edges = builtins.mapAttrs (n: e: e ++ msAt n) st.edges;
-                      holding = holdingIn seen msAt;
-                    }
-                  )
-                );
           final =
             let
               # Where something can be cut each scope is walked alone, so that what was cut there is read without
               # the others, and the walk of all of them is their states side by side.
-              f =
-                if cutting && !local then
-                  cut.sideBySide
-                else if cutting then
-                  told (builtins.foldl' (st: n: cut.coveredIn n (asksOf st n) st) walked nodeNames)
-                else
-                  told walked;
+              f = if cutting && !local then cut.sideBySide else told walked;
               told =
                 st:
                 let
@@ -3091,52 +3014,7 @@ let
                 // {
                   occurrences = n: occurrence.occurrencesOf n st (whole.instead.${n} or { });
                 };
-              walked = withUnsupplied (withOwn (step start));
-              # what a holder's request for an aspect gave, or gives where it never asked
-              asksOf =
-                st: n:
-                let
-                  # An instance that the scope has, for whomever: its content is there. What its occurrence brings is
-                  # asked below it.
-                  here = set (map (occurrence.idIn st n) (builtins.attrNames st.reached.${n}));
-                  isHere = m: m ? barred || here ? ${m.id};
-                  kidOf =
-                    m:
-                    if m == null then
-                      {
-                        meet = sc.${n};
-                        children = [ ];
-                      }
-                    else
-                      st.kids.${n}.${keyIn st n m} or {
-                        meet = meetAt n m;
-                        children = [ ];
-                      };
-                in
-                {
-                  inherit isHere;
-                  mint =
-                    m: a:
-                    let
-                      made = builtins.filter (x: x.aspect == a) (kidOf m).children;
-                    in
-                    if made != [ ] then made else mintsAt n (kidOf m).meet a;
-                  isOff = m: a: declinedOf { } (kidOf m).meet [ a ] != [ ];
-                  # a part nothing supplies is there once no way to its holder serves it (`withUnsupplied`)
-                  partsOf =
-                    m:
-                    map (
-                      p:
-                      let
-                        late = p.open.unsupplied or (_: [ ]) n;
-                      in
-                      {
-                        inherit (p) id;
-                        mints = p.mints ++ builtins.filter isHere (map (x: x.m) late);
-                        isOpen = p.open != null && !(p.open ? unsupplied);
-                      }
-                    ) (partsHeld st.seen.${m.id} n m);
-                };
+              walked = withUnsupplied (step start);
               own =
                 if !local then
                   set (builtins.attrValues aspectIdOf)
@@ -3181,8 +3059,7 @@ let
           byIdentity
           nodeNames
           byNode
-          isOwnAt
-          leads
+          once
           occurrence
           ;
         # what each parametric aspect reads of its context
@@ -3351,17 +3228,17 @@ let
                     asks = asksOf v k;
                   in
                   {
-                    asks = set asks;
-                    off = set (declinedOf e k.meet asks);
+                    asks = set (map targetId asks);
+                    off = set (map targetId (declinedOf e k.meet asks));
                   }
                 ) kid.all;
                 of =
                   if kid ? all then
                     builtins.filter (a: builtins.all (k: k.off ? ${a} || !(k.asks ? ${a})) all) (
-                      unique (builtins.concatMap (asksOf v) kid.all)
+                      unique (map targetId (builtins.concatMap (asksOf v) kid.all))
                     )
                   else
-                    declinedOf e kid.meet (asksOf v kid);
+                    map targetId (declinedOf e kid.meet (asksOf v kid));
               in
               if v.parts == [ ] then
                 of
@@ -3410,14 +3287,13 @@ let
               open =
                 n: id: rs:
                 let
-                  r = builtins.head rs;
+                  own = builtins.filter (r: r.own or false) rs;
+                  r = builtins.head own;
                   g = guardValue (r.placed or id);
                   tests = if g ? condition then unique (T.readCtxHeads g.condition) else [ ];
                 in
                 if
-                  !(r.own or false)
-                  || reaches.${n} ? ${id}
-                  || declinedOf reaches.${n} r.meet [ (r.placed or id) ] != [ ]
+                  own == [ ] || reaches.${n} ? ${id} || declinedOf reaches.${n} r.meet [ (r.placed or id) ] != [ ]
                 then
                   null
                 else
@@ -3435,7 +3311,6 @@ let
                     if lacks != null then lacks else open n a rs
                   ) (builtins.groupBy (r: r.aspect) (builtins.attrValues h))
                 )
-                // (final.uncovered.${n} or { })
               ) final.handled;
               nestedAt = builtins.mapAttrs (
                 n:
@@ -3452,8 +3327,8 @@ let
                     in
                     if kid ? all then
                       # asked for at the meet of each occurrence that did
-                      builtins.mapAttrs (a: xs: why n e (map (x: x.meet) xs) a) (
-                        builtins.groupBy (x: x.a) (
+                      builtins.mapAttrs (_: xs: why n e (map (x: x.meet) xs) (builtins.head xs).a) (
+                        builtins.groupBy (x: targetId x.a) (
                           builtins.concatMap (
                             k:
                             map (a: {
@@ -3464,7 +3339,12 @@ let
                         )
                       )
                     else
-                      prelude.genAttrs (asksOf v kid) (why n e [ kid.meet ])
+                      builtins.listToAttrs (
+                        map (a: {
+                          name = targetId a;
+                          value = why n e [ kid.meet ] a;
+                        }) (asksOf v kid)
+                      )
                   )
                   // (if parts == [ ] then { } else { ${v.aspect} = text n v.aspect o.loc o.lacks; })
                 )

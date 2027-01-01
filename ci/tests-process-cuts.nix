@@ -236,8 +236,7 @@ let
     };
   };
   # `n` functions of a user that lead to one function in a plain aspect's list, with a chain of plain aspects below
-  # it. The host's own way to that function cuts what every link includes, so what the others would bring is
-  # followed down the chain. `unlike`: each of them cuts an aspect of its own as well.
+  # it. The host's own way to that function cuts what every link includes, and the others bring it. `unlike`: each of them cuts an aspect of its own as well.
   ways =
     { chain, unlike }:
     let

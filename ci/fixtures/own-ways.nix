@@ -1,6 +1,6 @@
-# PROGRAMS IN WHICH A FUNCTION STANDS IN A PLAIN ASPECT'S LIST AND A SCOPE REACHES IT THROUGH AN INSTANCE. An
-# instance that received only what the scope holds leaves the function to the scope, as a plain aspect does; one
-# that received something else does not, and then the scope must reach it some other way.
+# PROGRAMS IN WHICH A FUNCTION STANDS IN A PLAIN ASPECT'S LIST AND A SCOPE REACHES IT THROUGH AN INSTANCE. It is for whom
+# the one who includes the plain aspect is, as a function listed by name is: for the scope where the instance received
+# only what the scope holds, and for a user where it received that user.
 #
 # Host `h` holds the users `ann` and `bob`. An aspect `x` carries the class value `T.marks = [ "x" ]`, so what a
 # scope has is a set of names, or the refusal it meets. Each program is a function of `o`, the order its lists are
@@ -27,7 +27,6 @@
 }:
 let
   sealed = "REFUSED sealed";
-  uncovered = "REFUSED function-uncovered";
   open = "REFUSED function-undecided";
   one = members: want: o: {
     scopes.h.members = o members;
@@ -90,7 +89,7 @@ let
 
   # ── two ways with unlike cuts ──
   # `cutter` is the scope's own way to `rel`, `foreign` one through a function of a user; `rel` holds a function
-  # that leads to `x`. `kind`: whether `cutter` is a plain aspect or a function of the host. `written`: what it
+  # that leads to `x`. What `cutter` cuts is cut on its own way, and `foreign` still brings it. `kind`: whether `cutter` is a plain aspect or a function of the host. `written`: what it
   # cuts.
   meet =
     kind: written: extra: o:
@@ -170,9 +169,9 @@ let
         want = "other r x";
         cuts = at: handed "z" (cutter at);
       };
-      x = row [ "x" ] { want = uncovered; };
+      x = row [ "x" ] { want = "other r x"; };
       x-handed = row [ ] {
-        want = uncovered;
+        want = "other r x";
         cuts = at: handed "x" (cutter at);
       };
       x-listed-too = row [ "x" ] {
@@ -196,12 +195,12 @@ let
         tree.x = off (m "x");
       };
       x-is-undecided = row [ "x" ] {
-        want = uncovered;
+        want = sealed;
         tree.x = undecided (m "x");
       };
       # `x` is there, and what stands below it is not
       below-x = row [ "x" ] {
-        want = uncovered;
+        want = "other r x y";
         also = [ "lister" ];
         tree = {
           x = m "x" // inc [ "y" ];
@@ -209,9 +208,9 @@ let
           lister = cut [ "y" ] // inc [ "x" ];
         };
       };
-      # the scope has `x` by another function alone, and that one is not covered itself
-      by-another-uncovered = row [ "x" ] {
-        want = uncovered;
+      # the scope has `x` by two functions, and each way cuts one thing that the other brings
+      by-another-way-with-a-cut = row [ "x" ] {
+        want = "other r r2 x y";
         also = [
           "cutter2"
           "foreign2"
@@ -239,7 +238,7 @@ let
       };
       # `k` holds a function in its list as well. In the second row the scope has `k` for a user alone
       a-list-below = row [ "k" ] {
-        want = uncovered;
+        want = "below other r";
         tree = below (inc [ "k" ]) // {
           k = inc [ (leaf "below") ];
         };
@@ -254,19 +253,19 @@ let
       # The function in `k`'s list is cut itself, and `k` is there. It has no name to write in an aspect, so the scope
       # hands the cut, by the function's id. Where the scope reaches `k` uncut the function is there; one that is off
       # is no loss.
-      a-function-in-a-list = cutInList { } (leaf "below") uncovered;
+      a-function-in-a-list = cutInList { } (leaf "below") "below other r";
       a-function-in-a-list-that-is-there = cutInList { also = [ "k" ]; } (leaf "below") "below other r";
       a-function-in-a-list-that-is-off = cutInList { } (off (m "below")) "other r";
-      a-function-in-a-list-nothing-decides = cutInList { } (undecided (m "below")) uncovered;
+      a-function-in-a-list-nothing-decides = cutInList { } (undecided (m "below")) sealed;
       # `x` stands below the function in `k`'s list, and `k` is there
       behind-a-list-below = row [ "x" ] {
-        want = uncovered;
+        want = "below other r x";
         tree = below (inc [ "k" ]) // {
           k = inc [ ({ host, ... }: m "below" // inc [ "x" ]) ];
         };
       };
       behind-a-function-below = row [ "x" ] {
-        want = uncovered;
+        want = "other q r x";
         tree = below (inc [ "q" ]);
         fns.q = { host, ... }: m "q" // inc [ "x" ];
       };
@@ -276,7 +275,7 @@ let
         fns.q = { host, ... }: m "q" // inc [ "x" ];
       };
       inline-below = row [ "x" ] {
-        want = uncovered;
+        want = "other r x";
         tree = below (inc [ (inc [ "x" ]) ]);
       };
       cut-below-as-well = row [ "x" ] {
@@ -284,12 +283,12 @@ let
         tree = below (inc [ (cut [ "x" ] // inc [ "x" ]) ]);
       };
       a-part-below = row [ "x" ] {
-        want = uncovered;
+        want = "other r x";
         tree = below (inc [ ({ user, ... }: inc [ "x" ]) ]);
       };
       # `y` is a function of a user, and the scope has it for one user, or for all
       for-one-user = row [ "y" ] {
-        want = uncovered;
+        want = "other r y-ann y-bob";
         also = [ "lister" ];
         tree = below (inc [ "y" ]);
         fns = {
@@ -308,7 +307,7 @@ let
       };
       # `y` is one instance, and the function inside it is there for whom `y` was reached
       an-inner-function-for-one-user = row [ "y" ] {
-        want = uncovered;
+        want = "in-ann in-bob other r y";
         also = [ "lister" ];
         tree = below (inc [ "y" ]);
         fns = {
@@ -427,9 +426,9 @@ in
     a-condition-nobody-meets = way [ "fnOff" ] "";
     of-a-user-alone = way [ "toList" ] "u-ann u-bob";
     what-the-function-brings-leads-on = way [ "chained" ] "of-ann of-bob";
-    below-a-user = way [ "ofUser" ] sealed;
-    below-a-user-then-an-own-instance = way [ "ofUserFree" ] sealed;
-    below-a-part-of-a-user = way [ "part" ] sealed;
+    below-a-user = way [ "ofUser" ] "of-ann of-bob";
+    below-a-user-then-an-own-instance = way [ "ofUserFree" ] "of-ann of-bob";
+    below-a-part-of-a-user = way [ "part" ] "of-ann of-bob";
     both = way [ "ofUser" "fnEach" ] "of-ann of-bob";
     the-own-way-is-found-later = way [ "ofUserFree" "late" ] "of-ann of-bob";
     undecided = way [ "fnW" ] open;
@@ -450,7 +449,7 @@ in
           };
         };
       };
-    the-first-scope-does-not = two [ "ofUser" ] sealed;
+    the-first-scope-does-not = two [ "ofUser" ] "of-ann of-bob";
   };
   plain = unlike "plain";
   function = unlike "function";
@@ -458,7 +457,7 @@ in
     an-inline-part =
       o:
       let
-        p = placed uncovered (_: [ "cutter/includes/0" ]) o;
+        p = placed "other r x" (_: [ "cutter/includes/0" ]) o;
       in
       p
       // {
@@ -472,7 +471,7 @@ in
     where-both-ways-pass = placed "other r" (_: [ "rel" ]);
     the-function-itself = placed "other r" (at: at "rel" null);
     cutter-and-the-function = placed "other r" (at: [ "cutter" ] ++ at "rel" null);
-    cutter-and-one-user = placed uncovered (at: [ "cutter" ] ++ at "foreign" "ann");
+    cutter-and-one-user = placed "other r x" (at: [ "cutter" ] ++ at "foreign" "ann");
     cutter-and-every-user = placed "other r" (
       at: [ "cutter" ] ++ at "foreign" "ann" ++ at "foreign" "bob"
     );
@@ -482,7 +481,7 @@ in
     # the own way is cut before it comes to the function
     the-own-way-is-cut =
       o:
-      one [ "stopped" "ofUser" ] sealed o
+      one [ "stopped" "ofUser" ] "of-ann of-bob of-h" o
       // {
         tree = lists;
         fns = ways // {
@@ -496,8 +495,8 @@ in
         };
       };
     a-cut-met-late = metLate "fn" "of-h slow";
-    a-cut-met-late-below-a-user = metLate "ofUser" sealed;
-    a-cut-met-late-below-a-user-then-an-own-instance = metLate "ofUserFree" sealed;
+    a-cut-met-late-below-a-user = metLate "ofUser" "of-ann of-bob slow";
+    a-cut-met-late-below-a-user-then-an-own-instance = metLate "ofUserFree" "of-ann of-bob slow";
     # What is cut stays closed where the first cut stands on an instance: `bad` holds a guard whose content throws
     what-is-cut-stays-closed = closed [ "v" ] { };
     what-is-cut-stays-closed-a-pass-later = closed [ "first" ] { };
@@ -505,7 +504,7 @@ in
     # a cut elsewhere in the scope, on no way to the function
     below-a-user-beside-a-cut =
       o:
-      one [ "ofUserFree" "pinless" ] sealed o
+      one [ "ofUserFree" "pinless" ] "of-ann of-bob" o
       // {
         tree = lists // {
           pin = m "pin";
