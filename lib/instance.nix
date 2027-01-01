@@ -227,9 +227,8 @@ let
     open = true;
   };
   instancesForCore =
-    cnf: aspects: suppliers: containment: cuts: scopes:
+    cnf: aspects: core: suppliers: containment: cuts: scopes:
     let
-      core = graphCore cnf aspects;
       inherit (core.facts) nodeData includeSitesOf placedGuards;
       origin = cnf.providerPrefix;
       # THE SUPPLIED SET, under the open world: every name some supplier supplies, read where a guard tests
@@ -3765,6 +3764,9 @@ in
   # relation a function of the scopes handed: `instancesFor cnf aspects env` maps over scope sets.
   instancesFor = cnfDoor prelude "gen-aspects.instancesFor" (
     cnf: aspects:
+    let
+      core = graphCore cnf aspects;
+    in
     instancesForRecord (
       {
         suppliers,
@@ -3772,7 +3774,7 @@ in
         cuts,
         ...
       }:
-      scopes: instancesForCore cnf aspects suppliers containment cuts scopes
+      scopes: instancesForCore cnf aspects core suppliers containment cuts scopes
     )
   );
 }
