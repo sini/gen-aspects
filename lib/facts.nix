@@ -750,7 +750,7 @@ rec {
             && (applied || !(isNamedContent elem) || found != null);
           target = if found != null then found.id else contentId parent p elem;
         in
-        if r.kind == "sealed" && !applied && hasParent && isPlacedGuard elem then
+        if r.kind == "sealed" && !applied && hasParent && !(elem ? __part) && isPlacedGuard elem then
           {
             kind = "local";
             target = placedGuardId elem;

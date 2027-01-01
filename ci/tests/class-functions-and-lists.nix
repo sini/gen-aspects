@@ -61,6 +61,7 @@ let
       members ? [ "x" ],
       cuts ? null,
       room ? false,
+      listed ? { },
       ...
     }@p:
     let
@@ -68,6 +69,7 @@ let
         "members"
         "cuts"
         "room"
+        "listed"
       ];
       containment =
         if room then
@@ -102,7 +104,7 @@ let
             [ ]
         ) (attrNames sites)
       );
-      door = doorOver (if room then [ "without" ] else [ ]) functions;
+      door = doorOver (if room then [ "without" ] else [ ]) (functions // listed);
       cnf = {
         nodeKinds = [
           "desk"
@@ -175,9 +177,49 @@ let
   ofDesk = { desk, ... }: { marks = [ "fn-${desk}" ]; };
   asks = { pen, ... }: m "a-${pen}" // { includes = [ "x" ]; };
   forcedFor = who: { pen, ... }: { includes = if pen == who then force [ ] else [ ]; };
+  besideFunction =
+    fn: wrap:
+    let
+      listed.f = fn;
+      f = (doorOver listed).nodes.f;
+    in
+    has {
+      inherit listed;
+      members = [ "a" ];
+      a = [ asks ];
+      x = [
+        (wrap f)
+        ({ desk, ... }: m "shared-${desk}")
+      ];
+    };
+  askedForBoth = for [
+    "a-p0"
+    "a-p1"
+    "fn-p0"
+    "fn-p1"
+    "shared-d"
+  ] [ "a-p0" "fn-p0" "shared-d" ] [ "a-p1" "fn-p1" "shared-d" ];
 in
 {
   flake.tests.class-functions-and-lists = {
+    test-plain-list-beside-a-function = {
+      expr = besideFunction ({ pen, ... }: m "fn-${pen}") (f: {
+        includes = [ f ];
+      });
+      expected = askedForBoth;
+    };
+    test-plain-class-beside-a-function = {
+      expr = besideFunction (at ofPen) (f: {
+        includes = [ (f // { writtenAlone = true; }) ];
+      });
+      expected = askedForBoth;
+    };
+    test-inline-list-beside-a-function = {
+      expr = besideFunction ({ pen, ... }: m "fn-${pen}") (f: {
+        includes = [ { includes = [ f ]; } ];
+      });
+      expected = askedForBoth;
+    };
     test-a-list-forced-for-one-pen = {
       expr = {
         direct = has {
