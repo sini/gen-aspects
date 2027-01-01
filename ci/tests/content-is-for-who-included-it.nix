@@ -162,13 +162,19 @@ let
   # the same for each way of writing `kit`
   perWay = f: builtins.mapAttrs (_: f) (ways [ "label" ]);
   label = { user, ... }: mark "label";
-  # Whether the scope leaves `a` to its reader to refuse: in none of what it reaches and what is off there.
+  # Whether `a` is left to the reader to refuse: in none of what is listed and what is off, at the instances of `kit`
+  # where it has any, else at the scope.
   leftOpen =
     a: p:
     let
       r = (relationOf p).byNode.${p.at or "h"};
+      kits = builtins.filter (id: r.instantiates.${id} == [ "kit" ]) (builtins.attrNames r.instantiates);
+      isOpen = listed: off: !(listed ? ${a} || builtins.elem a off);
     in
-    !(r.reaches ? ${a} || builtins.elem a r.declined.reaches);
+    if kits == [ ] then
+      isOpen r.reaches r.declined.reaches
+    else
+      builtins.any (id: isOpen (r.nestedAt.${id} or { }) (r.declined.nestedAt.${id} or [ ])) kits;
   # for ann it is on; for bob it tests a name that nobody supplies
   unsure = guard (pred.any [
     (pred.eq [ "user" ] "ann")
@@ -409,6 +415,75 @@ in
         };
       };
     };
+    # Within one occurrence the definitions count as one aspect for cuts as well: what bob's definition of `kit` cuts is
+    # cut below the host's part too, for bob. Where the host asks, the definitions stand apart.
+    test-what-one-definition-cuts-holds-for-the-others = {
+      expr =
+        map
+          (
+            members:
+            listing {
+              inherit members;
+              defs = [
+                {
+                  who = everybody [ "kit" ];
+                  kit = { host, ... }: lists [ "label" ];
+                  inherit label;
+                }
+                { kit = { user, ... }: { without = if user == "bob" then [ "label" ] else [ ]; }; }
+              ];
+            }
+          )
+          [
+            [ "who" ]
+            [
+              "who"
+              "kit"
+            ]
+          ];
+      expected = [
+        "kit@ann kit@bob kit@h label@ann"
+        "kit@ann kit@bob kit@h label@ann label@bob"
+      ];
+    };
+    # A definition that takes a user if there is one holds for the host too, where nobody is. Where ann asks beside the
+    # host, the host's part is the one that it has anyway, and nothing comes twice.
+    test-a-part-that-says-less-is-not-there-twice = {
+      expr =
+        map
+          (
+            members:
+            listing {
+              inherit members;
+              defs = [
+                {
+                  who = only "ann" [ "kit" ];
+                  kit = { host, ... }: lists [ "label" ];
+                  inherit label;
+                }
+                {
+                  kit =
+                    {
+                      user ? "none",
+                      ...
+                    }:
+                    mark user;
+                }
+              ];
+            }
+          )
+          [
+            [ "who" ]
+            [
+              "who"
+              "kit"
+            ]
+          ];
+      expected = [
+        "kit@ann kit@h label@ann"
+        "kit@ann kit@h label@ann label@bob"
+      ];
+    };
     # The rack asks. An occurrence holds two parts of `a` for ann, one of them with a forced list, and the dot's
     # list loses to it: `e` of the user alone, which only that list leads to, is not there (`e@ann`).
     test-a-list-that-was-forced-away-does-not-act = {
@@ -547,7 +622,8 @@ in
     };
     # Served before: what nobody can decide for bob was dropped without a word as soon as ann was served.
     test-what-nobody-decides-for-one-is-open-for-all = {
-      expr =
+      expr = perWay (
+        kit:
         builtins.mapAttrs
           (
             _: who:
@@ -555,8 +631,7 @@ in
               nodeKinds = null;
               defs = [
                 {
-                  inherit who;
-                  kit = lists [ "label" ];
+                  inherit who kit;
                   label = unsure;
                 }
               ];
@@ -566,12 +641,13 @@ in
             both = everybody [ "kit" ];
             bob = only "bob" [ "kit" ];
             ann = only "ann" [ "kit" ];
-          };
-      expected = {
+          }
+      );
+      expected = perWay (_: {
         both = true;
         bob = true;
         ann = false;
-      };
+      });
     };
     # A condition that is false for one changes nothing for the other.
     test-off-for-one-is-no-doubt = {

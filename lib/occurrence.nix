@@ -47,15 +47,14 @@ let
   openAt =
     n: received:
     let
-      inherit (sc.${n}) sources;
-      held = builtins.intersectAttrs received sources;
+      held = builtins.intersectAttrs received sc.${n}.sources;
     in
     if held == received then
       { }
     else if builtins.intersectAttrs held received == held then
       removeAttrs received (builtins.attrNames held)
     else
-      prelude.filterAttrs (k: src: (sources.${k} or null) != src) received;
+      prelude.filterAttrs (k: src: (sc.${n}.sources.${k} or null) != src) received;
   # What is minted at the meet `s` stands for those of the meet that it did not receive itself.
   standing =
     s: ms:
@@ -132,17 +131,17 @@ let
   # The vertex as the occurrence `key` of the scope `n` stands.
   standingAt =
     st: n: key:
-    let
-      o = st.occ.${n}.far.${key} or null;
-    in
-    if o == null then
-      st.seen.${key}
-    else
+    if st.occ ? ${n} && st.occ.${n}.far ? ${key} then
+      let
+        o = st.occ.${n}.far.${key};
+      in
       st.seen.${o.id}
       // {
         at = key;
         inherit (o) carry;
-      };
+      }
+    else
+      st.seen.${key};
   # Each arrival that stands for somebody, by its key.
   keyed =
     alike: seen: ms:
@@ -322,7 +321,7 @@ let
               );
       };
   # The look-ahead of a pass without a cut: what it found, and the keys of what came. `holderOf known key v`: what the
-  # walk makes of the vertex `v`. `null` where nothing that came stands for anybody.
+  # walk makes of the vertex `v`. Asked where something that came stands for somebody.
   askedOf =
     n: known: seen: holderOf: came:
     let
@@ -344,18 +343,15 @@ let
           };
       } (map (m: { inherit m; }) (builtins.filter (m: m ? at && leadsOn seen.${m.id}) on));
     in
-    if !(builtins.any (m: m ? at) came) then
-      null
-    else
-      {
-        inherit below;
-        keys = keyed below.alike seen on;
-      };
+    {
+      inherit below;
+      keys = keyed below.alike seen on;
+    };
 
   # ── read side by side ──
   # the aspects that an occurrence of the vertex `v` asked for: all that it lists, unless a cut took some away
   asksOf = v: k: k.asked or (if v.statics == [ ] then v.walked else unique (v.walked ++ v.statics));
-  # The edges of an instance are those of any of its occurrences. `all`: each of them, where there are several.
+  # Asked where a scope met an occurrence. The edges of an instance are those of any of its occurrences. `all`: each of them, where there are several.
   joined =
     st:
     let
@@ -448,44 +444,41 @@ let
           )
       ) st.kids;
     in
-    if st.occ == { } then
-      st
-    else
-      st
-      // {
-        inherit kids instead;
-      }
-      // (
-        if swapped == [ ] then
-          { }
-        else
-          rec {
-            edges = builtins.mapAttrs listedAs st.edges;
-            inner = builtins.mapAttrs (
-              n: map (h: h // { made = map (x: x // { m = builtins.head (listedAs n [ x.m ]); }) h.made; })
-            ) st.inner;
-            # what is listed nowhere is no vertex
-            seen =
-              let
-                listing = set (
-                  ids (
-                    builtins.concatLists (builtins.attrValues edges)
-                    ++ builtins.concatMap (ks: builtins.concatMap (k: k.children) (builtins.attrValues ks)) (
-                      builtins.attrValues kids
-                    )
-                    ++ builtins.concatMap (builtins.concatMap (h: map (x: x.m) h.made)) (builtins.attrValues inner)
+    st
+    // {
+      inherit kids instead;
+    }
+    // (
+      if swapped == [ ] then
+        { }
+      else
+        rec {
+          edges = builtins.mapAttrs listedAs st.edges;
+          inner = builtins.mapAttrs (
+            n: map (h: h // { made = map (x: x // { m = builtins.head (listedAs n [ x.m ]); }) h.made; })
+          ) st.inner;
+          # what is listed nowhere is no vertex
+          seen =
+            let
+              listing = set (
+                ids (
+                  builtins.concatLists (builtins.attrValues edges)
+                  ++ builtins.concatMap (ks: builtins.concatMap (k: k.children) (builtins.attrValues ks)) (
+                    builtins.attrValues kids
                   )
-                );
-              in
-              builtins.intersectAttrs listing (
-                st.seen
-                // by (m: {
-                  name = m.id;
-                  value = st.seen.${m.id} or m;
-                }) swapped
+                  ++ builtins.concatMap (builtins.concatMap (h: map (x: x.m) h.made)) (builtins.attrValues inner)
+                )
               );
-          }
-      );
+            in
+            builtins.intersectAttrs listing (
+              st.seen
+              // by (m: {
+                name = m.id;
+                value = st.seen.${m.id} or m;
+              }) swapped
+            );
+        }
+    );
 
   # ── the occurrences of a scope, unjoined ──
   # `<key> = { instance; leads.<aspect> = [ key ]; parts.<place> = [ key ]; stopped.<place> = [ target ]; }`, and under

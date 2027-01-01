@@ -2398,20 +2398,25 @@ let
           edges = builtins.mapAttrs (
             n: ms:
             let
-              listed = builtins.groupBy (m: m.aspect) ms;
-              open = set (
-                map (r: r.aspect) (
-                  builtins.filter (
-                    r:
-                    r.mints == [ ]
-                    && canOpen.${r.aspect} or true
-                    && listed ? ${r.aspect}
-                    && declinedOf { } r.meet [ (r.placed or r.aspect) ] == [ ]
-                  ) (builtins.attrValues st.handled.${n})
-                )
+              tried = builtins.filter (r: r.mints == [ ] && canOpen.${r.aspect} or true) (
+                builtins.attrValues st.handled.${n}
               );
             in
-            if open == { } then ms else builtins.filter (m: !(open ? ${m.aspect})) ms
+            # nobody left one without an instance that a condition can leave open
+            if tried == [ ] then
+              ms
+            else
+              let
+                listed = builtins.groupBy (m: m.aspect) ms;
+                open = set (
+                  map (r: r.aspect) (
+                    builtins.filter (
+                      r: listed ? ${r.aspect} && declinedOf { } r.meet [ (r.placed or r.aspect) ] == [ ]
+                    ) tried
+                  )
+                );
+              in
+              if open == { } then ms else builtins.filter (m: !(open ? ${m.aspect})) ms
           ) st.edges;
         };
       # FOR WHOM AN INCLUDED ASPECT IS (lib/occurrence.nix).
@@ -2490,7 +2495,7 @@ let
               made = mintWith (if local then (target: target.apply or (mintOne target)) else mintOne) local;
             in
             n: s: target:
-            standing s (made n s target);
+            if s.open or { } == { } then made n s target else standing s (made n s target);
           request =
             n: meet: aspect:
             if local && aspect ? guard then
@@ -2616,8 +2621,10 @@ let
                       // {
                         inherit meet;
                       }
+                    else if st.occ ? ${n} then
+                      st.occ.${n}.made.${key} or (plainHolder st.occ.${n}.shared n key v)
                     else
-                      st.occ.${n}.made.${key} or (plainHolder st.occ.${n}.shared or { } n key v)
+                      plainHolder { } n key v
                   ) fr;
                   arrivals = builtins.concatMap (
                     if cutting then (h: if h ? placed then h.exits ++ h.placed else h.exits) else (h: h.exits)
@@ -2646,7 +2653,7 @@ let
                   # Of the instances that have a second occurrence now, whether who asked matters below. A scope
                   # that has met a cut does not ask: what stands below a visit depends on its set there.
                   told =
-                    if byVisits then
+                    if byVisits || !(builtins.any (m: m ? at) came) then
                       null
                     else
                       occurrence.askedOf n (occAt st n) seen (known: plainHolder known.shared n) came;
@@ -2659,17 +2666,22 @@ let
                     handled
                     inner
                     ;
-                  # a part of an occurrence that says less than the node's own names no other entity (`wider`)
-                  isPlain =
-                    told == null
-                    && !byVisits
-                    && !(
-                      occurrence.several
-                      && (st.kids.${n} != { } && builtins.any (m: m ? wider) came || builtins.any (m: m ? barred) came)
-                    );
-                  occ = occurrence.knownWith (occAt st n) told (
-                    if byVisits then perNode.${n}.frontier.keyed else null
-                  ) came;
+                  # What the node knows of occurrences from here on, or null where nothing new came. A part of an occurrence
+                  # that says less than the node's own names no other entity (`wider`).
+                  occ =
+                    if
+                      told == null
+                      && !byVisits
+                      && !(
+                        occurrence.several
+                        && (st.kids.${n} != { } && builtins.any (m: m ? wider) came || builtins.any (m: m ? barred) came)
+                      )
+                    then
+                      null
+                    else
+                      occurrence.knownWith (occAt st n) told (
+                        if byVisits then perNode.${n}.frontier.keyed else null
+                      ) came;
                   # what the pass leads on to; under a cut, visits (lib/cuts.nix)
                   frontier =
                     if byVisits then
@@ -2698,13 +2710,13 @@ let
                 inherit seen;
                 occ =
                   st.occ
-                  // prelude.genAttrs (builtins.filter (n: !perNode.${n}.isPlain) nodeNames) (n: perNode.${n}.occ);
+                  // prelude.genAttrs (builtins.filter (n: perNode.${n}.occ != null) nodeNames) (n: perNode.${n}.occ);
                 inherit (st) first;
                 holding = holdingIn seen (
                   n:
                   if cutting && !(builtins.isList perNode.${n}.frontier) then
                     map (q: q.m) perNode.${n}.frontier.arrivals
-                  else if perNode.${n}.isPlain then
+                  else if perNode.${n}.occ == null then
                     perNode.${n}.came
                   else
                     listed perNode.${n}.came
@@ -3068,7 +3080,7 @@ let
               told =
                 st:
                 let
-                  whole = occurrence.joined st;
+                  whole = if st.occ == { } then st else occurrence.joined st;
                 in
                 settled whole
                 // {
