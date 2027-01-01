@@ -115,7 +115,7 @@ let
   mint =
     shared: cnf: supplied:
     let
-      inherit (guardVocabOf cnf) applyGuardScopedCore foldGuardScopedCore;
+      inherit (guardVocabOf cnf) applyGuardScopedCore foldGuardScopedCore writtenGuardScopedCore;
       labelled = labelEntry cnf;
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
@@ -205,6 +205,9 @@ let
               && !(value ? writtenAtClassKey)
             then
               foldGuardScopedCore
+            # a part whose modules stand in the one above it
+            else if value ? __silent then
+              writtenGuardScopedCore
             else
               applyGuardScopedCore
           )
@@ -1026,7 +1029,12 @@ let
         in
         vertexOf a i tuple
           (if as ? placed then core.placedSites a value i.entry else core.instanceSites a i.entry)
-          (value ? fragments || (builtins.isString (value.body.id or null) && GT.isDoorId value.body.id))
+          (
+            value ? fragments
+            || (builtins.isString (value.body.id or null) && GT.isDoorId value.body.id)
+            # the modules can write a guard into any list they join
+            || (value.__keys.vocab.modules.active or false)
+          )
           {
             inherit t value;
             loc = value.meta.loc or [ a ];
@@ -1539,7 +1547,11 @@ let
             holdsHere = t: holdsAt t.context value;
             # reach follows the names the part itself writes, never those its holder took (T1); a pattern that
             # reads the whole context writes none
-            written = (builtins.fromJSON value.body.id).nested.reads or null;
+            written =
+              if GT.isDoorId (value.body.id or "") then
+                (builtins.fromJSON value.body.id).nested.reads or null
+              else
+                null;
             reaches =
               d:
               crosses meet d {
@@ -1774,6 +1786,7 @@ let
         v:
         v
         // {
+          __silent = true;
           meta = v.meta // {
             vocab = v.meta.vocab // {
               modules = null;
@@ -1825,6 +1838,21 @@ let
           beside = map below (
             builtins.filter (q: !(held q)) (if s.open or { } != { } then (partsAt n here a).parts else p.parts)
           );
+          writtenOf =
+            b:
+            if b ? absent then
+              [
+                {
+                  file = v.meta.file or "<unknown-file>";
+                  value.${b.class} = _: { };
+                }
+              ]
+            else
+              (((cellOf b).${a} b).listed b.t.sources).minted.fired.written or [ ];
+          atEntity = builtins.groupBy (b: b.t.sources.${builtins.head b.t.levels}) (
+            builtins.filter (b: !(b ? absent)) beside
+          );
+          aboveOf = levels: b: builtins.concatMap (k: atEntity.${b.t.sources.${k}} or [ ]) levels;
           part =
             q:
             (
@@ -1838,8 +1866,10 @@ let
                   id = "${id}/beside/${builtins.hashString "sha256" (builtins.toJSON here.sources)}";
                   own = true;
                   value = v // {
+                    # One list for each entity below: what its own part says and what those above it say, which hold
+                    # there too.
                     __beside = map (
-                      b: if b ? absent then { ${b.class} = _: { }; } else (((cellOf b).${a} b).listed b.t.sources).entry
+                      b: builtins.concatMap writtenOf (aboveOf (builtins.tail b.t.levels) b) ++ writtenOf b
                     ) beside;
                   };
                 }
