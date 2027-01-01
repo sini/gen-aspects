@@ -690,6 +690,72 @@ in
       }) (exactly "${at0}'meta.aspect-chain' must be a list, not a string");
     };
 
+  # An element of an `includes` list with a key nobody declared: the refusal names every such key, where the element
+  # stands, what is declared there, and the ways out (`ci/tests/closed-keys-in-includes.nix` runs them).
+  flake.testsError.closed-keys-in-includes =
+    let
+      cnf = {
+        closedKeys = true;
+        keySemantics.nixos.category = "class";
+        nodeKinds = [ "host" ];
+      };
+      tree =
+        includes:
+        (mkSchemaEval (
+          cnf
+          // {
+            fixtureKeySemantics = { };
+            modules = [ { config.aspects.hem = { inherit includes; }; } ];
+          }
+        )).config.aspects;
+      misspelt = {
+        incude = [ ];
+        whn = "x";
+      };
+      said =
+        at: keys:
+        exactly "gen-aspects: ${at}: undeclared aspect ${keys} (closed-key gate on). Declared keys: 'description', 'includes', 'meta', 'name', 'nixos'. Correct the spelling, declare the key in keySemantics, or list it in freeformKeys.";
+      sites = includes: (aspects.graphFacts cnf (tree includes)).includeSitesOf.hem;
+      source = genIdentity.hashIdentity "entity" [ "name" ] (_: "h");
+      fired =
+        includes:
+        (aspects.instanceOf cnf { } {
+          aspect = "hem";
+          context.host = "h";
+          sources.host = source;
+        } (aspects.guard (aspects.pred.has "host") { inherit includes; })).entry.includes;
+    in
+    {
+      test-in-a-plain-list =
+        thrown
+          (sites [
+            { }
+            misspelt
+          ])
+          (
+            said "aspect `hem`, include element `[\"a:2\",\"aspects\",\"hem\",\"includes\",1]`" "keys 'incude', 'whn'"
+          );
+      test-in-a-plain-list-with-a-name =
+        thrown
+          (sites [
+            {
+              name = "p";
+              __isPolicy = true;
+            }
+          ])
+          (
+            "^"
+            + lib.escapeRegex "gen-aspects: aspect `hem`, include element `p@"
+            + "[0-9]+:[0-9]+:[^`]*/tests-error[.]nix"
+            + lib.escapeRegex "`: undeclared aspect key '__isPolicy' (closed-key gate on). Declared keys: 'description', 'includes', 'meta', 'name', 'nixos'. Correct the spelling, declare the key in keySemantics, or list it in freeformKeys."
+            + "$"
+          );
+      test-in-a-fired-body = thrown (fired [
+        { }
+        { includes = [ { whn = "x"; } ]; }
+      ]) (said "aspect `<guard>`, include position 1.0" "key 'whn'");
+    };
+
   # den-hoag-661s2: the closed-key gate names the aspect beside the key, on both of its refusals.
   flake.testsError.closed-key-names-aspect =
     let

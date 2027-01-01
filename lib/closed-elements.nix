@@ -1,0 +1,83 @@
+# THE CLOSED-KEY GATE AT AN ELEMENT OF AN `includes` LIST (`cnf.closedKeys`). Nothing reads a key of an element that
+# nobody declared: it holds no class content and no include, so without this the element is delivered as nothing. Keys
+# are judged by name alone, and the value under one is never read. Imported where the gate is on, so that a tree
+# without it pays nothing.
+{ prelude }:
+rec {
+  # `ks`: the undeclared keys; `at`: the element's holder and its place there.
+  refusal =
+    { declared, ... }:
+    at: ks:
+    let
+      quoted = names: builtins.concatStringsSep ", " (map (k: "'${k}'") names);
+    in
+    "gen-aspects: ${at}: undeclared aspect key${
+      if builtins.length ks == 1 then "" else "s"
+    } ${quoted ks} (closed-key gate on). Declared keys: ${
+      quoted (
+        builtins.sort builtins.lessThan (
+          builtins.filter (k: k != "key" && k != "id_hash" && !(prelude.hasPrefix "_" k)) declared
+        )
+      )
+    }. Correct the spelling, declare the key in keySemantics, or list it in freeformKeys.";
+
+  # `entry`, a fired body, with each element of its `includes` judged where it is read: the aspect type never merged it.
+  # `value`: the guard or carrier it was fired from, which carries the vocabulary of its position. A typed element was
+  # judged by the type (lib/types.nix `stampedKey`); a reference, a guard and a declared framework element hold no
+  # aspect keys.
+  gateFired =
+    GT: cnf: value: entry:
+    let
+      records = builtins.filter (f: f.kind == "record") (value.fragments or [ ]);
+      keys =
+        (if records == [ ] then value else (builtins.head records).guard).__keys or {
+          vocab = GT.keyVocab cnf null;
+        };
+      inherit (keys) vocab;
+      # `__lifted` and `writtenAlone`: the marks of a class function answered in place (lib/class-functions.nix)
+      known =
+        vocab.declared
+        ++ vocab.freeformKeys
+        ++ [
+          "__lifted"
+          "writtenAlone"
+        ];
+      element =
+        pos: i: e:
+        if
+          !(builtins.isAttrs e)
+          || (e.__includeElement or false) == true
+          || (e.__keyRef or false) == true
+          || e ? id
+          || e ? key
+          || e ? _type
+        then
+          e
+        # The names first: the judgement is asked only where one is left over.
+        else if
+          removeAttrs e known != { } && GT.undeclaredRefusal false vocab [ ] (removeAttrs e known) != null
+        then
+          throw (
+            refusal vocab "aspect `${
+              prelude.concatStringsSep "." (value.meta.loc or [ "<guard>" ])
+            }`, include position ${
+              prelude.concatStringsSep "." (map toString (pos ++ [ i ]))
+            }" (builtins.attrNames (removeAttrs e known))
+          )
+        else if e ? includes then
+          inside (pos ++ [ i ]) e
+        else
+          e;
+      inside =
+        pos: e:
+        if e ? includes then
+          e
+          // {
+            includes =
+              if builtins.isList e.includes then prelude.imap0 (element pos) e.includes else e.includes;
+          }
+        else
+          e;
+    in
+    if vocab == null || !vocab.closedKeys || vocab.recursiveClosed then entry else inside [ ] entry;
+}

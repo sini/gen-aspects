@@ -1300,5 +1300,7 @@ in
     render
     maxLiftDepth
     maxIdLength
+    keyVocab
+    undeclaredRefusal
     ;
 }
