@@ -2328,6 +2328,9 @@ let
             placed = builtins.groupBy (x: x.q.t.sources.${builtins.head x.q.t.levels}) (
               builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted
             );
+            classRivals = builtins.groupBy (
+              x: if x.q.t ? levels then x.q.t.sources.${builtins.head x.q.t.levels} else ""
+            ) (builtins.filter (x: x.q ? absent || !(x.q.t ? levels)) minted);
             before = r: p: r != null && r < p;
             ranksBefore =
               t: p: x:
@@ -2397,14 +2400,21 @@ let
                   blockedAt =
                     k: sources:
                     forced k
-                    && builtins.any (
-                      y:
-                      isForced (y.m.ranks k)
-                      && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources
-                      && builtins.any (d: builtins.any classFunctions.hasDefinition (d.imports or [ d ])) (
-                        y.m.entry.${k}.imports or [ ]
-                      )
-                    ) minted;
+                    && (
+                      let
+                        wins =
+                          y:
+                          isForced (y.m.ranks k)
+                          && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources
+                          && builtins.any (d: builtins.any classFunctions.hasDefinition (d.imports or [ d ])) (
+                            y.m.entry.${k}.imports or [ ]
+                          );
+                      in
+                      builtins.any wins (classRivals."" or [ ])
+                      || builtins.any (
+                        src: builtins.any wins (placed.${src} or [ ]) || builtins.any wins (classRivals.${src} or [ ])
+                      ) (builtins.attrValues sources)
+                    );
                   hasOverride = builtins.any (k: k != null && forced k) lifts;
                   kept = map (k: if k == null then !lost else !(blockedAt k x.q.t.sources)) lifts;
                   forRecipients = v: if hasOverride then v // { inherit blockedAt; } else v;
