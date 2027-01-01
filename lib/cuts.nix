@@ -226,6 +226,7 @@ let
                         inherit place;
                         inherit (s) target;
                         cuts = here;
+                        ${if s ? edited then "edited" else null} = s.edited;
                       };
                     }
                   ]
@@ -503,7 +504,9 @@ let
     n: has: at: entries: sets:
     let
       ms = concat (c: moves at c entries) sets;
-      on = builtins.partition (m: mintable (valueAt m.target)) (builtins.filter (m: !m.stopped) ms);
+      on = builtins.partition (m: builtins.seq (m.edited or null) (mintable (valueAt m.target))) (
+        builtins.filter (m: !m.stopped) ms
+      );
       below = map (
         m:
         staticWalk n has [
