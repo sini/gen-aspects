@@ -1999,6 +1999,7 @@ let
           ) s.descendants;
         in
         {
+          inherit s;
           parts =
             if away == [ ] && open == { } then
               [ whole ]
@@ -2340,14 +2341,14 @@ let
             placed = builtins.groupBy (x: x.q.t.sources.${builtins.head x.q.t.levels}) (
               builtins.filter (x: !(x.q ? absent) && x.q.t ? levels) minted
             );
-            before = r: p: r != null && r < p;
             ranksBefore =
               t: p: x:
-              before x.p p
+              x.p != null
+              && x.p < p
               && (
                 x.guards == [ ]
-                || before x.kept p
-                || builtins.any (g: before g.p p && holdsIn t (builtins.elemAt defsOf.${a} g.i)) x.leaving
+                || x.kept != null && x.kept < p
+                || builtins.any (g: g.p != null && g.p < p && holdsIn t (builtins.elemAt defsOf.${a} g.i)) x.leaving
               );
             unlisted =
               {
@@ -2390,19 +2391,34 @@ let
                 else
                   held x;
             plainly = x: x.q ? absent || x.m.ranks null == null;
+            # The same, and for whom its list is lost. Lists of one rank take nothing from each other, and most are written
+            # without a priority. Where no part but the first has a list, none of them is asked for its rank.
+            listed =
+              if
+                ps.s.descendants == [ ]
+                || !(builtins.any (x: x.p != null && (x.p != 100 || here.p != null && here.p != 100)) (
+                  builtins.tail minted
+                ))
+              then
+                ranked
+              else
+                let
+                  close = closing ps.s minted placed ranksBefore;
+                in
+                x: close x (ranked x);
           in
           if builtins.all plainly minted then
-            map ranked minted
+            map listed minted
           else
             builtins.concatMap (
               x:
               if plainly x then
-                [ (ranked x) ]
+                [ (listed x) ]
               else
                 # What a part still says of its list: all but the functions at a class key is gone where the list lost,
                 # and such a function where a part that speaks for the same one forces the key.
                 let
-                  m = ranked x;
+                  m = listed x;
                   lost = m.barred or false || m ? minted.unlisted;
                   speak =
                     if ps.asOccurrence || !(x.q.t ? levels) then
@@ -2434,18 +2450,92 @@ let
                         barePart x.q
                     )
                   ]
-                  ++ prelude.optional (builtins.any (l: l) kept) (liftedPart a kept x.m)
+                  ++ prelude.optional (builtins.any (l: l) kept) (
+                    liftedPart a kept x.m
+                    // {
+                      ${if m ? lost then "lost" else null} = m.lost;
+                    }
+                  )
             ) minted;
+      # FOR WHOM A LIST IS CLOSED (lib/occurrence.nix). Of the entities below the one that the part `x` is for, those
+      # for which another definition's list is stronger. They keep `x`, and what its list brings is not for them.
+      closing =
+        s: minted: placed: ranksBefore:
+        let
+          first = builtins.foldl' (
+            acc: x: if x.p != null && (acc == null || x.p < acc) then x.p else acc
+          ) null minted;
+          # one table for all parts, so that a part is asked for its own descendants alone
+          under = builtins.groupBy (b: b.above) (
+            builtins.concatMap (
+              t:
+              map (k: {
+                above = t.sources.${k};
+                inherit t;
+              }) t.levels
+            ) s.descendants
+          );
+        in
+        x: m:
+        if
+          x.p == null
+          || x.q ? absent
+          || x.p == first
+          || m ? barred
+          || m.params == [ ] && m.statics == [ ] && m.parts == [ ]
+        then
+          m
+        else
+          let
+            beaten =
+              t:
+              builtins.any (src: builtins.any (ranksBefore t x.p) (placed.${src} or [ ])) (
+                builtins.attrValues t.sources
+              );
+            lost = map (t: t.sources.${builtins.head t.levels}) (
+              builtins.filter beaten (
+                if x.q.t ? levels then
+                  map (b: b.t) (under.${x.q.t.sources.${builtins.head x.q.t.levels}} or [ ])
+                else
+                  s.descendants
+              )
+            );
+          in
+          if lost == [ ] then m else m // { inherit lost; };
       # Source identities determine the context. The receiver indexes the table outside this key.
       # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands
       # for and n's tuple: what n binds is bound before any fan-out is tried, so an instance inconsistent with n's
       # coordinates is never minted on n's account. The vertex's value is shared (one id, one application); its
       # nested EDGES are per reading node and occurrence. Before any cut, an edge depends only on the reading node's own
-      # coordinates and on the identity of the occurrence that includes it, which is its instance and the entities it
-      # stands for, and never on the path by which that occurrence was reached; a cut acts on the way it stands on.
+      # coordinates and on the identity of the occurrence that includes it, which is its instance, the entities it
+      # stands for and those its way is closed for, and never on the path by which that occurrence was reached; a cut acts
+      # on the way it stands on.
       askedAt =
         n:
         if sc.${n}.inner == [ ] then null else byIdentity.${sc.${n}.sources.${builtins.head sc.${n}.inner}};
+      # What a meet is without those its way is closed for. `goneBelow`: of them, the ones below each entity.
+      closedFor =
+        gone: meet:
+        let
+          shut = set gone;
+        in
+        {
+          inherit gone;
+          goneBelow = builtins.mapAttrs (_: map (b: b.src)) (
+            builtins.groupBy (b: b.above) (
+              builtins.concatMap (
+                src:
+                map (y: {
+                  above = entities.${y}.identity;
+                  inherit src;
+                }) (builtins.tail chains.${byIdentity.${src}}.up)
+              ) gone
+            )
+          );
+          descendants = builtins.filter (
+            d: !(shut ? ${d.sources.${builtins.head d.levels}})
+          ) meet.descendants;
+        };
       meetAt =
         n: v:
         let
@@ -2477,7 +2567,20 @@ let
               if sc.${n} ? lookupOnly then builtins.removeAttrs t.sources sc.${n}.lookupOnly else t.sources
             )
           );
-        };
+        }
+        // (
+          if v ? gone || v ? lost then
+            closedFor (unique (v.gone or [ ] ++ v.lost or [ ])) (
+              meetAt n (
+                removeAttrs v [
+                  "gone"
+                  "lost"
+                ]
+              )
+            )
+          else
+            { }
+        );
       owedIn = builtins.mapAttrs (
         _: hs:
         prelude.filterAttrs (_: open: open != [ ]) (
@@ -2496,6 +2599,10 @@ let
         )
       );
       ids = map (m: m.id);
+      # the ids of what a scope starts with, each once
+      idsOnce =
+        _: ms:
+        if builtins.length ms < 2 then ids ms else builtins.attrNames (builtins.groupBy (m: m.id) ms);
       # The aspects whose condition some tuple can leave undecided: one that tests a name nobody supplies, where
       # no set is declared, or a name of this library's own.
       canOpen = builtins.mapAttrs (
@@ -2612,15 +2719,18 @@ let
               made = mintWith (if local then (target: target.apply or (mintOne target)) else mintOne) local;
             in
             n: s: target:
-            if s.open or { } == { } then made n s target else standing s (made n s target);
+            if s.open or { } == { } && !(s ? gone) then made n s target else standing s (made n s target);
           request =
             n: meet: aspect:
             if local && aspect ? guard then
               {
-                name = builtins.toJSON [
-                  aspect.key
-                  meet.sources
-                ];
+                name = builtins.toJSON (
+                  [
+                    aspect.key
+                    meet.sources
+                  ]
+                  ++ (if meet ? gone then [ meet.gone ] else [ ])
+                );
                 value = {
                   inherit meet;
                   aspect = aspect.key;
@@ -2630,10 +2740,13 @@ let
               }
             else
               {
-                name = builtins.toJSON [
-                  aspect
-                  meet.sources
-                ];
+                name = builtins.toJSON (
+                  [
+                    aspect
+                    meet.sources
+                  ]
+                  ++ (if meet ? gone then [ meet.gone ] else [ ])
+                );
                 value = {
                   inherit aspect meet;
                   mints = mintsAt n meet aspect;
@@ -2751,7 +2864,7 @@ let
                   previous = st.handled.${n};
                   pending = builtins.listToAttrs (builtins.filter (r: !(previous ? ${r.name})) arrivals);
                   handled = if arrivals == [ ] then previous else previous // pending;
-                  ms = builtins.concatMap (r: r.mints) (builtins.attrValues pending);
+                  ms = if arrivals == [ ] then [ ] else builtins.concatMap (r: r.mints) (builtins.attrValues pending);
                   kids = builtins.listToAttrs (
                     map (h: {
                       inherit (h) name;
@@ -2793,7 +2906,11 @@ let
                       && !byVisits
                       && !(
                         occurrence.several
-                        && (st.kids.${n} != { } && builtins.any (m: m ? wider) came || builtins.any (m: m ? barred) came)
+                        && (
+                          st.kids.${n} != { } && builtins.any (m: m ? wider) came
+                          || builtins.any (m: m ? barred) came
+                          || builtins.catAttrs "lost" came != [ ]
+                        )
                       )
                     then
                       null
@@ -2894,25 +3011,35 @@ let
             let
               meet = meetAt n {
                 ${if m ? carry then "carry" else null} = m.carry;
+                ${if m ? gone then "gone" else null} = m.gone;
+                ${if m ? lost then "lost" else null} = m.lost;
                 inherit (holder) aspect;
                 tuple = {
                   sources = holder.formals;
                   context = builtins.intersectAttrs holder.formals holder.fired.t.context;
                 };
               };
+              parts = innerAt local holder (if m.carry or { } != { } then meet else m.fired.t) meet;
             in
-            innerAt local holder (if m ? carry then meet else m.fired.t) meet;
+            if m ? lost then
+              # A function at the holder's own class key is no element of its list: whoever forced the list away keeps it.
+              let
+                whole = partsHeld holder n (removeAttrs m [ "lost" ]);
+                above = builtins.length holder.fired.loc + 2;
+              in
+              prelude.imap0 (
+                i: s:
+                builtins.elemAt (
+                  if s.value ? writtenAtClassKey && builtins.length s.loc == above then whole else parts
+                ) i
+              ) holder.parts
+            else
+              parts;
           heldAt =
             st: n:
             let
               before = st.inner.${n} or [ ];
-              keyOf =
-                m:
-                builtins.toJSON [
-                  m.id
-                  m.fired.t.sources
-                  (m.carry or { })
-                ];
+              keyOf = occurrence.partKey;
               now = map (m: {
                 key = keyOf m;
                 holder = m.id;
@@ -2933,11 +3060,14 @@ let
                   builtins.concatMap (
                     p:
                     map (m: {
-                      key = builtins.toJSON [
-                        (p.under or p.id)
-                        m.fired.t.sources
-                        (m.carry or { })
-                      ];
+                      key = builtins.toJSON (
+                        [
+                          (p.under or p.id)
+                          m.fired.t.sources
+                          (m.carry or { })
+                        ]
+                        ++ (if m ? gone then [ m.gone ] else [ ])
+                      );
                       inherit (h) holder;
                       inherit m;
                     }) p.mints
@@ -3000,11 +3130,17 @@ let
               roots = builtins.mapAttrs (n: map (request n sc.${n})) p0;
               m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
               seen = index (n: m0.${n});
-              f0 = builtins.mapAttrs (_: ms: unique (ids ms)) m0;
+              f0 = builtins.mapAttrs idsOnce m0;
             in
             {
               inherit seen;
-              occ = { };
+              occ =
+                if builtins.any (n: builtins.catAttrs "lost" m0.${n} != [ ]) nodeNames then
+                  prelude.genAttrs (builtins.filter (n: builtins.catAttrs "lost" m0.${n} != [ ]) nodeNames) (
+                    n: occurrence.noOccurrence // { closed = occurrence.closedOf m0.${n}; }
+                  )
+                else
+                  { };
               fresh = builtins.attrNames seen;
               frontier = f0;
               reached = builtins.mapAttrs (_: set) f0;

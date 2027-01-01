@@ -265,10 +265,11 @@ difference that `tools` never mentions a user, nor whether it is a plain aspect,
 guard, nor whether `greeting` is named or written in its list. If the host lists `tools` itself, `greeting` is for everybody.
 
 - **A name is looked up in the scope that holds it; what it brings belongs to the occurrence that includes it.** An
-  occurrence is an instance and the entities it stands for: those it received, and those of the occurrence that includes it.
+  occurrence is an instance, the entities it stands for (those it received, and those of the occurrence that includes it),
+  and those its way is closed for, since a definition of theirs forced the list away.
 - Before any cut, an edge depends only on the reading node's own coordinates and on the identity of the occurrence that
-  includes it, which is its instance and the entities it stands for, and never on the path by which that occurrence was
-  reached; a cut acts on the way it stands on.
+  includes it, which is its instance, the entities it stands for and those its way is closed for, and never on the path by
+  which that occurrence was reached; a cut acts on the way it stands on.
 - An instance stays one vertex for all who include it, and its function is applied once. `nestedAt` is the union over all of
   its occurrences, which is what content is delivered by.
 - `byNode.<scope>.occurrences` says it for each one: `<key> = { instance; leads; parts; follows; }`, and under `""` what the scope
@@ -278,8 +279,12 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   and holds within one relation. Delivered content is asked through gen-delivery's `occurrenceAt`.
 - **Each definition of an aspect is a part of its own.** It is there once for each set of entities that it takes, whoever
   asks. What one user forces or cuts counts for that user alone: if bob's definition of `tools` forces its list, ann keeps
-  the host's. A cut that one definition writes holds for the lists of the others where a user asks, and not where the host
-  asks: there the definitions stand apart.
+  the host's, and what that list brings is for ann and not for bob, also where the host is read and through any number of
+  aspects. `tools` itself stays, and so does what the host's functions below it say of the host. What bob has by another
+  way he keeps. A stronger list of any priority does it, as an ordinary one does to a `mkDefault`. A definition takes
+  nothing away where it is not asked: read two levels up, at a rack of hosts, a function of the user alone is for nobody,
+  so write `{ host, user, ... }:` to force a list for one user there too. A cut that one definition writes holds for the
+  lists of the others where a user asks, and not where the host asks: there the definitions stand apart.
 - **A function written at a class key is content of its class**, although it stands in `includes` once it is lowered. It stays
   where another definition forces the list, and a definition that writes only such a function makes no list. It ranks at
   its class key: who forces that key takes it away. Among plain definitions alone that holds only where the framework says
@@ -628,7 +633,7 @@ aspects = gen-aspects.lib;
 
   Supply every required argument at the reader first. For delivery to each user, put the function in the enclosing aspect’s list (`g.includes` for a field under `g.sub`). A function that reads only captured arguments needs no surviving reader. A class function written at `g.sub.nixos` belongs at `g.nixos` for per-user delivery. If each user needs a separate field, declare a separate aspect taking `user` and list it at the user.
 
-  An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves the parent's own list and its siblings' lists intact. An independently listed route still reaches its target. Cut it to close that route ([Cutting an aspect out of a subgraph](#cutting-an-aspect-out-of-a-subgraph)). Classes still resolve in the receiving module evaluation.
+  An `includes` priority compares definitions at the same receiver and occurrence. A list on a parent competes at a child where it applies. A child's force or empty list leaves its siblings' lists intact, and the parent's own list for the parent and the siblings: what that list brings is not for the child, where the parent is read as well ([For whom an included aspect is](#for-whom-an-included-aspect-is)). A route by another aspect still reaches its target. Cut it to close that route ([Cutting an aspect out of a subgraph](#cutting-an-aspect-out-of-a-subgraph)). Classes still resolve in the receiving module evaluation.
 
   When all definitions need a descendant, a list added by a mounted aspect module has no instance at the listing scope. Reading a class there refuses if the module's ordinary or stronger list would be lost, even when a descendant forces an empty list. A weaker list such as `mkDefault` or `mkOptionDefault` may still be outranked by a stronger descendant list. In that case the read succeeds and the listing scope loses the default. Put the list in a plain definition of the aspect at the listing scope, or in an aspect listed directly by the descendant.
 

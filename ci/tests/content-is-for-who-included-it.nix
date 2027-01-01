@@ -396,17 +396,17 @@ in
         forced = {
           ann = "kit@ann kit@h l2@ann";
           both = "kit@ann kit@bob kit@h l2@ann l2@bob";
-          host = "kit@ann kit@bob kit@h l2@ann l2@bob label@ann label@bob";
+          host = "kit@ann kit@bob kit@h l2@ann l2@bob";
         };
         bobForces = {
           ann = "kit@ann kit@h label@ann";
           both = "kit@ann kit@bob kit@h l2@bob label@ann";
-          host = "kit@ann kit@bob kit@h l2@bob label@ann label@bob";
+          host = "kit@ann kit@bob kit@h l2@bob label@ann";
         };
         empty = {
           ann = "kit@ann kit@h";
           both = "kit@ann kit@bob kit@h";
-          host = "kit@ann kit@bob kit@h label@ann label@bob";
+          host = "kit@ann kit@bob kit@h";
         };
         equal = {
           ann = "kit@ann kit@h l2@ann label@ann";

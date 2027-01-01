@@ -10,6 +10,12 @@
 # of an occurrence that its instance did not receive and the scope does not hold. Where there are any, `at` is its
 # key; where there are none, its key is the instance's id, as if nobody had been asked about.
 #
+# FOR WHOM A WAY IS CLOSED. Where a definition of an entity below forces an aspect's list away, what that list brings is
+# for the others, through any number of aspects. `lost`, of an arrival, are the entities for whom its own list is
+# lost: they follow from the occurrence and are no part of its key. `gone` are those for whom the way that led to it is
+# closed, as far as they are below the entity that it is for: they are part of the key, beside `carry`, so an aspect that
+# a closed way and an open one lead to is two occurrences, and the scope has both. No id of an instance depends on them.
+#
 # THE WALK ENDS. Containment is a forest and an argument is read at the scope, so an instance has at most one
 # occurrence for each set of innermost entities that ways can hold.
 #
@@ -60,7 +66,34 @@ let
   # What is minted at the meet `s` stands for those of the meet that it did not receive itself.
   standing =
     s: ms:
-    if s.open or { } == { } then
+    if s ? gone then
+      map (
+        m:
+        let
+          carry = removeAttrs (s.open or { }) (builtins.attrNames m.tuple.sources);
+          gone =
+            if m.fired.t ? levels then
+              s.goneBelow.${m.fired.t.sources.${builtins.head m.fired.t.levels}} or [ ]
+            else
+              s.gone;
+        in
+        if carry == { } && gone == [ ] then
+          m
+        else
+          m
+          // {
+            inherit carry;
+            at = builtins.toJSON (
+              [
+                m.id
+                carry
+              ]
+              ++ (if gone == [ ] then [ ] else [ gone ])
+            );
+            ${if gone == [ ] then null else "gone"} = gone;
+          }
+      ) ms
+    else if s.open or { } == { } then
       ms
     else
       map (
@@ -80,13 +113,26 @@ let
             ];
           }
       ) ms;
+  # An arrival of an instance that holds functions, with the tuple it was fired in: what its parts are read at.
+  partKey =
+    m:
+    builtins.toJSON (
+      [
+        m.id
+        m.fired.t.sources
+        (m.carry or { })
+      ]
+      ++ (if m ? gone then [ m.gone ] else [ ])
+    );
   # The vertex of an arrival: the instance, whoever includes it.
   instanceOf =
     m:
-    if m ? at || m ? also || m ? barred || m ? wider then
+    if m ? at || m ? lost || m ? also || m ? barred || m ? wider then
       removeAttrs m [
         "at"
         "carry"
+        "gone"
+        "lost"
         "also"
         "barred"
         "bare"
@@ -114,9 +160,11 @@ let
 
   # ── what a walk knows of them, per scope ──
   # `far`: what each key that is no id stands for. `under`: under which keys an occurrence arrived, where a cut is in
-  # force. `split`: the parts that lost their list or say less than another. The rest is what `lookAhead` found.
+  # force. `split`: the parts that lost their list or say less than another. `closed`: of each key, for whom its own list
+  # is lost. The rest is what `lookAhead` found.
   noOccurrence = {
     far = { };
+    closed = { };
     under = { };
     split = [ ];
     alike = { };
@@ -141,15 +189,29 @@ let
       // {
         at = key;
         inherit (o) carry;
+        ${if o ? gone then "gone" else null} = o.gone;
+        ${if st.occ.${n}.closed ? ${key} then "lost" else null} = st.occ.${n}.closed.${key};
       }
+    else if st.occ ? ${n} && st.occ.${n}.closed ? ${key} then
+      st.seen.${key} // { lost = st.occ.${n}.closed.${key}; }
     else
       st.seen.${key};
+  # For whom the own list of each arrival is lost, by its key.
+  closedOf =
+    ms:
+    by (m: {
+      name = m.at or m.id;
+      value = m.lost;
+    }) (builtins.filter (m: m ? lost) ms);
   # Each arrival that stands for somebody, by its key.
   keyed =
     alike: seen: ms:
     map (m: {
       name = occurrenceIn alike seen m;
-      value = { inherit (m) id carry; };
+      value = {
+        inherit (m) id carry;
+        ${if m ? gone then "gone" else null} = m.gone;
+      };
     }) (builtins.filter (m: m ? at) ms);
   farOf = ks: builtins.listToAttrs (builtins.filter (k: k.name != k.value.id) ks);
   keysOf =
@@ -169,6 +231,7 @@ let
             [ before.under ] ++ map (k: { ${k.value.from} = [ k.name ]; }) visits
           );
       split = before.split ++ builtins.filter (m: m ? barred || m ? wider) came;
+      ${if builtins.catAttrs "lost" came != [ ] then "closed" else null} = before.closed // closedOf came;
     };
 
   # ── several definitions ──
@@ -245,6 +308,8 @@ let
           inherit (q) m;
           v = (seen.${m.id} or m) // {
             inherit (m) at carry;
+            ${if m ? gone then "gone" else null} = m.gone;
+            ${if m ? lost then "lost" else null} = m.lost;
           };
           key = keyOf q;
           told = known.alike.${key} or null;
@@ -326,7 +391,9 @@ let
                 value = m;
               })
               (
-                builtins.filter (m: !(defsOf ? ${m.aspect}) && !((guardValue m.aspect) ? writtenAtClassKey)) reached
+                builtins.filter (
+                  m: !(defsOf ? ${m.aspect}) && !(m ? gone) && !((guardValue m.aspect) ? writtenAtClassKey)
+                ) reached
               );
       };
   # The look-ahead of a pass without a cut: what it found, and the keys of what came. `holderOf known key v`: what the
@@ -536,7 +603,9 @@ let
       followed = if cutting then cut.followedBy n st else { };
       # What the scope asked for itself.
       own = builtins.concatMap (r: r.mints) (
-        builtins.filter (r: r.meet.sources == sc.${n}.sources) (builtins.attrValues st.handled.${n})
+        builtins.filter (r: r.meet.sources == sc.${n}.sources && !(r.meet ? gone)) (
+          builtins.attrValues st.handled.${n}
+        )
       );
       placeIn =
         holder: m:
@@ -604,6 +673,7 @@ in
   inherit
     askedOf
     asksOf
+    closedOf
     farOf
     idIn
     inOccurrence
@@ -622,6 +692,7 @@ in
     occurrenceIn
     occurrencesOf
     openAt
+    partKey
     several
     standing
     standingAt

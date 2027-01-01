@@ -683,6 +683,7 @@ let
         name = q.key;
         value = {
           inherit (q.m) id carry;
+          ${if q.m ? gone then "gone" else null} = q.m.gone;
           from = q.m.at;
           ${if q.key != q.m.at && q.key != q.m.id then "shared" else null} = true;
         };
@@ -740,13 +741,6 @@ let
         cuts = { };
       }) holding;
     };
-  partKey =
-    m:
-    builtins.toJSON [
-      m.id
-      m.fired.t.sources
-      (m.carry or { })
-    ];
   # `cutAt` is the holder's body's, made once for all its parts: it walks every inline value.
   cutsAtPart = cutAt: part: cutAt.${around part};
   # The places of a holder: of the plan it was walked with, or of its body's where no visit had to read it. A
@@ -769,7 +763,7 @@ let
     let
       a = admit visit state.held (
         map (q: {
-          key = partKey q.m;
+          key = occurrence.partKey q.m;
           inherit (q) cuts;
         }) state.holding
       );
