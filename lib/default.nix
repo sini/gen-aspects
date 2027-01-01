@@ -160,6 +160,9 @@ in
     ;
   # A function of its own, so that a load does not open lib/class-values.nix.
   classContentsOf = inList: instanceModule.classValues.classContentsOf inList;
+  # `classModuleAt file value`: the module that the same deliverer hands on for such a class value. A `mkMerge` is its
+  # parts, labelled `file`; anything else is as it is.
+  classModuleAt = file: instanceModule.classValues.classModuleAt file;
   # `instanceOf cnf { scope ? { }; } { aspect; context; sources; } value` → `{ id; entry; formals; scope; }` — the instance
   # mint: a guard record or carrier applied to a context is a node of its own, identified by
   # its aspect and by the sources of the keys it receives there (0cmbt spec §2.5). See lib/instance.nix.

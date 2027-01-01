@@ -22,8 +22,9 @@ let
       || v._type == "if" && ranks v.content
       || v._type == "merge" && builtins.any ranks v.contents
     );
-  # nixpkgs takes no property for a module, so a merge that stood under one is the module's `config`.
-  asModule = v: if v ? _type && v._type == "merge" then { config = v; } else v;
+  # A merge means its parts (lib/class-parts.nix).
+  parts = import ./class-parts.nix { inherit merge; };
+  asModule = v: if v ? _type then parts.asModule v else v;
   # The pieces of a merge ranked through the class option type. A piece ranks by its outermost priority, and what stands
   # below that one is settled first, so that no priority of a piece goes on to the host.
   foldClass =
@@ -280,4 +281,5 @@ in
     instanceId
     labelEntry
     ;
+  inherit (parts) classModuleAt;
 }

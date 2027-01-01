@@ -169,6 +169,7 @@ in
       "lib/can-take.nix"
       "lib/children.nix"
       "lib/class-functions.nix"
+      "lib/class-parts.nix"
       "lib/class-values.nix"
       "lib/closed-elements.nix"
       "lib/cnf.nix"
