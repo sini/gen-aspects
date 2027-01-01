@@ -787,10 +787,13 @@ let
           }) (builtins.tail chains.${r.x}.up)
         ) (builtins.concatLists (builtins.attrValues nodesAt))
       );
+      valid = prelude.filterAttrs (_: src: src != null);
       readersOf = builtins.mapAttrs (
         x: _:
-        oneSource (
-          map (r: r.n) (builtins.concatMap (y: nodesAt.${y} or [ ]) chains.${x}.up ++ nodesBelow.${x} or [ ])
+        valid (
+          oneSource (
+            map (r: r.n) (builtins.concatMap (y: nodesAt.${y} or [ ]) chains.${x}.up ++ nodesBelow.${x} or [ ])
+          )
         )
       ) entities;
       # per coordinate these nodes bind: whether each binds it, and all to one source
@@ -926,11 +929,13 @@ let
           groups = map (src: readersOf.${byIdentity.${src}}) (
             builtins.filter (src: byIdentity ? ${src}) (builtins.attrValues formals)
           );
-          merged = builtins.zipAttrsWith (_: xs: prelude.findFirst (x: x != null) null xs) (
-            if groups == [ ] then [ everyNode ] else groups
-          );
         in
-        prelude.filterAttrs (_: src: src != null) merged;
+        if groups == [ ] then
+          valid everyNode
+        else if builtins.length groups == 1 then
+          builtins.head groups
+        else
+          builtins.zipAttrsWith (_: xs: builtins.head xs) groups;
       shared =
         keys: make:
         let
