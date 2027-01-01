@@ -902,6 +902,150 @@ in
         ];
       };
     };
+    test-a-partial-plain-list-keeps-its-class-part-beside-a-guard = {
+      expr =
+        let
+          ask =
+            value: includes: extra:
+            let
+              lift = plainLift ({ desk, ... }: genMerge.mkIf (desk == value) { marks = [ "lift" ]; }) includes;
+              p = {
+                inherit (lift) listed;
+                x = [
+                  (aspects.guard (aspects.pred.has "desk") { T.marks = genMerge.mkDefault [ "fallback" ]; })
+                  lift.definition
+                ]
+                ++ extra;
+              };
+              row = (rowsOf p).d;
+              ms = concatMap (v: if (v.entry.T or null) == null then [ ] else [ v.entry.T ]) (
+                attrValues row.vertices
+              );
+            in
+            {
+              marks = modulesMarks ms;
+              parts = builtins.any (o: o.parts != { }) (attrValues row.occurrences);
+            };
+        in
+        {
+          forced = ask "off" (force [ ]) [ ];
+          noList = ask "d" null [ ];
+          poison = ask "d" (force [ ]) [
+            { includes = genMerge.mkDefault [ (throw "losing include element opened") ]; }
+          ];
+        };
+      expected = {
+        forced = {
+          marks = [ "fallback" ];
+          parts = true;
+        };
+        noList = {
+          marks = [ "lift" ];
+          parts = true;
+        };
+        poison = {
+          marks = [ "lift" ];
+          parts = true;
+        };
+      };
+    };
+    test-a-cut-refuses-a-former-place-beside-a-plain-forced-list = {
+      expr =
+        let
+          listed.q = at ({ pen, ... }: { marks = [ "Q-${pen}" ]; });
+          q = (doorOver [ ] listed).nodes.q;
+          plain = {
+            T = { };
+            includes = genMerge.liftedMerge true (force [ "z" ]) [ q ];
+          };
+          desk = { desk, ... }: { includes = [ (alone ofPen) ]; };
+          users = { pen, ... }: { T = force { marks = [ "K-${pen}" ]; }; };
+          program = members: x: {
+            inherit listed members x;
+            a = [ ({ pen, ... }: { includes = [ "x" ]; }) ];
+            z = [ ({ desk, ... }: m "Z") ];
+          };
+          read = p: id: (has (p // { cuts.d.${id} = [ "z" ]; })).d;
+          refuses = v: !(builtins.tryEval (builtins.deepSeq v v)).success;
+          current =
+            p:
+            let
+              row = (rowsOf p).d;
+            in
+            builtins.head (
+              builtins.filter (
+                id: row.instantiates.${id} == [ "x" ] && (row.vertices.${id}.entry.includes or [ ]) != [ ]
+              ) (attrNames row.vertices)
+            );
+          oldWithDesk =
+            p:
+            let
+              id = current p;
+              v = (rowsOf p).d.vertices.${id};
+              ref = e: (e.__part.guard or e).body.id or null;
+              oldList = builtins.filter (e: ref e != q.body.id) v.entry.includes;
+              mask = map (e: ref e == null) oldList;
+            in
+            genIdentity.hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+              k:
+              {
+                aspect = "${id}/lifted/${builtins.toJSON mask}";
+                inherit (v) formals;
+              }
+              .${k}
+            );
+          plainForcedAll = program [ "x" ] [ plain desk users ];
+          plainFirst = program [ "x" ] [ desk plain users ];
+          plainOnly = program [ "a" ] [ plain users ];
+          oldOnly =
+            program
+              [ "a" ]
+              [
+                (plain // { includes = force [ "z" ]; })
+                users
+              ];
+          both = program [ "x" "a" ] [ plain desk users ];
+          row = (rowsOf both).d;
+          carriesZ = id: builtins.any (site: site.kind == "local" && site.target == "z") row.sites.${id};
+          hostWays = builtins.filter carriesZ row.reaches.x;
+          penWays = attrNames (
+            builtins.listToAttrs (
+              map (id: {
+                name = id;
+                value = null;
+              }) (builtins.filter carriesZ (concatMap (id: row.nestedAt.${id}.x or [ ]) row.reaches.a))
+            )
+          );
+          penOnly = builtins.filter (id: !(builtins.elem id hostWays)) penWays;
+          liveBoth = hostWays ++ penOnly;
+        in
+        {
+          plainForcedAll = refuses (read plainForcedAll (oldWithDesk plainForcedAll));
+          plainFirst = refuses (read plainFirst (oldWithDesk plainFirst));
+          plainOnly = refuses (read plainOnly (current oldOnly));
+          ordinaryControl = read oldOnly (current oldOnly);
+          remedy = read plainOnly (current plainOnly);
+          bothValid =
+            builtins.length hostWays == 1
+            && builtins.length penOnly == 1
+            && builtins.length liveBoth == 2
+            && builtins.all (id: !(refuses (read both id))) liveBoth;
+        };
+      expected = {
+        plainForcedAll = true;
+        plainFirst = true;
+        plainOnly = true;
+        ordinaryControl = [
+          "K-p0"
+          "K-p1"
+        ];
+        remedy = [
+          "K-p0"
+          "K-p1"
+        ];
+        bothValid = true;
+      };
+    };
     test-a-static-class-stays-lost-where-the-host-and-a-pen-ask = {
       expr =
         let

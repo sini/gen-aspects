@@ -2443,29 +2443,68 @@ let
                 k: sources:
                 if k == null then
                   let
-                    matches = builtins.filter (x: x.m.id == sources && !plainly x) minted;
+                    id = sources.minted.partsOf or sources.id;
+                    mask = sources.minted.kept or null;
+                    matches = builtins.filter (x: x.m.id == id && !plainly x) minted;
+                    guardId = e: (e.__part.guard or e).body.id or "";
+                    # The partial fold puts a winning authored override before the retained plain lifts.
+                    # Main applied the override to that tail as well.
+                    omitted =
+                      f:
+                      let
+                        list = f.body.includes or [ ];
+                        first = builtins.head list.contents;
+                      in
+                      if
+                        (f.coerced or false)
+                        && (list._type or null) == "merge"
+                        && !(list ? __lift)
+                        && list.contents != [ ]
+                        && (first._type or null) == "override"
+                        && isForced first.priority
+                      then
+                        builtins.concatMap (v: if v ? __lift then map guardId (builtins.elemAt v.contents 1) else [ ]) (
+                          builtins.tail list.contents
+                        )
+                      else
+                        [ ];
                     old =
                       x:
                       let
+                        lifts = x.m.ranks null;
+                        keepsList =
+                          mask == null
+                          || builtins.elem true (prelude.imap0 (i: key: key == null && builtins.elemAt mask i) lifts);
+                        removed = removeAttrs (set (builtins.concatMap omitted x.q.value.fragments)) [ "" ];
                         speak =
                           if ps.asOccurrence || !(x.q.t ? levels) then
                             minted
                           else
                             [ x ]
                             ++ prelude.optional ps.heldHere here
-                            ++ builtins.concatMap (k: placed.${x.q.t.sources.${k}} or [ ]) (
-                              builtins.filter (k: !(ps.bound ? ${k})) (builtins.tail x.q.t.levels)
+                            ++ builtins.concatMap (key: placed.${x.q.t.sources.${key}} or [ ]) (
+                              builtins.filter (key: !(ps.bound ? ${key})) (builtins.tail x.q.t.levels)
                             );
-                        kept = map (k: k == null || !(builtins.any (y: isForced (y.m.ranks k)) speak)) (x.m.ranks null);
+                        kept = builtins.concatLists (
+                          prelude.imap0 (
+                            i: key:
+                            if key != null && removed != { } && removed ? ${guardId (builtins.elemAt x.m.entry.includes i)} then
+                              [ ]
+                            else
+                              [ (key == null || !(builtins.any (y: isForced (y.m.ranks key)) speak)) ]
+                          ) lifts
+                        );
                       in
-                      if builtins.all (l: l) kept || !(builtins.any (l: l) kept) then
+                      if !keepsList || !(builtins.any (l: l) kept) then
                         [ ]
+                      else if builtins.all (l: l) kept then
+                        [ id ]
                       else
                         [
                           (hashIdentity "aspect-instance" [ "aspect" "formals" ] (
                             l:
                             {
-                              aspect = "${sources}/lifted/${builtins.toJSON kept}";
+                              aspect = "${id}/lifted/${builtins.toJSON kept}";
                               inherit (x.m) formals;
                             }
                             .${l}

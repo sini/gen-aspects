@@ -286,10 +286,12 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   speaks for. Inline content keeps its own class definitions. A forced empty value clears the class, including lifted
   functions. A false condition outside the force leaves that definition inactive.
   A scoped cut at a recognized former `/lifted/` place beside a forced class value refuses while its holder still stands.
-  Read `byNode.<scope>.instantiates` for its current instance id before writing the cut again.
+  Read `byNode.<scope>.instantiates` for its current instance id before writing the cut again. An aspect that arrives by
+  two ways can now have a distinct id for each way. Name both to cut it everywhere.
   Where a definition also writes an include list, a winning lifted function is resolved when its class is read. Its
   registration can refuse that class if a losing list contains a throwing element. Other classes and graph reads
-  can proceed independently.
+  can proceed independently when the definitions are plain. Beside an aspect defined as a function, a throwing element
+  in the losing list still refuses all those reads. The deferred lookup costs about 46 thunks per receiving user and function.
 - **A condition that nothing decides for one who asks is refused**, also where it is true for another one. One that is false
   for somebody changes nothing for the others.
 

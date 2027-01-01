@@ -1073,9 +1073,7 @@ let
       reached = set (map (idIn walk n) (builtins.attrNames walk.reached.${n}));
       missing = builtins.filter (owner: !(reached ? ${owner})) owners;
       holders = builtins.attrValues (builtins.intersectAttrs reached walk.seen);
-      old = set (
-        concat (v: if v ? blocks && !(v.minted ? partsOf) then v.blocks null v.id else [ ]) holders
-      );
+      old = set (concat (v: if v ? blocks then v.blocks null v else [ ]) holders);
       stale = builtins.filter (owner: old ? ${owner}) missing;
       place = (builtins.head placesOf.${n}.${builtins.head stale}).place;
     in

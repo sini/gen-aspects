@@ -864,6 +864,12 @@ rec {
                 i
               else if (i._type or null) == "override" then
                 i.content
+              else if
+                (f.coerced or false)
+                && (i._type or null) == "merge"
+                && (i ? __lift || builtins.any (d: d ? __lift) i.contents)
+              then
+                mergedList [ id "includes" ] i
               else
                 [ ]
             ) (builtins.filter (f: f.kind != "record") v.fragments);
