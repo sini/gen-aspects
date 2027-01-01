@@ -7,6 +7,7 @@
   hasClassContent,
   keyLawsOf,
   aspectSubmoduleAt,
+  mintAspectId,
   # the names of the options every aspect has
   structural,
 }:
@@ -86,7 +87,7 @@ let
         ]
       );
 
-  # `{ active; places; writes; listens; typeAt; kindAt; }` of one construction: whether a module may write anything; whether one may write
+  # `{ active; places; writes; listens; typeAt; kindAt; addressOf; }` of one construction: whether a module may write anything; whether one may write
   # `includes` or a nested key, so that the places of an aspect's list are known only once it is folded; and the aspect
   # type at a position. Built once per `cnf`. null where no module can write, unless that is for the schema to say,
   # which is not read before an aspect is.
@@ -137,6 +138,8 @@ let
             keyLaws = laws;
             inherit (vocab) classKeys declared;
           };
+        # the id of the aspect declared at a path of this tree, or of the origin that a `keyRef` names
+        addressOf = ref: mintAspectId (ref.origin or cnf.providerPrefix) { meta.loc = ref.path; };
         # a guard below an undeclared key stands at a position of its own
         typeAt =
           vocab:

@@ -11,6 +11,7 @@
 }:
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
+  path = import ./path.nix;
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
   isGuard = e: (e.__guard or false) == true;
   isTyped = e: e ? id_hash && e ? key;
@@ -340,11 +341,76 @@ let
     else
       merge.mkOverride (-1) (if t == "override" then v.content else v);
 
+  # The values that a definition comes to at one priority (`raised`). A property within an override is a value.
+  settledIn =
+    v:
+    let
+      t = typeOf v;
+    in
+    if t == "merge" then
+      builtins.concatMap settledIn v.contents
+    else if t == "if" then
+      if v.condition then settledIn v.content else [ ]
+    else if t == "override" then
+      [ (if typeOf v.content == "order" then v.content.content else v.content) ]
+    else
+      [ v ];
+  isNothing = v: v == [ ] || builtins.isAttrs v && builtins.attrNames v == [ ];
+  # WHAT DEFINITIONS OF ONE KEY ADD, each thing for itself: the elements of a list, `address` the id of one that refers to an
+  # aspect; of a class a value that says something. Whether it does is seen at its head: no key of it is opened, and no
+  # element beyond what it refers to.
+  thingsIn =
+    modules: k:
+    builtins.concatMap (
+      d:
+      if k == "includes" && builtins.isList d.value then
+        map (
+          e:
+          let
+            address = addressIn modules e;
+          in
+          d
+          // {
+            value = [ e ];
+          }
+          // (if address == null then { } else { inherit address; })
+        ) d.value
+      else if isNothing d.value then
+        [ ]
+      else
+        [ d ]
+    );
+  # The id of the aspect that an element refers to, as the relation resolves it (lib/facts.nix `resolve`), null where it is
+  # content written there. An aspect or a guard that was written in a list is content wherever it is copied to.
+  addressIn =
+    modules: e:
+    let
+      atTop =
+        trail: builtins.isList trail && trail != [ ] && !(builtins.elem "includes" (builtins.tail trail));
+    in
+    if builtins.isString e then
+      modules.addressOf { path = path.parse e; }
+    else if !(builtins.isAttrs e) then
+      null
+    else if isHeld e then
+      addressIn modules e.fired
+    else if isGuard e then
+      if !(e ? fragments) && atTop (e.meta.loc or [ ]) then
+        modules.addressOf { path = e.meta.loc; }
+      else
+        null
+    else if isTyped e then
+      if (e.meta.aspect-chain or [ ]) == [ ] || atTop e.meta.aspect-chain then e.id_hash else null
+    else if (e.__keyRef or false) == true then
+      modules.addressOf e
+    else
+      null;
+
   # WHAT THE MODULES WRITE WHERE DEFINITIONS OF THE ASPECT STAND BELOW IT (`below`: for each entity there, those that hold
   # for it and not here, as written; `given`: those held here). For each entity everything is folded, nixpkgs' own
-  # resolution decides, and what survives of the modules' content is kept. It stands here once for all of them, so where
-  # two have something else the read is refused. Two entities' definitions never meet. What the definitions write is in no
-  # answer but where they are held.
+  # resolution decides, and what survives of the modules' content is kept. It stands here once for all of them, so where no
+  # one thing gives each entity what its own fold gives it, the read is refused (`oneForAll`). Two entities' definitions
+  # never meet. What the definitions write is in no answer but where they are held.
   #
   # `null` for a key that it says nothing of; else `{ value; option; rank; stated; }`, the key as the definitions held here
   # and that content make it.
@@ -452,20 +518,184 @@ let
           );
           refused = refusal loc k;
           first = builtins.head kept;
+          others = builtins.tail kept;
           content = map (d: removeAttrs d [ "file" ]);
           said = agreed refused (map (e: if e.defs == [ ] then null else e.rank) [ first ]) (
-            map (e: [ (if e.defs == [ ] then null else e.rank) ]) (builtins.tail kept)
+            map (e: [ (if e.defs == [ ] then null else e.rank) ]) others
           );
-          same = agreed refused (content first.defs) (map (e: content e.defs) (builtins.tail kept));
+          same = agreed refused (content first.defs) (map (e: content e.defs) others);
+          asWritten = {
+            rank = builtins.head said;
+            defs =
+              if others == [ ] then
+                first.defs
+              else
+                prelude.imap0 (i: d: d // { inherit (builtins.elemAt first.defs i) file; }) same;
+          };
+          rankIn = e: if e.defs == [ ] then null else e.rank;
+          oneRank = builtins.all (e: rankIn e == rankIn first) others;
+          counted = kind k == "class" || k == "includes";
+          readers = prelude.imap0 (i: readerOf k (builtins.elemAt belowHere i)) each;
+          alike =
+            oneRank
+            && (
+              let
+                # a string is compared as it is written: who names an aspect otherwise is asked for its id (`oneForAll`)
+                shape =
+                  e:
+                  map (
+                    d:
+                    if k == "includes" && builtins.isList d.value then
+                      map (x: if builtins.isString x then x else addressIn modules x) d.value
+                    else
+                      isNothing d.value
+                  ) e.defs;
+              in
+              builtins.all (e: shape e == shape first) others
+            );
+          # A list that is held here stands beside the entities' own, whatever those outrank: who takes nothing from an entity
+          # does not take it either.
+          overHeld =
+            k == "includes"
+            && (
+              let
+                held = heldAt k;
+              in
+              overrides { rank = held; } { rank = rankIn first; }
+              && builtins.any (v: v != [ ]) (valuesAt k held given)
+            );
+          served =
+            if alike && !overHeld then
+              asWritten
+            else
+              let
+                one = oneForAll k refused readers;
+              in
+              if one == null || alike && one.rank != null then asWritten else one;
+        in
+        if !counted || others == [ ] && !overHeld then asWritten else served;
+      # WHAT COMES OF WHAT THE MODULES WRITE, for one entity: a definition that adds nothing and takes nothing away is as good as
+      # none. `own`: what the entity has at `k` by its own definitions, `modules`: what the modules say there, each as
+      # `{ rank; things; }`. What another entity's definitions outrank in a class is there for none.
+      overrides = own: c: own.rank != null && c.rank != null && c.rank < own.rank;
+      yields = own: c: c.rank == null || own.rank != null && own.rank < c.rank;
+      # what definitions say of `k` at the priority `rank`
+      valuesAt =
+        k: rank: builtins.concatMap (d: settledIn (raised rank d.value.${k} or (merge.mkMerge [ ])));
+      readerOf =
+        k: ds: e:
+        let
+          defs = classed (given ++ ds);
+          rank = belowAt k defs;
         in
         {
-          rank = builtins.head said;
-          defs =
-            if builtins.tail kept == [ ] then
-              first.defs
-            else
-              prelude.imap0 (i: d: d // { inherit (builtins.elemAt first.defs i) file; }) same;
+          own = {
+            inherit rank;
+            things =
+              if rank == null then
+                [ ]
+              else
+                thingsIn modules k (map (value: { inherit value; }) (valuesAt k rank defs))
+                # a function written at a class key is content of it
+                ++ builtins.filter (d: rank == 100 && builtins.elem k d.classes) defs;
+          };
+          modules = {
+            rank = if e.defs == [ ] then null else e.rank;
+            things = thingsIn modules k e.defs;
+            inherit (e) defs;
+          };
         };
+      # The list or class of an entity if the modules say `c`.
+      outcome =
+        own: c:
+        let
+          from = if overrides own c then [ ] else own.things;
+          added = if yields own c then [ ] else c.things;
+          written = builtins.filter (t: !(t ? address));
+        in
+        {
+          refers = builtins.attrNames (
+            builtins.listToAttrs (
+              map (t: {
+                name = t.address;
+                value = null;
+              }) (builtins.filter (t: t ? address) (from ++ added))
+            )
+          );
+          own = builtins.length (written from);
+          added = builtins.length (written added);
+        };
+      # What the modules can say once so that each entity has what its own fold gives it: nothing, or what they say for one of
+      # them, or that without what this one lists already. null where there is no such thing.
+      oneForAll =
+        k: refused: readers:
+        let
+          floor = if kind k == "class" then least (map (r: r.own.rank) readers) else null;
+          none = {
+            rank = null;
+            things = [ ];
+            defs = [ ];
+          };
+          each = map (
+            r:
+            let
+              says = if floor != null && yields { rank = floor; } r.modules then none else r.modules;
+            in
+            {
+              inherit (r) own;
+              inherit says;
+              has = outcome r.own says;
+            }
+          ) readers;
+          without =
+            r:
+            r.says
+            // {
+              things = builtins.filter (
+                t: !(t ? address) || builtins.all (o: (o.address or null) != t.address) r.own.things
+              ) r.says.things;
+            };
+          candidates = [
+            none
+          ]
+          ++ builtins.attrValues (
+            builtins.listToAttrs (
+              map
+                (c: {
+                  name = builtins.toJSON [
+                    c.rank
+                    (map (t: t.address or null) c.things)
+                  ];
+                  value = c;
+                })
+                (
+                  builtins.filter (c: c.rank != null) (
+                    map (r: r.says) each ++ map without (builtins.filter (r: !(overrides r.own r.says)) each)
+                  )
+                )
+            )
+          );
+          right = builtins.filter (c: builtins.all (r: outcome r.own c == r.has) each) candidates;
+          c = builtins.head right;
+          written = builtins.filter (t: !(t ? address));
+          content = map (t: removeAttrs t [ "file" ]);
+          all = written c.things;
+          said = agreed refused (content all) (
+            map (r: content (written r.says.things)) (builtins.filter (r: r.has.added != 0) each)
+          );
+        in
+        if right == [ ] then
+          null
+        else
+          {
+            inherit (c) rank;
+            defs =
+              if c.things == [ ] && c.rank != null then
+                [ (builtins.head c.defs // { value = if k == "includes" then [ ] else { }; }) ]
+              else
+                builtins.filter (t: t ? address) c.things
+                ++ prelude.imap0 (i: t: t // { inherit (builtins.elemAt all i) file; }) said;
+          };
       heldAt = k: least (map (classFunctions.rankIn k) given);
       settle =
         k:

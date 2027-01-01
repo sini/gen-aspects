@@ -1874,6 +1874,7 @@ let
       hasClassContent
       keyLawsOf
       aspectSubmoduleAt
+      mintAspectId
       ;
     structural = nativeStructuralKeys;
   };

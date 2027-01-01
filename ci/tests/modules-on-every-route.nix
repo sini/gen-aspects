@@ -1010,6 +1010,277 @@ in
           ];
         };
     };
+    # A definition of a module that adds nothing to what a pen has, and takes nothing from it, is none for that pen. So the
+    # desk is served where one thing said there gives each pen what its own fold gives it, and refused where none does.
+    test-what-says-nothing-for-a-pen =
+      let
+        at = among [ ];
+        among =
+          pens: modules: held: own:
+          has "d" {
+            inherit pens;
+            modules = map (
+              f:
+              { name, config, ... }:
+              {
+                config = mkIf (name == "x") (f config);
+              }
+            ) modules;
+            defs = {
+              x = (if held == null then [ ] else [ held ]) ++ [ ({ pen, ... }: own pen) ];
+              w = [ (on (m "w")) ];
+              k = [ (on (m "k")) ];
+              q = [ (on (m "q")) ];
+              l = [ { includes = [ "w" ]; } ];
+            };
+          };
+        # the module speaks for the pen p0 alone, or for p1 alone
+        z = v: c: mkIf (c.description == "Z") v;
+        other = v: c: mkIf (c.description != "Z") v;
+        list = xs: { includes = xs; };
+        says = pen: { description = if pen == "p0" then "Z" else "n"; };
+        both = body: pen: says pen // body;
+        each =
+          a: b: pen:
+          says pen // (if pen == "p0" then a else b);
+        p = m "p";
+        listed = m "p" // list [ "w" ];
+        u = {
+          U.marks = [ "h" ];
+        };
+        pw = [
+          "p"
+          "w"
+        ];
+        # a function written at the class key, as the door hands it
+        fn = {
+          includes = [
+            {
+              writtenAtClassKey = "T";
+              writtenAlone = true;
+              fn = { pen, ... }: { marks = [ "of ${pen}" ]; };
+            }
+          ];
+        };
+      in
+      {
+        expr = {
+          emptyPlainList = at [ (z (list [ ])) ] listed says;
+          emptyDefaultList = at [ (z (list (mkDefault [ ]))) ] p says;
+          emptyForcedListNone = at [ (z (list (mkForce [ ]))) ] p says;
+          emptyForcedListTakes = at [ (z (list (mkForce [ ]))) ] listed says;
+          listedAlready = at [ (z (list [ "w" ])) ] listed says;
+          listedAnew = at [ (z (list [ "k" ])) ] listed says;
+          # one aspect, named by its key, by its value or by a reference: those that are not served
+          listedOtherwise =
+            let
+              inherit
+                (treeOf {
+                  defs = {
+                    w = [ (on (m "w")) ];
+                    l = [ { includes = [ "w" ]; } ];
+                  };
+                })
+                values
+                ;
+              ways = {
+                guard = at [ (z (list [ "w" ])) ] p (both (list [ values.w ]));
+                guardTwice = at [ (z (list [ values.w ])) ] p (both (list [ values.w ]));
+                aspect = at [ (z (list [ "l" ])) ] p (both (list [ values.l ]));
+                aspectTwice = at [ (z (list [ values.l ])) ] p (both (list [ "l" ]));
+                reference = at [ (z (list [ "w" ])) ] p (both (list [ (aspects.keyRef { path = [ "w" ]; }) ]));
+              };
+            in
+            builtins.filter (k: ways.${k} != pw) (attrNames ways);
+          emptyClass = at [ (z { T = { }; }) ] p says;
+          emptyClassDefault = at [ (z { T = mkDefault { }; }) ] u says;
+          emptyClassInIf = at [ (z { T = mkIf true { }; }) ] p says;
+          # a force takes where there is something to take
+          forcedClassNone = at [ (z { T = mkForce { }; }) ] u says;
+          forcedClassTakes = at [ (z { T = mkForce { }; }) ] p says;
+          forcedClassOverEmpty = at [ (z { T = mkForce { }; }) ] u (each { T = { }; } (m "p1"));
+          forcedClassOfOne = at [ (other { T = mkForce { }; }) ] u (each { } (m "p1"));
+          forcedClassTakesAFunction = at [ (z { T = mkForce { }; }) ] u (both fn);
+          forcedClassLeavesAFunction = at [ (z { T = mkForce { }; }) ] u (each { } fn);
+          forcedClassTakesTheOnlyFunction = at [ (other { T = mkForce { }; }) ] u (each { } fn);
+          # one content of two modules, where a third thing is nothing
+          besideContent = at [
+            (z { T = { }; })
+            (_: m "am")
+          ] p says;
+          # one module takes what another writes
+          takesAModule = at [
+            (z { T = mkForce { }; })
+            (_: m "am")
+          ] u says;
+          # what one pen lists itself and the module lists for the other
+          listedByOne = at [ (other (list [ "w" ])) ] p (each (list [ "w" ]) { });
+          forcedForOne = at [ (other (list (mkForce [ "w" ]))) ] p (each (list [ "w" ]) (list [ "k" ]));
+          forcedTheSame = at [ (z (list (mkForce [ "w" ]))) ] p (both (list [ "w" ]));
+          forcedFewer = at [ (z (list (mkForce [ "w" ]))) ] p (
+            both (list [
+              "w"
+              "k"
+            ])
+          );
+          eachItsOwn = at [ (c: list [ (if c.description == "Z" then "w" else "k") ]) ] p (
+            each (list [ "w" ]) (list [ "k" ])
+          );
+          eachItsOwnForced = at [ (c: list (mkForce [ (if c.description == "Z" then "w" else "k") ])) ] p (
+            each (list [ "w" ]) (list [ "k" ])
+          );
+          partly = at [ (c: list ([ "k" ] ++ (if c.description == "Z" then [ "w" ] else [ ]))) ] listed says;
+          eachItsOwnBeside = at [
+            (c: list [ (if c.description == "Z" then "w" else "k") ])
+            (_: list [ "q" ])
+          ] p (each (list [ "w" ]) (list [ "k" ]));
+          # a list that the other pen's own outranks is nothing to it
+          outranked = at [ (other (list [ "k" ])) ] p (each (list (mkForce [ "w" ])) { });
+          # a class is one contest: what one pen's own force outranks is there for none
+          outrankedByAnother =
+            among
+              [ "p2" ]
+              [
+                (c: { T = mkIf (c.description == "Z") (mkForce { }); })
+                (c: { T = mkIf (c.description == "am") { marks = [ "am" ]; }; })
+              ]
+              u
+              (pen: {
+                description =
+                  {
+                    p0 = "Z";
+                    p1 = "n";
+                    p2 = "am";
+                  }
+                  .${pen};
+                ${if pen == "p1" then "T" else null} = mkForce { marks = [ pen ]; };
+              });
+          # an aspect written there is one that nobody has yet
+          writtenThere = at [ (z (list [ (m "c") ])) ] listed says;
+          writtenThereForBoth = at [
+            (z (list [ "w" ]))
+            (_: list [ (m "c") ])
+          ] listed says;
+          # the desk's default list stays beside the pens' own, and a list that takes nothing from a pen leaves it there
+          deskList = at [ (_: list (mkForce [ ])) ] (p // list (mkDefault [ "w" ])) (
+            both (list (mkForce [ "k" ]))
+          );
+          writtenThereUnlike = at [
+            (z (list [ "w" ]))
+            (c: list [ (m c.description) ])
+          ] listed says;
+          nothingHeld = at [ (z (list (mkForce [ ]))) ] null (pen: says pen // m pen);
+          nothingHeldTakes = at [ (z (list (mkForce [ ]))) ] null (pen: says pen // listed);
+          # what a class says is not read for another class, though a function stands at its key, and an aspect written in
+          # the list is not opened
+          unread = has' "U" "d" {
+            modules = [
+              (
+                { name, config, ... }:
+                {
+                  config = mkIf (name == "x") {
+                    T = mkIf (config.description == "Z") (throw "read");
+                    includes = [
+                      {
+                        T = throw "read";
+                        U.marks = [ "c" ];
+                      }
+                    ]
+                    ++ (if config.description == "Z" then [ "x2" ] else [ ]);
+                  };
+                }
+              )
+            ];
+            defs = {
+              x = [
+                (u // list [ "x2" ])
+                ({ pen, ... }: says pen // fn)
+              ];
+              x2 = [ (on { U.marks = [ "h2" ]; }) ];
+            };
+          };
+          # below its head a class is not opened: an empty list within is not seen
+          emptyWithin = at [ (z { T.marks = [ ]; }) ] p says;
+        };
+        expected = {
+          emptyPlainList = pw;
+          emptyDefaultList = [ "p" ];
+          emptyForcedListNone = [ "p" ];
+          emptyForcedListTakes = "refused";
+          listedAlready = pw;
+          listedAnew = "refused";
+          listedOtherwise = [ ];
+          emptyClass = [ "p" ];
+          emptyClassDefault = [ ];
+          emptyClassInIf = [ "p" ];
+          forcedClassNone = [ ];
+          forcedClassTakes = "refused";
+          forcedClassOverEmpty = [ "p1" ];
+          forcedClassOfOne = [ ];
+          forcedClassTakesAFunction = "refused";
+          forcedClassLeavesAFunction = [ "of p1" ];
+          forcedClassTakesTheOnlyFunction = [ ];
+          besideContent = [
+            "am"
+            "p"
+          ];
+          takesAModule = "refused";
+          listedByOne = pw;
+          forcedForOne = pw;
+          forcedTheSame = pw;
+          forcedFewer = "refused";
+          eachItsOwn = [
+            "k"
+            "p"
+            "w"
+          ];
+          eachItsOwnForced = [
+            "k"
+            "p"
+            "w"
+          ];
+          partly = [
+            "k"
+            "p"
+            "w"
+          ];
+          eachItsOwnBeside = [
+            "k"
+            "p"
+            "q"
+            "w"
+          ];
+          outranked = [
+            "k"
+            "p"
+            "w"
+          ];
+          outrankedByAnother = [ "p1" ];
+          writtenThere = "refused";
+          writtenThereUnlike = "refused";
+          writtenThereForBoth = [
+            "c"
+            "p"
+            "w"
+          ];
+          deskList = [
+            "k"
+            "p"
+            "w"
+          ];
+          nothingHeld = [
+            "p0"
+            "p1"
+          ];
+          nothingHeldTakes = "refused";
+          unread = [
+            "c"
+            "h"
+            "h2"
+          ];
+          emptyWithin = "refused";
+        };
+      };
     # A function written at a class key is content of its class that only stands in the list. What a module's list takes away or
     # keeps never decides about it: it is there once for each who asks, and a module that forces its class takes it away. No
     # module is for it, and a module that asks for the list or the class is told what the definition wrote.
