@@ -1113,29 +1113,25 @@
           done
 
           # One more aspect with a definition of the host and one of the user, included by every user, costs the same for
-          # each user, however many there are: from 64 to 128 at most 1.02x what it costs from 32 to 64. RED where each
-          # user is looked for among all of them (`entityBelow`).
+          # each user, however many there are: from 64 to 128 at most 1.02x what it costs from 32 to 64, in thunks and in
+          # function calls. RED where each user is looked for among all of them (`entityBelow`).
           definitionsFor() {
-            rm -f "$TMPDIR/stats"
-            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
-            cellsFile=${./fixtures}/process-definitions-for-whom.nix evalArm definitions-for-whom "$1:$2"
-            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            cellsFile=${./fixtures}/process-definitions-for-whom.nix countedAt definitions-for-whom "$1:$2"
             # every user's `who`, and of each aspect the host's part once and a part for each user
-            [ "$rc" = 0 ] && [ "$val" = $(($2 + $1 * ($2 + 1))) ] \
-              || die definitions-for-whom "$1 aspects, $2 users: exit $rc, $val instances, $(cat "$TMPDIR/err")"
-            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
-            [ -n "$thunks" ] || die definitions-for-whom "$1 aspects, $2 users: could not measure, no nrThunks in the statistics"
+            [ "$val" = $(($2 + $1 * ($2 + 1))) ] || die definitions-for-whom "$1 aspects, $2 users: $val instances"
           }
-          dws=""
+          dts="" dcs=""
           for k in 32 64 128; do
-            definitionsFor 1 "$k"; dw=$thunks
-            definitionsFor 2 "$k"; dws="$dws $((thunks - dw))"
+            definitionsFor 1 "$k"; dt=$thunks dc=$calls
+            definitionsFor 2 "$k"; dts="$dts $((thunks - dt))" dcs="$dcs $((calls - dc))"
           done
-          read -r d32 d64 d128 <<<"$dws"
-          echo "definitions-for-whom: one more aspect costs $(((d64 - d32) / 32)) thunks for each user from 32 to 64, $(((d128 - d64) / 64)) from 64 to 128"
-          [ "$d64" -gt "$d32" ] || die definitions-for-whom "could not measure: 32 more users cost nothing"
-          [ $((100 * (d128 - d64))) -le $((102 * 2 * (d64 - d32))) ] \
-            || die definitions-for-whom "the cost for a user grows with the users: $((d64 - d32)) thunks for 32 more at 32, $((d128 - d64)) for 64 more at 64"
+          echo "definitions-for-whom: one more aspect costs$dts thunks and$dcs calls at 32 64 128 users"
+          for series in "$dts" "$dcs"; do
+            read -r d32 d64 d128 <<<"$series"
+            [ "$d64" -gt "$d32" ] || die definitions-for-whom "could not measure: 32 more users cost nothing"
+            [ $((100 * (d128 - d64))) -le $((102 * 2 * (d64 - d32))) ] \
+              || die definitions-for-whom "the cost for a user grows with the users:$series at 32 64 128"
+          done
 
           # What a function in a static list would bring on ways that are not the scope's own is asked once for each
           # set of cuts, not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
