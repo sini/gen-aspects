@@ -86,7 +86,7 @@ let
         ]
       );
 
-  # `{ active; places; listens; typeAt; kindAt; }` of one construction: whether a module may write anything; whether one may write
+  # `{ active; places; writes; listens; typeAt; kindAt; }` of one construction: whether a module may write anything; whether one may write
   # `includes` or a nested key, so that the places of an aspect's list are known only once it is folded; and the aspect
   # type at a position. Built once per `cnf`. null where no module can write, unless that is for the schema to say,
   # which is not read before an aspect is.
@@ -106,25 +106,26 @@ let
         ++ map (e: e.module) (builtins.filter (e: (e.category or null) == "facet" && e ? module) entries);
       ownInert = builtins.all (inert classKeys) own;
       all = own ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
-      places = builtins.tryEval (
+      # every key that a module writes or declares
+      keys = builtins.tryEval (
         let
           modules = builtins.concatMap spread all;
-          declared =
-            structural
-            ++ builtins.attrNames cnf.keySemantics
-            ++ [ "_module" ]
-            ++ builtins.concatMap (m: builtins.attrNames (m.options or { })) modules;
+          declared = builtins.concatMap (m: builtins.attrNames (m.options or { })) modules;
+          touched = builtins.concatMap writtenBy modules ++ declared;
+          known = structural ++ builtins.attrNames cnf.keySemantics ++ [ "_module" ] ++ declared;
         in
-        builtins.any (m: m ? options.includes) modules
-        || builtins.any (k: k == "includes" || !(builtins.elem k declared)) (
-          builtins.concatMap writtenBy modules
-        )
+        builtins.deepSeq touched {
+          inherit touched;
+          places = builtins.any (k: k == "includes" || !(builtins.elem k known)) touched;
+        }
       );
       element = aspectSubmoduleAt laws cnf null;
       self = if ownInert && cnf0.schemaDefs == null then null else account;
       account = {
         active = !ownInert || !(inert classKeys cnf.schemaDefs.module);
-        places = !places.success || places.value;
+        places = !keys.success || keys.value.places;
+        # whether a module may write `k`
+        writes = k: !keys.success || builtins.elem k keys.value.touched;
         extensible = cnf.schemaDefs != null;
         # whether one is a function, which may ask what the aspect says
         listens = builtins.any asks all;

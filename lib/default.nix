@@ -86,8 +86,7 @@ let
       cnfDoor
       types
       ;
-    inherit (types) moduleAccount
-      ;
+    inherit (types) moduleAccount;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor T;
