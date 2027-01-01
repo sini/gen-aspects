@@ -207,8 +207,20 @@ in
   # lib/facts.nix for the measurement that makes one source a correctness requirement.
   inherit (factsModule) graphFacts;
   # Projection needs the checked graph without demanding every nested class for the lint.
-  projectionFacts = cnfDoor prelude "gen-aspects.projectionFacts" (
-    cnf: aspects: (factsModule.graphCore cnf aspects).facts
+  projectionFacts = factsModule.siteModeDoor "gen-aspects.projectionFacts" (
+    withSupplied: cnf: aspects:
+    let
+      core = factsModule.graphCore withSupplied cnf aspects;
+    in
+    core.facts
+    // (
+      if withSupplied then
+        {
+          suppliedClass = import ./supplied-class.nix core.walkNodeData;
+        }
+      else
+        { }
+    )
   );
   # `childrenOf cnf aspects path` → a node's children as structured references under the tree's checked
   # origin, and `childBundle cnf aspects path` → the named include value over them, one node wherever it is
