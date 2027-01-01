@@ -1091,7 +1091,9 @@
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The first
           # four shapes read 2 thunks an aspect more than before the judgement existed, or less: an instance is asked
           # whether it leads to a function in a static list. The last read 11664.
-          for pin in no-guard:28312 one-guard:9400 two-guards:17664 beside:11256 beside-nested:11920; do
+          # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
+          # question which of them stand for whom (`partsAt`).
+          for pin in no-guard:28328 one-guard:9408 two-guards:17752 beside:11344 beside-nested:12008; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
