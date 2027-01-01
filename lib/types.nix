@@ -2075,6 +2075,63 @@ let
         && (e.__guard or false) != true
         && !(e ? __bodyTerm)
         && (e.__keyRef or false) != true;
+      # Whether a piece of a `mkMerge` says a priority or an order for the class. It opens no condition: without one the
+      # merge has nothing to rank here, and its conditions are for the terminal, which may ask them of the host itself.
+      ranks =
+        v:
+        v ? _type
+        && (
+          v._type == "override"
+          || v._type == "order"
+          || v._type == "if" && ranks v.content
+          || v._type == "merge" && builtins.any ranks v.contents
+        );
+      # A property of the class definition itself ends here; what it holds is the module.
+      settled =
+        v:
+        if !(v ? _type) then
+          v
+        else if v._type == "if" then
+          if v.condition == true then
+            settled v.content
+          else if v.condition == false then
+            null
+          else
+            throw "‘mkIf’ called with a non-Boolean condition"
+        else if (v._type == "override" || v._type == "order") && !(v ? _file) then
+          asModule (settled v.content)
+        else
+          v;
+      # nixpkgs takes no property for a module, so a merge that stood under one is the module's `config`.
+      asModule =
+        v:
+        if v ? _type && v._type == "merge" && !(builtins.any ranks v.contents) then { config = v; } else v;
+      # The module with its label. What a module function returns is inside the module: a priority there is for the
+      # terminal, and `{ _file; config; }` is nixpkgs' own `loadModule` reading of it.
+      label =
+        F: v:
+        if builtins.isAttrs v then
+          if v ? _file then
+            v
+          else if v ? __functor then
+            v // { __functor = self: a: label F (v.__functor self a); }
+          else if v ? _type then
+            if v._type == "override" then
+              {
+                _file = F;
+                config = v;
+              }
+            else
+              v
+          else
+            v // { _file = F; }
+        else if builtins.isFunction v then
+          {
+            __functionArgs = builtins.functionArgs v;
+            __functor = _: a: label F (v a);
+          }
+        else
+          v;
       go =
         loc: file: e:
         let
@@ -2088,51 +2145,23 @@ let
           // prelude.genAttrs cls (
             k:
             let
-              label =
-                root: v:
-                if builtins.isAttrs v then
-                  if root && (v._type or null) == "if" then
-                    if v.condition == true then
-                      label true v.content
-                    else if v.condition == false then
-                      null
-                    else
-                      throw "‘mkIf’ called with a non-Boolean condition"
-                  else if v ? _file then
-                    v
-                  else if v ? __functor then
-                    v // { __functor = self: a: label false (v.__functor self a); }
-                  else if v ? _type then
-                    if !root then
-                      if v._type == "override" then
-                        {
-                          _file = "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}";
-                          config = v;
-                        }
-                      else
-                        v
-                    else if v._type == "override" || v._type == "order" then
-                      label true v.content
-                    else if v._type == "merge" then
-                      merge.mergeDefs (loc ++ [ k ]) classContentType [
-                        {
-                          inherit file;
-                          value = v;
-                        }
-                      ]
-                    else
-                      v
-                  else
-                    v // { _file = "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}"; }
-                else if builtins.isFunction v then
-                  {
-                    __functionArgs = builtins.functionArgs v;
-                    __functor = _: a: label false (v a);
-                  }
-                else
-                  v;
+              v = if e.${k} ? _type && e.${k}._type != "merge" then settled e.${k} else e.${k};
             in
-            label true e.${k}
+            if v ? _type then
+              # folded through the class option type where one of its pieces ranks, as written where none does
+              if v._type == "merge" && builtins.any ranks v.contents && !(v ? _file) then
+                merge.mergeDefs (loc ++ [ k ]) classContentType [
+                  {
+                    inherit file;
+                    value = v;
+                  }
+                ]
+              else
+                v
+            else if builtins.isAttrs v && !(v ? _file || v ? __functor) then
+              v // { _file = "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}"; }
+            else
+              label "${file}, via option ${builtins.concatStringsSep "." (loc ++ [ k ])}" v
           )
           // (
             if e ? includes && builtins.isList inc then

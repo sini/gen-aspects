@@ -626,7 +626,10 @@ in
       };
     };
 
-  # A merged class takes the option label once, just as a static class does.
+  # The published shape: a plain attrset gains `_file`; a lambda becomes a functor that keeps its formals; a root
+  # `mkOverride` or `mkOrder` gives its content, labelled; a `mkMerge` in which nothing ranks and an authored `_file`
+  # are as written; a class-root `mkIf false` is null.
+  # RED a merge folded without a priority in it: `merge`; a property left at the root: `override`, `order`.
   flake.tests.applied-class-values.test-the-published-class-value-shape =
     let
       e = n: (instance n).entry.classOne;
@@ -639,7 +642,7 @@ in
         fnArgs = lib.functionArgs (e "dFn");
         override = e "dForce";
         order = e "dOrd";
-        merge = (builtins.head ((e "dMerge").imports or [ { _file = null; } ]))._file;
+        merge = (e "dMerge") == bodies.dMerge.classOne;
         authored = (e "dOwnFile") == bodies.dOwnFile.classOne;
         ifFalse = e "dIfF";
       };
@@ -662,7 +665,7 @@ in
         order = own "ord" // {
           _file = "${file}, via option dOrd.classOne";
         };
-        merge = "${file}, via option dMerge.classOne";
+        merge = true;
         authored = true;
         ifFalse = null;
       };
