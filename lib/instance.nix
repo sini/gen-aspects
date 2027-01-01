@@ -906,7 +906,7 @@ let
                           key = s.target;
                           pos = at;
                         }
-                        // (if s ? given || s ? edited then builtins.intersectAttrs ofCopy s else { })
+                        // (if s ? given then builtins.intersectAttrs ofCopy s else { })
                       else
                         s.target
                     )
@@ -3975,6 +3975,124 @@ let
           };
       givenIn =
         set: removeAttrs set (builtins.filter (key: !(set.${key}.x ? given)) (builtins.attrNames set));
+      # The includes of a declaration, each copy with its refusal unread: one that a cut stops is not compared.
+      writtenLocals = builtins.mapAttrs (_: localsWith true) core.localSites;
+      # THE COPIES OF A RECEIVER WHERE SOMETHING IS CUT. The cuts are decided from the lists, and a copy with another list is
+      # refused where it is followed. So what is left to say is whose class values an aspect has here: of the includes that
+      # were followed the first counts, in the order of `plainWalk`. Asked only where one of them is by value (`cut.copiesIn`).
+      suppliedUnder =
+        n: walk:
+        let
+          inherit (cut.published.${n}) decided;
+          followed =
+            holder: xs:
+            if decided == { } || xs == [ ] then
+              xs
+            else
+              builtins.filter (
+                x:
+                !(
+                  let
+                    at =
+                      if builtins.tail x.pos == [ ] then
+                        holder
+                      else
+                        holder
+                        + builtins.concatStringsSep "" (
+                          map (i: "/includes/${toString i}") (
+                            builtins.genList (builtins.elemAt x.pos) (builtins.length x.pos - 1)
+                          )
+                        );
+                  in
+                  decided ? ${at} && builtins.elem x.key decided.${at}
+                )
+              ) xs;
+          isParam =
+            x: !(core.walkNodeData ? ${x.key}) || (core.walkNodeData.${x.key}.__guard or false) == true;
+          # One round of holders, each `{ holder; root; kids; }` with what it includes: the edges followed, in the order they are
+          # written, and what `seen` holds after them, each static address with the edge that first led to it.
+          walkOf =
+            seen: lists:
+            let
+              met = import ./preorder.nix {
+                ends =
+                  x:
+                  isParam x
+                  || (if x ? given then x.edited == null && x.sites == [ ] else writtenLocals.${x.key} == [ ]);
+                below =
+                  x: list: up:
+                  if decidedIn seen x then
+                    null
+                  else
+                    {
+                      kids = followed x.key (if x ? given then localsWith true x.sites else writtenLocals.${x.key});
+                      holder = x.key;
+                      inherit (list) root;
+                      inherit up;
+                    };
+              } lists;
+              new = builtins.filter (i: i ? name && !(decidedIn seen i) && !(paramAt i)) met;
+            in
+            {
+              seen = if new == [ ] then seen else joined seen (builtins.length new) (builtins.listToAttrs new);
+              # by holder, the functions it leads to
+              asked = builtins.mapAttrs (_: es: inOrder (map (e: e.x.key) es)) (
+                builtins.groupBy (e: e.list.root) (builtins.filter (e: e ? x && paramOf e) met)
+              );
+            };
+          paramAt = { value, ... }: paramOf value;
+          paramOf = { x, ... }: isParam x;
+          # A holder's instances in the order of its functions, and behind them what stands for none of those.
+          idsOf =
+            asked: rest: ms:
+            let
+              by = builtins.groupBy (m: m.aspect) ms;
+            in
+            map (m: m.id) (
+              builtins.concatMap (a: by.${a} or [ ]) asked
+              ++ (if rest then builtins.concatLists (builtins.attrValues (removeAttrs by asked)) else [ ])
+            );
+          rounds =
+            seen: done: next:
+            if next == [ ] then
+              seen
+            else
+              let
+                round = walkOf seen (
+                  map (id: {
+                    holder = id;
+                    root = id;
+                    kids = followed id (localsWith true (walk.seen.${id}.sites or [ ]));
+                  }) next
+                );
+                reached = joined done (builtins.length next) (set next);
+              in
+              rounds round.seen reached (
+                builtins.filter (key: !(decidedIn reached { inherit key; })) (
+                  inOrder (
+                    builtins.concatMap (
+                      id: idsOf (round.asked.${id} or [ ]) true (walk.kids.${n}.${id}.children or [ ])
+                    ) next
+                  )
+                )
+              );
+          start =
+            walkOf
+              [ ]
+              [
+                {
+                  holder = "";
+                  root = "";
+                  kids = followed "" (
+                    map (key: {
+                      inherit key;
+                      pos = [ 0 ];
+                    }) sc.${n}.members
+                  );
+                }
+              ];
+        in
+        copiesOf (rounds start.seen [ ] (inOrder (idsOf (start.asked."" or [ ]) false walk.edges.${n})));
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
@@ -3986,7 +4104,7 @@ let
           inherit (local) vertices instantiates;
           supplied =
             if cutting then
-              { }
+              if cut.copiesIn n walk then suppliedUnder n walk else { }
             else if walk.decisions.${n}.copied then
               copiesOf walk.decisions.${n}.winners
             else
