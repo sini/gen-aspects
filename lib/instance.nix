@@ -992,7 +992,7 @@ let
               m
               // {
                 unlisted = true;
-                entry = m.entry // {
+                entry = (if cutting then removeAttrs m.entry core.cutKeys else m.entry) // {
                   includes = [ ];
                 };
               }
@@ -1024,7 +1024,15 @@ let
         a: kept: m:
         let
           i = m.minted;
-          entry.includes = keptOf kept i.entry.includes;
+          # A kept class function alone does not carry the definition's list cuts.
+          entry =
+            if
+              cutting
+              && builtins.elem true (prelude.imap0 (n: k: k == null && builtins.elemAt kept n) (m.ranks null))
+            then
+              builtins.intersectAttrs (set core.cutKeys) i.entry // { includes = keptOf kept i.entry.includes; }
+            else
+              { includes = keptOf kept i.entry.includes; };
           inPlace = prelude.imap0 (n: s: s.kind == "content" && builtins.elemAt kept n) whole;
           whole = core.instanceSites a i.entry;
           shared = builtins.elem true inPlace;
@@ -3316,9 +3324,15 @@ let
               } exposed.value;
               listed =
                 if i.unlisted or false then
-                  placed // { includes = [ ]; }
+                  (if cutting then removeAttrs placed core.cutKeys else placed) // { includes = [ ]; }
                 else if i ? partsOf then
-                  { includes = keptOf i.kept placed.includes; }
+                  if cutting then
+                    builtins.intersectAttrs (removeAttrs i.entry [ "includes" ]) placed
+                    // {
+                      includes = keptOf i.kept placed.includes;
+                    }
+                  else
+                    { includes = keptOf i.kept placed.includes; }
                 else
                   placed;
             in

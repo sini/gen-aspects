@@ -11,10 +11,12 @@
   ...
 }:
 let
-  doorOver = import ../fixtures/closure-door.nix {
-    inherit aspects;
-    T = genAlgebra.term genIdentity.hashIdentity;
-  };
+  doorOver =
+    nestedKeys:
+    import ../fixtures/closure-door.nix {
+      inherit aspects nestedKeys;
+      T = genAlgebra.term genIdentity.hashIdentity;
+    };
   inherit (builtins) attrNames attrValues concatMap;
   src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
   entity = key: parent: n: {
@@ -23,17 +25,17 @@ let
     marked = false;
     bindings = { };
   };
-  containment = builtins.mapAttrs (n: f: f n) {
+  deskWithPens = builtins.mapAttrs (n: f: f n) {
     d = entity "desk" null;
     p0 = entity "pen" "d";
     p1 = entity "pen" "d";
   };
   chain =
-    n:
+    containment: n:
     let
       e = containment.${n};
     in
-    (if e.parent == null then { } else chain e.parent) // { ${e.key} = e.identity; };
+    (if e.parent == null then { } else chain containment e.parent) // { ${e.key} = e.identity; };
   sort = builtins.sort builtins.lessThan;
   classMarks =
     c:
@@ -53,17 +55,30 @@ let
     builtins.mapAttrs (_: row: sort (concatMap (v: marks v.entry) (attrValues row.vertices))) (
       rowsOf p
     );
-  rowsOf =
+  rowsOf = p: (relationOf p).byNode;
+  relationOf =
     {
       members ? [ "x" ],
       cuts ? null,
+      room ? false,
       ...
     }@p:
     let
       defs = removeAttrs p [
         "members"
         "cuts"
+        "room"
       ];
+      containment =
+        if room then
+          deskWithPens
+          // {
+            d = entity "desk" "r" "d";
+            r = entity "room" null "r";
+          }
+        else
+          deskWithPens;
+
       sites = builtins.listToAttrs (
         concatMap (
           a:
@@ -87,17 +102,19 @@ let
             [ ]
         ) (attrNames sites)
       );
-      door = doorOver functions;
+      door = doorOver (if room then [ "without" ] else [ ]) functions;
       cnf = {
         nodeKinds = [
           "desk"
           "pen"
-        ];
+        ]
+        ++ (if room then [ "room" ] else [ ]);
         inherit (door) ref;
         keySemantics = {
           T.category = "class";
           without.category = "cut";
-        };
+        }
+        // (if room then { withoutOther.category = "cut"; } else { });
       };
       tree =
         (mkSchemaEval (
@@ -139,11 +156,11 @@ let
           (
             builtins.mapAttrs (n: _: {
               inherit members;
-              sources = chain n;
+              sources = chain containment n;
             }) containment
           );
     in
-    relation.byNode;
+    relation;
 
   m = x: { T.marks = [ x ]; };
   force = genMerge.mkForce;
@@ -354,6 +371,137 @@ in
           one-pen = one;
           one-pen-and-its-list = one;
         };
+    };
+    test-a-surviving-list-keeps-its-cuts-when-its-class-lift-loses = {
+      expr =
+        let
+          k = p: p { marks = [ "K" ]; };
+          room = {
+            c = [ ({ desk, ... }: m "C") ];
+            z = [ ({ desk, ... }: m "Z") ];
+            room = true;
+          };
+          run =
+            cls: parts:
+            let
+              program = room // {
+                x = [
+                  ({ desk, ... }: parts)
+                  ({ includes = [ ]; } // cls)
+                ];
+              };
+              r = relationOf program;
+              atScope =
+                n:
+                let
+                  row = r.byNode.${n};
+                  accepted = removeAttrs row.vertices (attrNames (row.outranked.T or { }));
+                in
+                {
+                  marks = sort (concatMap (v: marks v.entry) (attrValues accepted));
+                  stops = sort (builtins.concatLists (attrValues r.cut.${n}.decided));
+                };
+            in
+            {
+              above = atScope "r";
+              direct = atScope "d";
+            };
+          base = {
+            T = { };
+            includes = [
+              "c"
+              (at ofDesk)
+            ];
+            without = [ "c" ];
+          };
+        in
+        {
+          forced = run { T = k force; } base;
+          priority99 = run { T = k (genMerge.mkOverride 99); } base;
+          equal = run { T = k (x: x); } base;
+          default = run { T = k genMerge.mkDefault; } base;
+          absent = run { } base;
+          noCut = run { T = k force; } (removeAttrs base [ "without" ]);
+          noLift = run { T = k force; } (base // { includes = [ "c" ]; });
+          twoKeys = run { T = k force; } {
+            includes = [
+              "c"
+              "z"
+              (at ofDesk)
+            ];
+            without = [ "c" ];
+            withoutOther = [ "z" ];
+          };
+          deeper = run { T = k force; } {
+            includes = [
+              {
+                includes = [
+                  "c"
+                  "z"
+                ];
+                without = [ "c" ];
+              }
+              (at ofDesk)
+            ];
+          };
+        };
+      expected =
+        let
+          both =
+            marks: stops:
+            let
+              r = { inherit marks stops; };
+            in
+            {
+              above = r;
+              direct = r;
+            };
+        in
+        {
+          forced = both [ "K" ] [ "c" ];
+          priority99 = both [ "K" ] [ "c" ];
+          equal = both [ "K" "fn-d" ] [ "c" ];
+          default = both [ "fn-d" ] [ "c" ];
+          absent = both [ "fn-d" ] [ "c" ];
+          noCut = both [ "C" "K" ] [ ];
+          noLift = both [ "K" ] [ "c" ];
+          twoKeys = both [ "K" ] [ "c" "z" ];
+          deeper = both [ "K" "Z" ] [ "c" ];
+        };
+    };
+    test-a-listless-part-does-not-carry-the-lost-lists-cut = {
+      expr =
+        let
+          program = {
+            room = true;
+            x = [
+              ({ desk, ... }: {
+                includes = genMerge.mkDefault [
+                  "c"
+                  (at ofDesk)
+                ];
+                without = [ "c" ];
+              })
+              { includes = [ "y" ]; }
+            ];
+            y = [ ({ desk, ... }: { includes = [ "c" ]; }) ];
+            c = [ ({ desk, ... }: m "C") ];
+          };
+          r = relationOf program;
+        in
+        {
+          marks = (has program).r;
+          cuts = builtins.concatLists (attrValues r.cut.r.decided);
+          hasLostCut = builtins.any (v: (v.entry.without or [ ]) != [ ]) (attrValues r.byNode.r.vertices);
+        };
+      expected = {
+        marks = [
+          "C"
+          "fn-d"
+        ];
+        cuts = [ ];
+        hasLostCut = false;
+      };
     };
     # A cut still cuts: `x` itself, and what stands beside the function in its list.
     test-a-cut-still-cuts = {
