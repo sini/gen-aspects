@@ -292,7 +292,8 @@ let
       # Elements of functions at a class key do not lose with a list (lib/class-functions.nix): where a module's list is
       # the stronger one they follow it. One yields where its class key is forced.
       forced = k: classFunctions.isForced (rankOf k);
-      survivors = builtins.filter (e: !(forced (classFunctions.classOf e))) lists.lifted;
+      # What is gone leaves an empty element, so that the others keep their places.
+      survivors = map (e: if forced (classFunctions.classOf e) then { } else e) lists.lifted;
       listLost =
         lists.lifted != [ ]
         && (

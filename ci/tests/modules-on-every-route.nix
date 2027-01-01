@@ -676,6 +676,49 @@ in
         ];
       };
     };
+    # Beside a guard it stands in the list of a plain definition. Who forces its class key takes it away, a guard or a module,
+    # and the list keeps its places; who forces the list does not.
+    test-a-plain-definition-s-class-function-beside-a-guard = {
+      expr =
+        let
+          at =
+            modules: T:
+            has "d" {
+              inherit modules;
+              defs = {
+                x = [
+                  {
+                    includes = [
+                      (
+                        guard (pred.has "pen") (m "of a pen")
+                        // {
+                          writtenAtClassKey = "T";
+                          writtenAlone = true;
+                        }
+                      )
+                    ];
+                  }
+                  (on { inherit T; })
+                ];
+                z = [ (on (m "z")) ];
+              };
+            };
+          forced = mkForce { marks = [ "gF" ]; };
+        in
+        {
+          guardForces = at [ class ] forced;
+          moduleForces = at [ { T = mkForce { marks = [ "amF" ]; }; } ] { marks = [ "g" ]; };
+          moduleForcesTheList = at [ (named { includes = mkForce [ "z" ]; }) ] forced;
+        };
+      expected = {
+        guardForces = [ "gF" ];
+        moduleForces = [ "amF" ];
+        moduleForcesTheList = [
+          "gF"
+          "z"
+        ];
+      };
+    };
     test-a-function-in-a-function-s-list = {
       expr = has "p0" {
         modules = [ class ];
