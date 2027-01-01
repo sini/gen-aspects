@@ -222,7 +222,8 @@ let
               inherit context sources scope;
               ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
               # its list keeps the functions written at a class key apart (lib/class-functions.nix)
-              ${if carrier then "markLifted" else null} = true;
+              ${if carrier || value ? __silent then "markLifted" else null} =
+                if value ? __silent then "deep" else true;
               ${if shared != null then "instance" else null} = {
                 takes = received;
                 alike = shared formals sources;
@@ -1028,7 +1029,7 @@ let
                 };
               }
             else
-              m;
+              thinnedBy as m;
           tuple = {
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
@@ -1037,7 +1038,7 @@ let
         vertexOf a i tuple
           (
             # what the modules alone write has no declared list
-            if as ? place then
+            if as ? place || as ? keeps then
               core.partSites a i.entry
             else if as ? placed then
               core.placedSites a value i.entry
@@ -1059,6 +1060,24 @@ let
         };
       # Of a list, the elements that are `kept`, each where it stood.
       keptOf = kept: prelude.imap0 (i: e: if builtins.elemAt kept i then e else { });
+      # `as.keeps`: which elements of its list a part keeps beside the modules' (`oncePerReader`). Where its own list lost
+      # (`as.lost`), what it cut with that list is not cut.
+      thinned =
+        as: entry:
+        (if cutting && as.lost then removeAttrs entry core.cutKeys else entry)
+        // {
+          includes = keptOf as.keeps entry.includes;
+        };
+      thinnedBy =
+        as: m:
+        if as ? keeps then
+          m
+          // {
+            thin = as;
+            entry = thinned as m.entry;
+          }
+        else
+          m;
       # A part that loses elements of its list, all but the functions written at a class key or such a function whose
       # key is forced, has the others beside it, as one more instance that is nothing else. They were applied with it,
       # and what stands in them is the same part as in the whole one (`partsOf`). A function that the whole one answered
@@ -1523,17 +1542,7 @@ let
           buildAs =
             as: id: value: t:
             let
-              m = mintAt scope id t.context t.sources value;
-              i =
-                if as ? unlisted then
-                  m
-                  // {
-                    entry = m.entry // {
-                      includes = [ ];
-                    };
-                  }
-                else
-                  m;
+              i = thinnedBy as (mintAt scope id t.context t.sources value);
             in
             vertexOf holder.aspect i (handedOn i t) (core.partSites holder.aspect i.entry) true {
               inherit t value loc;
@@ -1914,10 +1923,10 @@ let
         let
           here = sc.${n};
           bare = withCuts value (k: placed.entry.${k} or [ ]) (silent value);
-          of = as: suffix: build as "${id}/bare${suffix}" bare;
+          of = build { } "${id}/bare" bare;
           # as written, and so without what the modules cut, which is told from it
           each = map (build { } "${id}/bare" (silent value)) entities;
-          bared = if cutsSpoken value == [ ] then each else map (of { } "") entities;
+          bared = if cutsSpoken value == [ ] then each else map of entities;
           # the entities' instances are minted once where this way brings them all
           parts =
             if
@@ -1928,7 +1937,7 @@ let
             then
               bared
             else
-              map (m: of { } "" m.fired.t) ms;
+              map (m: of m.fired.t) ms;
           placed =
             build { place = true; } "${id}/place/${builtins.hashString "sha256" (builtins.toJSON here.sources)}"
               (value // { __place = map (m: m.minted.fired.written) each; })
@@ -1946,12 +1955,22 @@ let
           # A list and a class are one contest over the aspect, the modules' and the entities' together.
           before = a: b: a != null && b != null && a < b;
           own = rankOf placed "includes";
-          all = [
-            placed
-          ]
-          ++ map (
-            b: if before own (rankOf b "includes") then of { unlisted = true; } "/unlisted" b.fired.t else b
-          ) parts;
+          # An entity's list yields to a stronger one of the modules. A function written at a class key only stands in that list
+          # (lib/class-functions.nix): it goes where the modules force its class.
+          beside =
+            b:
+            let
+              marks = rankOf b null;
+              lost = before own (rankOf b "includes");
+              keeps = map (k: if k == null then !lost else !(isForced (rankOf placed k))) (
+                if marks == null then map (_: null) (b.entry.includes or [ ]) else marks
+              );
+            in
+            if marks == null && !lost || builtins.all (k: k) keeps then
+              b
+            else
+              build { inherit keeps lost; } "${id}/bare/kept/${builtins.toJSON keeps}" bare b.fired.t;
+          all = [ placed ] ++ map beside parts;
           against = prelude.genAttrs classKeysHere (k: least k all);
         in
         if ms == [ ] || entities == [ ] || builtins.tail entities == [ ] then
@@ -3684,6 +3703,8 @@ let
                     }
                   else
                     { includes = keptOf i.kept placed.includes; }
+                else if i ? thin then
+                  thinned i.thin placed
                 else
                   placed;
             in

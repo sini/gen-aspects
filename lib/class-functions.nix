@@ -12,6 +12,16 @@ let
   # the class key that an element was written at, or null
   classOf = e: if builtins.isAttrs e then e.writtenAtClassKey or e.__lifted or null else null;
   isLifted = e: classOf e != null;
+  # An element as readers of an entry see it, without the mark that its instance gave it.
+  unmarked =
+    e:
+    if builtins.isAttrs e && e ? __lifted then
+      removeAttrs e [
+        "__lifted"
+        "writtenAlone"
+      ]
+    else
+      e;
   strongerOf = acc: p: if acc == null || p != null && p < acc then p else acc;
   least = builtins.foldl' strongerOf null;
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
@@ -121,6 +131,7 @@ rec {
     classOf
     isForced
     liftedIn
+    unmarked
     strongerOf
     ;
   # The priority at which a definition that fired to `value` defines the key `k`, null where it does not.
@@ -156,34 +167,24 @@ rec {
         k: isForced (least (map (d: if d.value ? ${k} then priorityOf d.value.${k} else null) defs))
       ) ds
     );
-  # The lists of the definitions apart, for a fold that other definitions join (lib/module-fold.nix): of each definition its
-  # list, null where it has none that is a list of its own; `loose`, such elements that the merge would drop with their
-  # list; `rank`, the priority of the strongest list; `alone`, whether such elements are all there is. None is dropped here:
-  # who forces a class key is known once the other definitions have joined.
-  apart =
-    defs:
+  # What a definition says of its list alone, for a fold that other definitions join (lib/module-fold.nix): null where it
+  # says nothing of one.
+  listAlone =
     let
-      values = map (v: v.includes or null) defs;
-      loose = builtins.concatMap liftedIn (builtins.filter (v: v != null) values);
-      rank = least (map (v: if v == null then null else rankOf v) values);
-    in
-    {
-      inherit loose rank;
-      alone = loose != [ ] && rank == null;
-      at =
-        if loose == [ ] then
-          values
+      authored =
+        v:
+        if builtins.isList v then
+          builtins.filter (e: !(isLifted e)) v
+        else if typeOf v == "merge" && v ? __lift then
+          if v.__authored then authored (builtins.head v.contents) else merge.mkMerge [ ]
+        else if typeOf v == "merge" then
+          v // { contents = map authored v.contents; }
+        else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
+          v // { content = authored v.content; }
         else
-          map (
-            v:
-            if v == null || liftedIn v == [ ] || rankOf v == rank && rank != null then
-              v
-            else if rank == null then
-              null
-            else
-              merge.mkOverride rank (liftedIn v)
-          ) values;
-    };
+          v;
+    in
+    v: if rankOf v == null then null else authored v;
   # The list as it is served. Where nothing is lifted it is the plain merge.
   listOf =
     defs: at: type: ds:
@@ -196,14 +197,5 @@ rec {
     then
       merge.mergeDefs at type ds
     else
-      map (
-        e:
-        if builtins.isAttrs e && e ? __lifted then
-          removeAttrs e [
-            "__lifted"
-            "writtenAlone"
-          ]
-        else
-          e
-      ) (marked defs at type ds);
+      map unmarked (marked defs at type ds);
 }

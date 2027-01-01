@@ -43,19 +43,21 @@ let
     else if isTyped e || isGuard e || classFunctions.classOf e != null || e ? __includeElement then
       held e
     else if plainSet e && e ? includes then
-      e // { includes = overLists hold e.includes; }
+      e
+      // {
+        includes =
+          let
+            list = classFunctions.listAlone e.includes;
+          in
+          if list == null then merge.mkMerge [ ] else overLists hold list;
+        # as it was written, for the functions in its list (`release`)
+        meta = (if builtins.isAttrs (e.meta or null) then e.meta else { }) // {
+          __written = e;
+        };
+      }
     else
       e
   );
-  unlifted =
-    e:
-    if builtins.isAttrs e && e ? __lifted then
-      removeAttrs e [
-        "__lifted"
-        "writtenAlone"
-      ]
-    else
-      e;
   # A function or a guard in the list of a plain definition beside a guard has no node of its own, and neither has one in an
   # aspect written in place there. So it names none: its instance holds it as one that nobody can apply, which whoever
   # reads a class is told (gen-delivery), and the relation is served.
@@ -74,16 +76,16 @@ let
     else
       e;
   # A child that was typed here has its place under the instance, as an element of a fired body has: it is keyed by the
-  # relation, never by a position of this fold. One with a name is keyed by where its name is written.
+  # relation, never by a position of this fold. One with a name is keyed by where its name is written. A child with a
+  # function at a class key is folded as any definition with one is, for its classes and its list.
   release =
+    { modules, vocab }@at:
     e:
     if isHeld e then
-      unplaced (unlifted e.fired)
+      unplaced (classFunctions.unmarked e.fired)
     # A guard that a module writes here is no declaration of the tree. It is a part of the instance, decided for each who
     # reads it, as a function in a fired list is (lib/instance.nix `innerAt`).
-    else if
-      builtins.isAttrs e && isGuard e && builtins.elem "includes" (builtins.tail (e.meta.loc or [ "" ]))
-    then
+    else if builtins.isAttrs e && isGuard e && placedIn e then
       let
         guard = removeAttrs e [ "meta" ];
       in
@@ -94,27 +96,67 @@ let
           scope = { };
         };
       }
-    else if
-      builtins.isAttrs e
-      && isTyped e
-      && !(isGuard e)
-      && builtins.elem "includes" (builtins.tail (e.meta.loc or [ "" ]))
-    then
+    else if builtins.isAttrs e && isTyped e && !(isGuard e) && placedIn e then
+      let
+        written = e.meta.__written or { };
+        folded =
+          (fold
+            {
+              inherit modules;
+              vocab = vocab // {
+                nesting = null;
+              };
+              meta = { };
+              inherit (e.meta) loc;
+              inherit (e) name;
+              beside = [ ];
+            }
+            [
+              {
+                file = "<unknown-file>";
+                value = written;
+              }
+            ]
+          ).entry;
+        child =
+          if classFunctions.liftedIn (written.includes or [ ]) == [ ] then
+            e // { includes = map (release at) e.includes; }
+          else
+            e
+            // builtins.intersectAttrs (prelude.genAttrs vocab.classKeys (_: null)) folded
+            // {
+              inherit (folded) includes;
+            };
+        meta = removeAttrs e.meta [ "__written" ];
+      in
       if e.meta ? sighting then
-        e // { includes = map release e.includes; }
+        child
+        // {
+          meta =
+            if e.meta ? __written then
+              meta
+              // {
+                sighting = e.meta.sighting // {
+                  value = written // {
+                    includes = overLists hold written.includes;
+                  };
+                };
+              }
+            else
+              meta;
+        }
       else
-        removeAttrs e [
+        removeAttrs child [
           "id_hash"
           "key"
           "name"
         ]
         // {
-          meta = removeAttrs e.meta [ "loc" ];
-          includes = map release e.includes;
+          meta = removeAttrs meta [ "loc" ];
         }
     else
       e;
-  # the definitions' nested keys hold lists of the same kind
+  # the definitions' nested keys hold lists of the same kind. Nothing is delivered from one in a fired body.
   nestedHold =
     kind: v:
     if plainSet v then
@@ -143,7 +185,15 @@ let
       builtins.mapAttrs (
         k: x:
         if k == "includes" then
-          map (e: if isHeld e then unlifted e.fired else e) x
+          map (
+            e:
+            if isHeld e then
+              classFunctions.unmarked e.fired
+            else if builtins.isAttrs e && e.meta or { } ? __written then
+              e // { meta = removeAttrs e.meta [ "__written" ]; }
+            else
+              e
+          ) x
         else if kind k == "nested" then
           nestedRelease kind x
         else
@@ -176,7 +226,7 @@ let
     then
       list
     else
-      map release
+      map (release { inherit modules vocab; })
         (merge.evalModuleTree { prefix = loc; } [
           {
             options.includes = merge.mkOption {
@@ -225,33 +275,63 @@ let
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =
-    type: loc:
+    type: loc: name:
     type.getSubModules
     ++ [
       {
         config = {
-          _module.args.name = prelude.last loc;
+          _module.args = { inherit name; };
           ${if builtins.elem "includes" (builtins.tail loc) then "meta" else null} = {
             inherit loc;
           };
         };
       }
     ];
+  # A DEFINITION AS THE FOLD TAKES IT. A function written at a class key is content of its class that only stands in the list
+  # (lib/class-functions.nix), so the list is taken without it, and `classes` names the keys at which there is one. What
+  # becomes of the lists then decides about none of them.
+  taken =
+    kind: d:
+    let
+      list = classFunctions.listAlone (d.value.includes or null);
+      functions = classFunctions.liftedIn (d.value.includes or [ ]);
+    in
+    d
+    // {
+      classes = builtins.attrNames (
+        builtins.listToAttrs (
+          map (e: {
+            name = classFunctions.classOf e;
+            value = null;
+          }) functions
+        )
+      );
+      value = nestedHold kind (removeAttrs d.value [ "includes" ]) // {
+        ${if d.value ? includes && list != null then "includes" else null} = overLists hold list;
+      };
+    };
+  # A class that is refused is refused where it is read. Who asks for its rank, to place a function at that key, reads the
+  # list, which does not depend on it.
+  ranksSafely =
+    kind: rankOf: k:
+    if kind k == "class" then
+      (
+        let
+          r = builtins.tryEval (rankOf k);
+        in
+        if r.success then r.value else null
+      )
+    else
+      rankOf k;
   # Whether anybody defines `k`; an option's own default is no definition.
   stated = r: k: r.options.${k}.isDefined && !(r.provenance.${k}.defaulted or false);
-  # A value's definitions at the priority `p` as the strongest there can be, and no others. The functions written at a class
-  # key that the door keeps beside a list (`__lift`) have no priority and stay.
+  # A value's definitions at the priority `p` as the strongest there can be, and no others.
   raised =
     p: v:
     let
       t = typeOf v;
     in
-    if t == "merge" && v ? __lift then
-      merge.mkMerge [
-        (if v.__authored then raised p (builtins.head v.contents) else merge.mkMerge [ ])
-        (merge.mkOverride (-1) (builtins.elemAt v.contents 1))
-      ]
-    else if t == "merge" then
+    if t == "merge" then
       v // { contents = map (raised p) v.contents; }
     else if t == "if" then
       v // { content = raised p v.content; }
@@ -278,6 +358,7 @@ let
       below,
       # the aspect as `given` and the modules make it
       plain,
+      name,
     }:
     let
       # the definitions' own files carry a mark, which tells the modules' definitions from them
@@ -291,30 +372,47 @@ let
         in
         n >= size && builtins.substring (n - size) size f == own;
       evaluated =
-        defs: merge.evalModuleTree { prefix = loc; } (baseOf type loc ++ map type.nests.entry defs);
-      # A function written at a class key is content of its class, and no element of the list.
-      belowOf = map (
+        defs: merge.evalModuleTree { prefix = loc; } (baseOf type loc name ++ map type.nests.entry defs);
+      # A definition with a function at a class key writes that class. What it says is not asked.
+      classed = map (
         d:
-        d
-        // {
-          value = nestedHold kind (
-            builtins.mapAttrs (
-              k: v:
-              if k == "includes" then overLists (builtins.filter (e: classFunctions.classOf e == null)) v else v
-            ) d.value
-          );
-        }
+        if d.classes == [ ] then
+          d
+        else
+          d
+          // {
+            value =
+              d.value
+              // prelude.genAttrs d.classes (
+                k:
+                merge.mkMerge [
+                  (d.value.${k} or (merge.mkMerge [ ]))
+                  { }
+                ]
+              );
+          }
       );
-      here = evaluated (marked given);
+      belowHere = map (map (taken kind)) below;
+      functionsAt = builtins.listToAttrs (
+        builtins.concatMap (
+          d:
+          map (name: {
+            inherit name;
+            value = null;
+          }) d.classes
+        ) (given ++ builtins.concatLists belowHere)
+      );
+      givenHere = classed given;
+      here = evaluated (marked givenHere);
       # A module that asks for nothing says the same for every entity, and is evaluated once.
       worlds =
         if modules.listens then
-          map (ds: if ds == [ ] then here else evaluated (marked (given ++ belowOf ds))) below
+          map (ds: if ds == [ ] then here else evaluated (marked (givenHere ++ classed ds))) belowHere
         else
           map (_: here) below;
       least = builtins.foldl' classFunctions.strongerOf null;
       # the priority at which an entity's own definitions write `k`
-      belowAt = k: ds: least (map (classFunctions.rankIn k) ds);
+      belowAt = k: ds: least (map (classFunctions.rankIn k) (classed ds));
       survivors =
         k:
         let
@@ -323,7 +421,10 @@ let
             let
               p = if stated w k then w.options.${k}.highestPrio else null;
               rank =
-                if modules.listens then p else classFunctions.strongerOf p (belowAt k (builtins.elemAt below i));
+                if modules.listens then
+                  p
+                else
+                  classFunctions.strongerOf p (belowAt k (builtins.elemAt belowHere i));
             in
             {
               inherit rank;
@@ -386,7 +487,7 @@ let
           (
             k:
             modules.writes k
-            && (modules.listens || k == "includes")
+            && (modules.listens || k == "includes" || functionsAt ? ${k})
             && (plain.options.${k}._type or null) == "option"
           )
           (
@@ -400,7 +501,7 @@ let
             )
           );
       whole = merge.evalModuleTree { prefix = loc; } (
-        baseOf type loc
+        baseOf type loc name
         ++ map (
           d:
           type.nests.entry (
@@ -449,7 +550,7 @@ let
         k:
         let
           without = map (d: d // { value = removeAttrs d.value [ k ]; });
-          values = map (ds: (evaluated (marked (given ++ without (belowOf ds)))).config.${k}) below;
+          values = map (ds: (evaluated (marked (givenHere ++ classed (without ds)))).config.${k}) belowHere;
         in
         agreed (refusal loc k) (builtins.head values) (builtins.tail values);
     in
@@ -480,6 +581,8 @@ let
       meta,
       loc,
       beside,
+      # what the modules are told is its name, where that is not the last of its place
+      name ? prelude.last loc,
     }:
     defs:
     let
@@ -488,22 +591,9 @@ let
       # an aspect's record publishes a key that its reader imports as the modules that set it, one placed in a list as
       # it is written
       asModules = meta ? keyLaws;
-      said = map (d: d.value) defs;
-      # the lists, each with the elements of functions at a class key where the strongest one stands
-      lists = classFunctions.apart said;
-      given = prelude.imap0 (
-        i: d:
-        let
-          list = builtins.elemAt lists.at i;
-        in
-        d
-        // {
-          value = nestedHold kind (removeAttrs d.value [ "includes" ]) // {
-            ${if list == null then null else "includes"} = overLists hold list;
-          };
-        }
-      ) defs;
-      plain = merge.evalModuleTree { prefix = loc; } (baseOf type loc ++ map type.nests.entry given);
+      given = map (taken kind) defs;
+      functions = builtins.concatMap (d: classFunctions.liftedIn (d.value.includes or [ ])) defs;
+      plain = merge.evalModuleTree { prefix = loc; } (baseOf type loc name ++ map type.nests.entry given);
       inherit (plain) options;
 
       besides = together {
@@ -514,11 +604,14 @@ let
           loc
           given
           plain
+          name
           ;
-        below = beside;
+        # a class with a function at its key is asked about where nobody stands below too
+        below = if beside == [ ] then [ [ ] ] else beside;
       };
+      alone = beside == [ ] && builtins.all (d: d.classes == [ ]) given;
       at =
-        if beside == [ ] then
+        if alone then
           k: plain.config.${k}
         else
           k:
@@ -533,7 +626,7 @@ let
         else
           null;
       rankOf =
-        if beside == [ ] then
+        if alone then
           rankHere
         else
           k:
@@ -541,37 +634,23 @@ let
             b = besides k;
           in
           if b == null then rankHere k else b.rank;
-      # Elements of functions at a class key do not lose with a list (lib/class-functions.nix): where a module's list is
-      # the stronger one they follow it. One yields where its class key is forced, and leaves an empty element, so that the
-      # others keep their places.
-      lost =
-        lists.loose != [ ]
-        && (
-          lists.alone
-          || (
-            let
-              p = rankOf "includes";
-            in
-            p != null && p < lists.rank
-          )
-        );
+      # Each function at a class key follows the list, once. One yields where its class key is forced, and leaves an empty
+      # element, so that the others keep their places.
       includes =
-        let
-          l = at "includes";
-        in
-        map (
-          e:
-          let
-            k = if isHeld e then classFunctions.classOf e.fired else null;
-          in
-          if k != null && classFunctions.isForced (rankOf k) then { } else e
-        ) (if lost then l ++ map held lists.loose else l);
+        if functions == [ ] then
+          at "includes"
+        else
+          at "includes"
+          ++ map (
+            e:
+            if classFunctions.isForced (ranksSafely kind rankOf (classFunctions.classOf e)) then { } else held e
+          ) functions;
       # A key whose option the reader declares, or that is read by importing it, keeps the form the firing publishes
       # (README, "Consume a typed channel or facet at its option").
       published =
         k:
         let
-          b = if beside == [ ] then null else besides k;
+          b = if alone then null else besides k;
           o =
             if b == null then
               options.${k} // { stated = stated plain k; }
@@ -604,7 +683,7 @@ let
           (
             k: x:
             if k == "includes" then
-              map release includes
+              map (release { inherit modules vocab; }) includes
             else if k == "meta" && !asModules then
               removeAttrs x [
                 "loc"
@@ -644,7 +723,8 @@ let
           );
     in
     {
-      inherit entry rankOf;
+      inherit entry;
+      rankOf = ranksSafely kind rankOf;
       lifted = map (e: if isHeld e then classFunctions.classOf e.fired else null) includes;
     };
   # WHAT THE MODULES WRITE INTO AN ASPECT THAT STANDS FOR SEVERAL ENTITIES AND NOT FOR THE READER ITSELF: once, whoever
@@ -658,15 +738,17 @@ let
     }:
     each:
     let
+      name = prelude.last loc;
       kind = modules.kindAt vocab;
       type = modules.typeAt vocab;
-      alone = merge.evalModuleTree { prefix = loc; } (baseOf type loc);
+      alone = merge.evalModuleTree { prefix = loc; } (baseOf type loc name);
       besides = together {
         inherit
           modules
           type
           kind
           loc
+          name
           ;
         given = [ ];
         below = each;
@@ -709,7 +791,7 @@ let
           (
             k: _:
             if k == "includes" then
-              map release (at k).value
+              map (release { inherit modules vocab; }) (at k).value
             else if kind k == "typed" || kind k == "module" then
               publishedOf k
             else
@@ -725,7 +807,7 @@ let
               "meta"
             ]
           );
-      rankOf = k: (at k).rank;
+      rankOf = ranksSafely kind (k: (at k).rank);
     };
 in
 {
