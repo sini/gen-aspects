@@ -2034,6 +2034,10 @@ rec {
   # `<iid>/includes/<i>`, recursively, an identifier and no mint (identity design §3; 7gp66 OQ4 (b′)).
   # A named value's `target` is its class, keyed by its own sighting (`classing`). Partially applied to
   # `cnf`, `aspects` and `instances`, the registry and the per-vertex indexes are built once.
+  #
+  # `siteModeDoor name body`: a cnf door that gen-delivery can ask for the copies as well, by a mark on what it hands. The
+  # mark is no key of a cnf and is gone before one is made. `true` gives each include of an edited copy its element and
+  # sites, `"cuts"` its refusal, and a door without the mark says nothing of copies.
   siteModeDoor =
     name: body:
     let
@@ -2042,11 +2046,11 @@ rec {
     public
     // {
       __functor =
-        _: cnf:
-        if builtins.isAttrs cnf && cnf ? __suppliedSites then
-          cnfDoor prelude name (body cnf.__suppliedSites) (removeAttrs cnf [ "__suppliedSites" ])
+        _: handed:
+        if builtins.isAttrs handed && handed ? __suppliedSites then
+          cnfDoor prelude name (body handed.__suppliedSites) (removeAttrs handed [ "__suppliedSites" ])
         else
-          public cnf;
+          public handed;
     };
 
   includeSitesOfInstance = siteModeDoor "gen-aspects.includeSitesOfInstance" (
