@@ -3924,6 +3924,14 @@ in
               nixos = genMerge.mkIf (name == "x") { marks = [ "M" ]; };
             }
           )
+          (
+            { name, config, ... }:
+            {
+              nixos = genMerge.mkIf (name == "v" || name == "c" || name == "e") {
+                marks = [ config.description ];
+              };
+            }
+          )
         ];
       };
       user = n: aspects.guard (aspects.pred.has "user") { nixos.marks = [ n ]; };
@@ -3941,9 +3949,36 @@ in
             }
             { config.aspects.z.nixos.marks = [ "z" ]; }
             {
+              config.aspects.e = aspects.guard (aspects.pred.has "user") {
+                description = t.concat [
+                  (t.lit "for ")
+                  (t.readCtx "user" [ ])
+                ];
+              };
+            }
+            { config.aspects.v.nixos.marks = [ "p" ]; }
+            {
+              config.aspects.c = {
+                description = "A";
+                nixos.marks = [ "p" ];
+              };
+            }
+            { config.aspects.c = aspects.guard (aspects.pred.has "user") { description = "B"; }; }
+            {
+              config.aspects.v = aspects.guard (aspects.pred.has "user") {
+                description = t.concat [
+                  (t.lit "for ")
+                  (t.readCtx "user" [ ])
+                ];
+              };
+            }
+            {
               config.aspects.w.includes = [
                 "x"
                 "y"
+                "v"
+                "c"
+                "e"
               ];
             }
           ];
@@ -3960,10 +3995,12 @@ in
             suppliers = {
               ${entity "h1"}.host = "h1";
               ${entity "u1"}.user = "u1";
+              ${entity "u2"}.user = "u2";
             };
             containment = {
               h1 = rec0 null "host" "h1";
               u1 = rec0 "h1" "user" "u1";
+              u2 = rec0 "h1" "user" "u2";
             };
             cuts = { };
           }
@@ -3975,6 +4012,24 @@ in
           };
     in
     {
+      # one definition holds at the host, and the module asks for what each user's says (lib/module-fold.nix `together`)
+      test-what-differs-between-two-users-beside-the-host-s =
+        thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.v)
+          (
+            exactly "gen-aspects: aspect `v`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity."
+          );
+      # two values of one priority conflict, as they do in a plain aspect, and it is said in the same words
+      test-a-conflict-with-the-user-s-definition-is-the-conflict =
+        thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.c)
+          (
+            exactly "gen-merge: the option `c.description' has conflicting definitions:\n- In `<unknown-file> (a definition of this aspect)': \"B\"\n- In `<unknown-file> (a definition of this aspect)': \"A\""
+          );
+      # one function for two users and nothing held at the host
+      test-what-differs-between-two-users =
+        thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.e)
+          (
+            exactly "gen-aspects: aspect `e`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity."
+          );
       test-the-reach-refuses-by-name = thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.x) (
         exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."
       );

@@ -93,6 +93,7 @@ let
       oneAt
       mintAspectId
       ;
+    inherit (types) moduleAccount;
   };
   instanceModule = import ./instance.nix {
     inherit
