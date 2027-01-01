@@ -65,18 +65,23 @@ let
 
   # A plain fragment has no static node to own its written functions (vy2fy).
   carrierPart =
-    e:
-    if types.isTypedAspect e && e ? includes && types.isContentCopy e then
-      e // { includes = map carrierPart e.includes; }
+    retained: e:
+    if !retained && types.isTypedAspect e && e ? includes && types.isContentCopy e then
+      e // { includes = map (carrierPart false) e.includes; }
     else if
       builtins.isAttrs e
-      && e ? __mint
       && !(e ? __part)
       && !(e ? fragments)
+      && (
+        if retained then
+          e ? writtenAtClassKey && !(e ? __mint)
+        else
+          e ? __mint
+          && builtins.isList (e.meta.loc or null)
+          && e.meta.loc != [ ]
+          && !(types.isNamedGuardValue e)
+      )
       && (e.__guard or false) == true
-      && builtins.isList (e.meta.loc or null)
-      && e.meta.loc != [ ]
-      && !(types.isNamedGuardValue e)
       && (e.body.__bodyTerm or null) == "Ref"
       && builtins.isString (e.body.id or null)
       && GT.isDoorId e.body.id
@@ -116,9 +121,26 @@ let
                 // {
                   includes =
                     let
-                      l = f.body.includes;
+                      # A partial merge keeps the raw class functions beside the typed list at its own priority.
+                      prepare =
+                        l:
+                        if builtins.isList l then
+                          map (carrierPart false) l
+                        else if l._type == "merge" then
+                          if l ? __lift then
+                            l
+                            // {
+                              contents = [
+                                (builtins.head l.contents)
+                                (map (carrierPart true) (builtins.elemAt l.contents 1))
+                              ];
+                            }
+                          else
+                            l // { contents = map prepare l.contents; }
+                        else
+                          l // { content = map (carrierPart false) l.content; };
                     in
-                    if builtins.isList l then map carrierPart l else l // { content = map carrierPart l.content; };
+                    prepare f.body.includes;
                 }
               else
                 f.body;
