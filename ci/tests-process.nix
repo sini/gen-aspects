@@ -1112,6 +1112,31 @@
             [ "$d1" = "$p" ] || die guard-plain "$shape: moved: $d1 thunks over 8 aspects, pinned at $p"
           done
 
+          # One more aspect with a definition of the host and one of the user, included by every user, costs the same for
+          # each user, however many there are: from 64 to 128 at most 1.02x what it costs from 32 to 64. RED where each
+          # user is looked for among all of them (`entityBelow`).
+          definitionsFor() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=${./fixtures}/process-definitions-for-whom.nix evalArm definitions-for-whom "$1:$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            # every user's `who`, and of each aspect the host's part once and a part for each user
+            [ "$rc" = 0 ] && [ "$val" = $(($2 + $1 * ($2 + 1))) ] \
+              || die definitions-for-whom "$1 aspects, $2 users: exit $rc, $val instances, $(cat "$TMPDIR/err")"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die definitions-for-whom "$1 aspects, $2 users: could not measure, no nrThunks in the statistics"
+          }
+          dws=""
+          for k in 32 64 128; do
+            definitionsFor 1 "$k"; dw=$thunks
+            definitionsFor 2 "$k"; dws="$dws $((thunks - dw))"
+          done
+          read -r d32 d64 d128 <<<"$dws"
+          echo "definitions-for-whom: one more aspect costs $(((d64 - d32) / 32)) thunks for each user from 32 to 64, $(((d128 - d64) / 64)) from 64 to 128"
+          [ "$d64" -gt "$d32" ] || die definitions-for-whom "could not measure: 32 more users cost nothing"
+          [ $((100 * (d128 - d64))) -le $((102 * 2 * (d64 - d32))) ] \
+            || die definitions-for-whom "the cost for a user grows with the users: $((d64 - d32)) thunks for 32 more at 32, $((d128 - d64)) for 64 more at 64"
+
           # What a function in a static list would bring on ways that are not the scope's own is asked once for each
           # set of cuts, not for each way. What 24 more links below it cost: with 16 ways of one set at most 1.1x what
           # they cost with 1, where a question for each way reads 1.6x; and with a set for each way, from 16 to 32 ways
@@ -1141,9 +1166,9 @@
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
-          # and 10 for the ways to one function (2 chains at 5 counts of ways).
-          [ "$ran" = "417" ] || die runner "expected 417 evaluations, ran $ran"
-          echo "tests-process: 64 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`.
+          [ "$ran" = "423" ] || die runner "expected 423 evaluations, ran $ran"
+          echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

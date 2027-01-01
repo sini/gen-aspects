@@ -1772,6 +1772,16 @@ let
         in
         q: if q ? keep then partial q.keep else entire
       ) core.walkNodeData;
+      # Of each scope, its descendants by the identity of the entity that each one is.
+      entityBelow = builtins.mapAttrs (
+        _: s:
+        builtins.listToAttrs (
+          map (d: {
+            name = d.sources.${builtins.head d.levels};
+            value = d;
+          }) s.descendants
+        )
+      ) sc;
       partsAt =
         n: s: a:
         let
@@ -1829,14 +1839,11 @@ let
               is = byTaken.${key};
               ks = builtins.fromJSON key;
               k = builtins.head ks;
-              below = builtins.filter (
-                d: builtins.head d.levels == k && d.sources.${k} == open.${k}
-              ) sc.${n}.descendants;
               t =
                 if ks == [ ] then
                   sc.${n}
-                else if builtins.tail ks == [ ] && below != [ ] then
-                  builtins.head below
+                else if builtins.tail ks == [ ] && entityBelow.${n} ? ${open.${k}} then
+                  entityBelow.${n}.${open.${k}}
                 else
                   s;
               atNode = heldAt sc.${n} all;
