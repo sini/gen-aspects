@@ -87,6 +87,7 @@ let
       ;
     inherit (types)
       GT
+      carrierPart
       classContentType
       orEmpty
       kindOf

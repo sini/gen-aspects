@@ -1747,6 +1747,33 @@ let
     && v ? __mint
     && builtins.isList ((v.meta or { }).loc or null)
     && !(builtins.elem "includes" (builtins.tail v.meta.loc));
+  # A plain fragment has no static node to own its written functions (vy2fy).
+  carrierPart =
+    e:
+    if isTypedAspect e && e ? includes && isContentCopy e then
+      e // { includes = map carrierPart e.includes; }
+    else if
+      builtins.isAttrs e
+      && e ? __mint
+      && !(e ? __part)
+      && !(e ? fragments)
+      && (e.__guard or false) == true
+      && builtins.isList (e.meta.loc or null)
+      && e.meta.loc != [ ]
+      && !(isNamedGuardValue e)
+      && (e.body.__bodyTerm or null) == "Ref"
+      && builtins.isString (e.body.id or null)
+      && GT.isDoorId e.body.id
+    then
+      e
+      // {
+        __part = {
+          guard = e;
+          scope = { };
+        };
+      }
+    else
+      e;
   includesElemTypeOver =
     keyLaws: cnf: alternatives:
     let
@@ -2678,6 +2705,7 @@ in
     includesDefault
     namedSegment
     isTypedAspect
+    carrierPart
     GT
     classContentType
     kindOf

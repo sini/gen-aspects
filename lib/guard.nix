@@ -9,6 +9,7 @@
   merge,
   T,
   GT,
+  carrierPart,
   classContentType,
   kindOf,
   oneAt,
@@ -87,7 +88,18 @@ let
           GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
         else
           {
-            value = f.body;
+            value =
+              if args ? instance && f.coerced or false && f.body ? includes then
+                f.body
+                // {
+                  includes =
+                    let
+                      l = f.body.includes;
+                    in
+                    if builtins.isList l then map carrierPart l else l // { content = map carrierPart l.content; };
+                }
+              else
+                f.body;
             inherit (args) scope;
           };
       # `{ value; scope; }`: the firing's value, and its instantiation scope (lib/guard-term.nix
