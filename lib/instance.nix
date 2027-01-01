@@ -1472,6 +1472,7 @@ let
             handedOn
             build
             ;
+          inherit (s) at;
           selected = shared (GT.derivedReads cnf (
             if cnf.nodeKinds == null then suppliedNames.names else { }
           ) value) build;
@@ -1517,7 +1518,25 @@ let
               t
               meet
             ] reaches meet;
-            mints = standing meet (
+            # A class lifted from inline content belongs to its own aspect.
+            mints =
+              if holder ? blocks && isClass && builtins.tail s.at == [ ] then
+                map (
+                  p:
+                  p
+                  // {
+                    entry = p.entry // {
+                      ${value.writtenAtClassKey} =
+                        if holder.blocks value.writtenAtClassKey (meet.sources // p.fired.t.sources) then
+                          null
+                        else
+                          p.entry.${value.writtenAtClassKey};
+                    };
+                  }
+                ) ordinary
+              else
+                ordinary;
+            ordinary = standing meet (
               if holdsHere t then
                 [ (made t) ]
               else if isClass then
@@ -1651,9 +1670,9 @@ let
             p = partsAt n s target;
             ms =
               if cutting then
-                cut.agreed (target.key or target) (rivals local target p)
+                cut.agreed (target.key or target) (rivals local target p s)
               else
-                rivals local target p;
+                rivals local target p s;
           in
           ms
           ++ prelude.optional (p.heldByNone && !modulesInert && !(demanded.open s target)) (
@@ -2260,7 +2279,7 @@ let
       # Classes share a receiving module evaluation. Lists compete only along
       # the receiver's own chain. A class copy with absent arguments has no list.
       rivals =
-        local: a: ps:
+        local: a: ps: s:
         let
           qs = ps.parts;
           mint =
@@ -2389,6 +2408,23 @@ let
           if builtins.all plainly minted then
             map ranked minted
           else
+            let
+              otherRivals = builtins.groupBy (
+                x: if x.q.t ? levels then x.q.t.sources.${builtins.head x.q.t.levels} else ""
+              ) (builtins.filter (x: x.q ? absent || !(x.q.t ? levels)) minted);
+              blocks =
+                k: sources:
+                let
+                  wins = y: isForced (y.m.ranks k) && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources;
+                in
+                isForced against.${k}
+                && (
+                  builtins.any wins (otherRivals."" or [ ])
+                  || builtins.any (
+                    src: builtins.any wins (placed.${src} or [ ]) || builtins.any wins (otherRivals.${src} or [ ])
+                  ) (builtins.attrValues sources)
+                );
+            in
             builtins.concatMap (
               x:
               if plainly x then
@@ -2399,21 +2435,17 @@ let
                 let
                   m = ranked x;
                   lost = m.barred or false || m ? minted.unlisted;
-                  speak =
-                    if ps.asOccurrence || !(x.q.t ? levels) then
-                      minted
-                    else
-                      [ x ]
-                      ++ prelude.optional ps.heldHere here
-                      ++ builtins.concatMap (k: placed.${x.q.t.sources.${k}} or [ ]) (
-                        builtins.filter (k: !(ps.bound ? ${k})) (builtins.tail x.q.t.levels)
-                      );
-                  kept = map (k: if k == null then !lost else !(builtins.any (y: isForced (y.m.ranks k)) speak)) (
-                    x.m.ranks null
-                  );
+                  lifts = x.m.ranks null;
+                  forced = k: k != null && isForced against.${k};
+                  contested = builtins.any forced lifts;
+                  asks = if ps.asOccurrence then s.sources // x.q.t.sources else x.q.t.sources;
+                  kept = map (k: if k == null then !lost else !(blocks k asks)) lifts;
+                  withDecision = v: if contested then v // { inherit blocks; } else v;
                 in
-                if !lost && builtins.all (l: l) kept then
+                if !lost && !contested then
                   [ m ]
+                else if !lost && builtins.all (l: l) kept then
+                  [ (withDecision m) ]
                 else
                   [
                     (
@@ -2429,7 +2461,7 @@ let
                         barePart x.q
                     )
                   ]
-                  ++ prelude.optional (builtins.any (l: l) kept) (liftedPart a kept x.m)
+                  ++ prelude.optional (builtins.any (l: l) kept) (withDecision (liftedPart a kept x.m))
             ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
       # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands
@@ -2896,7 +2928,9 @@ let
                 };
               };
             in
-            innerAt local holder (if m ? carry then meet else m.fired.t) meet;
+            innerAt local (if m ? blocks then holder // { inherit (m) blocks; } else holder) (
+              if m ? carry then meet else m.fired.t
+            ) meet;
           heldAt =
             st: n:
             let
