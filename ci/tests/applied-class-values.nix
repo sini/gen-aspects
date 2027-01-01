@@ -1,10 +1,8 @@
 # THE MINT PLACES AND LABELS AN APPLIED ENTRY'S CLASS VALUES IN PLACE (den-hoag-ciixa, arm R).
 #
 # `instanceOf`'s `entry` is the fired body with each class value (its own class keys, and those of its
-# key-less unnamed plain inline elements) passed through `labelEntry`: a class-ROOT `mkIf` is discharged
-# where the static class option discharges it, and the value takes the static fold's source label in
-# place, with no import level added. Nothing else moves: `mkOverride`, `mkOrder` and `mkMerge` stay at
-# the root for the terminal to rank, as at base.
+# key-less unnamed plain inline elements) passed through `labelEntry`. Class properties are local to
+# the aspect. Properties inside the resulting module are for the terminal.
 #
 # Every cell reads the class values the mint publishes on BOTH terminals the library is consumed by,
 # gen-merge `evalModuleTree` and nixpkgs `evalModules`, laid out member by member the way a delivery
@@ -70,6 +68,14 @@ let
     dLiftN = lift (x: x) (own "own");
     # precedence (spec C4)
     dForce.classOne = M.mkForce (own "own");
+    dWrapped.classOne = M.mkOrder 100 (M.mkForce (M.mkIf true (own "own")));
+    dInline.includes = [ { classOne = M.mkDefault (own "own"); } ];
+    dDisabled.classOne = M.mkForce (M.mkIf false (throw "disabled class"));
+    dLocal.classOne = M.mkMerge [
+      (M.mkForce (own "own"))
+      (M.mkDefault { l = throw "losing class"; })
+    ];
+    dReturned.classOne = { pkgs, ... }: M.mkForce (own "own");
     dDef.classOne = M.mkDefault (own "own");
     dInner.classOne.l = M.mkForce [ "own" ];
     dIfF.classOne = M.mkIf false (own "own");
@@ -369,54 +375,62 @@ in
         };
     };
 
-  # C4: precedence equals base, on both terminals. An applied whole-value `mkForce` forces the option,
-  # `mkDefault` is defaulted out, an inner priority is the terminal's, and a class-root `mkIf false` is
-  # absent. `base` is the same layout over the body as authored (base's `entry`). RED a fold that
-  # consumes the override at the mint (fix A's precedence move): DF and DD read both definitions.
+  # A class priority ranks this aspect's definitions. Only an inner priority can drop another aspect's mark.
   flake.tests.applied-class-values.test-precedence-equals-base =
     let
-      hs = {
-        DF = [
+      at =
+        term: of: n:
+        sorted (
+          read term of "l" [
+            n
+            "shared"
+          ]
+        );
+      rows = term: {
+        applied = lib.genAttrs [
           "dForce"
-          "shared"
-        ];
-        DD = [
           "dDef"
-          "shared"
-        ];
-        DI = [
           "dInner"
-          "shared"
-        ];
-        DIF = [
           "dIfF"
-          "shared"
-        ];
+          "dWrapped"
+          "dInline"
+          "dDisabled"
+          "dLocal"
+          "dReturned"
+        ] (at term appliedOf);
+        raw = lib.genAttrs [ "dForce" "dDef" ] (at term baseOf);
       };
-      at = term: of: lib.mapAttrs (_: read term of "l") hs;
+      both = [
+        "own"
+        "shared"
+      ];
+      expected = {
+        applied = {
+          dForce = both;
+          dDef = both;
+          dInner = [ "own" ];
+          dIfF = [ "shared" ];
+          dWrapped = both;
+          dInline = both;
+          dDisabled = [ "shared" ];
+          dLocal = both;
+          dReturned = [ "own" ];
+        };
+        raw = {
+          dForce = [ "own" ];
+          dDef = [ "shared" ];
+        };
+      };
     in
     {
       expr = {
-        gm = at gm appliedOf;
-        np = at np appliedOf;
-        gmBase = at gm baseOf;
-        npBase = at np baseOf;
+        gm = rows gm;
+        np = rows np;
       };
-      expected =
-        let
-          v = {
-            DF = [ "own" ];
-            DD = [ "shared" ];
-            DI = [ "own" ];
-            DIF = [ "shared" ];
-          };
-        in
-        {
-          gm = v;
-          np = v;
-          gmBase = v;
-          npBase = v;
-        };
+      expected = {
+        gm = expected;
+        np = expected;
+      };
     };
 
   # C5: order equals base, as LISTS, on both terminals: a member with an inline element, either side of a
@@ -612,10 +626,7 @@ in
       };
     };
 
-  # The published class-value shape (gate P-4): a plain attrset gains `_file`; a lambda becomes a functor
-  # (no longer `isFunction`) keeping its formals; a root `mkOverride` becomes `{ _file; config }`; a root
-  # `mkOrder` or `mkMerge` and an authored `_file` are as authored; a class-root `mkIf false` is null.
-  # RED (base): the authored values; a planted extra attribute on every attrset value: `plain` keys.
+  # A merged class takes the option label once, just as a static class does.
   flake.tests.applied-class-values.test-the-published-class-value-shape =
     let
       e = n: (instance n).entry.classOne;
@@ -626,10 +637,9 @@ in
         inline = builtins.attrNames (builtins.head (instance "dWith").entry.includes).classOne;
         fnIsFunction = builtins.isFunction (e "dFn");
         fnArgs = lib.functionArgs (e "dFn");
-        override = builtins.attrNames (e "dForce");
-        overrideConfig = (e "dForce").config._type;
-        order = (e "dOrd") == bodies.dOrd.classOne;
-        merge = (e "dMerge") == bodies.dMerge.classOne;
+        override = e "dForce";
+        order = e "dOrd";
+        merge = (builtins.head ((e "dMerge").imports or [ { _file = null; } ]))._file;
         authored = (e "dOwnFile") == bodies.dOwnFile.classOne;
         ifFalse = e "dIfF";
       };
@@ -646,13 +656,13 @@ in
         fnArgs = {
           pkgs = false;
         };
-        override = [
-          "_file"
-          "config"
-        ];
-        overrideConfig = "override";
-        order = true;
-        merge = true;
+        override = own "own" // {
+          _file = "${file}, via option dForce.classOne";
+        };
+        order = own "ord" // {
+          _file = "${file}, via option dOrd.classOne";
+        };
+        merge = "${file}, via option dMerge.classOne";
         authored = true;
         ifFalse = null;
       };
