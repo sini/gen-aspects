@@ -72,7 +72,6 @@
   GT,
   T,
   factsModule,
-  aspectId,
   types,
 }:
 let
@@ -836,8 +835,8 @@ let
       # A guard record or carrier: the shapes `instanceOf` mints.
       mintable = v: (v.__guard or false) == true;
       termGuard = v: (v.__guard or false) == true && v ? condition;
-      walkIds = builtins.mapAttrs (_: aspectId origin) core.walkNodeData;
-      aspectIdOf = builtins.mapAttrs (_: aspectId origin) nodeData;
+      walkIds = builtins.mapAttrs (_: types.aspectId origin) core.walkNodeData;
+      aspectIdOf = builtins.mapAttrs (_: types.aspectId origin) nodeData;
 
       localsWith =
         keyed: sites:
@@ -1691,7 +1690,7 @@ let
                 classMint a (if placed then { placed = true; } else { }) (
                   q
                   // {
-                    id = if placed then aspectId origin value else walkIds.${a} or aspectIdOf.${a};
+                    id = if placed then types.aspectId origin value else walkIds.${a} or aspectIdOf.${a};
                     inherit value;
                     class = value.writtenAtClassKey;
                     reader = n;
@@ -2569,7 +2568,7 @@ let
           else
             let
               g = x.guard;
-              id = aspectId origin g;
+              id = types.aspectId origin g;
               select = shared (GT.derivedReads cnf (
                 if cnf.nodeKinds == null then suppliedNames.names else { }
               ) g) (mintPart x.key { placed = true; } id g);
@@ -3134,7 +3133,7 @@ let
                 if !local then
                   set (builtins.attrValues aspectIdOf)
                 else
-                  set (map (m: aspectId origin m.fired.value) (builtins.attrValues f.seen))
+                  set (map (m: types.aspectId origin m.fired.value) (builtins.attrValues f.seen))
                   // set (builtins.attrValues aspectIdOf);
               # `aspectId` mints under the one kind `aspect`, so a source minted under any other kind is
               # no node id, and `own`, which forces every node's id, is read only for an `aspect` source.
@@ -3149,7 +3148,7 @@ let
               f
             else
               throw "${rdoor}: aspect `${
-                if local then aspectId origin m.fired.value else aspectIdOf.${m.aspect}
+                if local then types.aspectId origin m.fired.value else aspectIdOf.${m.aspect}
               }` was handed, for formal(s) ${names (map (k: "`${k}`") ks)}, the identity of a node of this relation's own graph, which supplies no argument; hand the identity of the entity or argument binding that supplied it. An instance's reaching node is an edge, never a formal's source.";
         in
         final;
