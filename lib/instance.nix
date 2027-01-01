@@ -65,17 +65,25 @@
 # cost K outer applications where the scope costs none.
 {
   prelude,
+  merge,
   cnfDoor,
-  hashIdentity,
-  guardVocabOf,
+  identity,
+  guardModule,
   GT,
   T,
-  graphCore,
+  factsModule,
   aspectId,
-  classValues,
-  aspectType,
+  types,
 }:
 let
+  classValues = import ./class-values.nix {
+    inherit
+      prelude
+      merge
+      identity
+      types
+      ;
+  };
   inherit (import ./walk.nix) isGuardLeaf;
   # a definition that outranks what is written without a priority (lib/class-functions.nix)
   isForced = p: p != null && p < 100;
@@ -114,7 +122,7 @@ let
   mint =
     shared: cnf: supplied:
     let
-      inherit (guardVocabOf cnf) applyGuardScopedCore;
+      inherit (guardModule.guardVocabOf cnf) applyGuardScopedCore;
       labelled = classValues.labelEntry cnf (shared != null);
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
@@ -1048,14 +1056,7 @@ let
             besideOthers = builtins.elem true (
               prelude.imap0 (n: s: s.kind == "content" && !(builtins.elemAt kept n)) whole
             );
-            id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
-              l:
-              {
-                aspect = "${i.id}/lifted/${builtins.toJSON kept}";
-                inherit (i) formals;
-              }
-              .${l}
-            );
+            id = classValues.instanceId "${i.id}/lifted/${builtins.toJSON kept}" i.formals;
           }
         ) m.tuple (core.instanceSites a entry) true { inherit (m.fired) t value loc; }
         // {
@@ -1132,7 +1133,7 @@ let
               t.sources
               // prelude.genAttrs absent (
                 argument:
-                hashIdentity "absent-argument" [ "argument" "node" "position" ] (
+                identity.hashIdentity "absent-argument" [ "argument" "node" "position" ] (
                   l:
                   {
                     inherit argument;
@@ -2037,7 +2038,8 @@ let
       # (a function, a path, a float), is asked alone.
       mergedWith =
         a: vs:
-        (aspectType cnf).merge ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
+        (types.aspectType cnf).merge
+          ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
           (
             map (value: {
               file = (core.walkNodeData.${a} or nodeData.${a}).meta.file or "<unknown-file>";
@@ -2059,7 +2061,7 @@ let
         in
         if k == "includes" then
           builtins.length (if v == null then [ ] else v)
-        else if classValues.hasClassContent v then
+        else if types.hasClassContent v then
           builtins.length (v.imports or [ v ])
         else
           0;
@@ -2211,16 +2213,7 @@ let
           );
           m = rec {
             formals = prelude.genAttrs received (k: s.sources.${k});
-            id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
-              l:
-              {
-                aspect = "${
-                  (walkIds.${a} or aspectIdOf.${a})
-                }/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}";
-                inherit formals;
-              }
-              .${l}
-            );
+            id = classValues.instanceId "${(walkIds.${a} or aspectIdOf.${a})}/unheld/${builtins.hashString "sha256" (builtins.toJSON s.sources)}" formals;
           };
           refusal = throw (unheldRefusal ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ a ]));
           residual = {
@@ -3567,6 +3560,7 @@ let
     };
 in
 {
+  inherit classValues;
   instanceOf = cnfDoor prelude "gen-aspects.instanceOf" (
     cnf:
     let
@@ -3795,7 +3789,7 @@ in
   instancesFor = cnfDoor prelude "gen-aspects.instancesFor" (
     cnf: aspects:
     let
-      core = graphCore cnf aspects;
+      core = factsModule.graphCore cnf aspects;
     in
     instancesForRecord (
       {

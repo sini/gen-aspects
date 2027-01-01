@@ -74,9 +74,9 @@ let
       includesDefault
       namedSegment
       keyCategory
+      hasClassContent
       GT
       ;
-    hasClassContent = types.classValues.hasClassContent;
   };
   guardModule = import ./guard.nix {
     inherit
@@ -95,16 +95,17 @@ let
       ;
   };
   instanceModule = import ./instance.nix {
-    inherit prelude cnfDoor T;
-    inherit (identity) hashIdentity;
-    inherit (guardModule) guardVocabOf;
-    inherit (types) GT;
-    inherit (factsModule) graphCore;
-    inherit (types)
-      aspectId
-      classValues
-      aspectType
+    inherit
+      prelude
+      merge
+      cnfDoor
+      T
+      types
+      identity
+      guardModule
+      factsModule
       ;
+    inherit (types) GT aspectId;
   };
   schemaModule = import ./schema.nix {
     inherit prelude merge cnfDoor;
@@ -149,15 +150,15 @@ in
     # `keyCategory cnf k == "class" && hasClassContent entry.${k}`. Both of its clauses are
     # load-bearing — it also excludes the FABRICATED EMPTY deferredModule this library never emits but
     # a directly-supplied registry can — and it answers "was this key given a defining module", never
-    # "does that module carry non-vacuous fields", which would force the deferred body. See lib/class-values.nix.
+    # "does that module carry non-vacuous fields", which would force the deferred body. See lib/types.nix.
     # `classContentsOf inList classes entry` asks it of an applied entry's classes, and beside it what a class
-    # priority says there, for the deliverer that ranks the instances of one aspect (gen-delivery).
+    # priority says there, for the deliverer that ranks the instances of one aspect (gen-delivery, lib/class-values.nix).
     structuralKeys
     keyCategory
+    hasClassContent
     ;
-  # two fields and no `inherit (…)`, which would cost every load a thunk for the record
-  hasClassContent = types.classValues.hasClassContent;
-  classContentsOf = types.classValues.classContentsOf;
+  # A function of its own, so that a load does not open lib/class-values.nix.
+  classContentsOf = inList: instanceModule.classValues.classContentsOf inList;
   # `instanceOf cnf { scope ? { }; } { aspect; context; sources; } value` → `{ id; entry; formals; scope; }` — the instance
   # mint: a guard record or carrier applied to a context is a node of its own, identified by
   # its aspect and by the sources of the keys it receives there (0cmbt spec §2.5). See lib/instance.nix.

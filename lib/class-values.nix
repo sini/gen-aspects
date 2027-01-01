@@ -1,48 +1,13 @@
-# WHAT A CLASS VALUE HOLDS: whether it is content (`hasClassContent`), what is left of it once a priority on the whole
-# class has ended, and how an applied entry's are settled and labelled (`labelEntry`).
+# WHAT A CLASS VALUE HOLDS once a priority on the whole class has ended: how an applied entry's values are settled and
+# labelled (`labelEntry`), and what a deliverer reads of them (`classContentsOf`).
 {
   prelude,
   merge,
-  hashIdentity,
-  keyCategory,
-  classContentType,
+  identity,
+  types,
 }:
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
-  # hasClassContent v : does this class VALUE carry a definition. The has-content fact `classOptions`
-  # below makes representable, NAMED here so a consumer composes with it instead of re-deriving it
-  # privately — ADR-0012 clause 2: every derived view has a name and a defining query at its source,
-  # or it is not a view. The companion of `keyCategory`, and deliberately the same thin shape: a key
-  # is a class WITH content when `keyCategory cnf k == "class" && hasClassContent entry.${k}`, two
-  # composable primitives rather than one composite that also takes the cnf and the entry.
-  #
-  # BOTH CLAUSES ARE LOAD-BEARING, and the second is not incidental to the first.
-  #   `v != null` is this library's own representation of absence (`classOptions`, below).
-  #   The attrset arm is the FABRICATED EMPTY deferredModule — a module carrying nothing, the state
-  #   ADR-0028's Rider hazard turns on. This library never PRODUCES it (that is the whole point of
-  #   the `null` default), but the predicate is exported, so it answers for values it did not build:
-  #   a registry handed in directly, or another representation of emptiness arriving from a
-  #   framework. A consumer that realizes on the mere DECLARATION is the defect, whichever way the
-  #   emptiness was spelled, so the exported predicate excludes both spellings rather than only the
-  #   one this library happens to emit. The test is on the WHOLE key set, not on `imports` alone, so
-  #   a module carrying a definition beside an empty `imports` still counts as content.
-  #
-  # DOMAIN: class VALUES only. An undeclared key never reaches here — it falls through to the
-  # freeform fallback and becomes a nested aspect (it has a `name`), a different node kind entirely.
-  #
-  # WHAT IT DOES NOT ANSWER: whether the merged module carries non-vacuous FIELDS. A class declared
-  # with an empty def (`aspects.x.classKey = { }`) reads `true`, identically to real content, because
-  # the deferredModule merge wraps any non-null def into a one-entry `imports` list regardless of
-  # that def's own contents. Telling those two apart would mean forcing the deferred body, which is
-  # exactly the invariant `test-inspection-does-not-force-class-body` holds. The question this
-  # predicate answers is "was this class key given a defining module", and that is the question a
-  # delivery projection needs.
-  #
-  # LAZINESS: forces the value's own outermost tag, its top-level key set, and (on the fabricated
-  # shape alone) one list's spine. Never the deferred body.
-  hasClassContent =
-    v: v != null && !(builtins.isAttrs v && builtins.attrNames v == [ "imports" ] && v.imports == [ ]);
-
   # A PRIORITY ON A WHOLE CLASS RANKS WHAT ONE ASPECT SAYS OF THE CLASS, and ends there. The values below are settled here;
   # instances of one aspect meet only at a receiver, so there its deliverer ranks them (`classContentsOf`).
   #
@@ -61,7 +26,7 @@ let
   asModule = v: if v ? _type && v._type == "merge" then { config = v; } else v;
   foldClass =
     at: file: value:
-    merge.mergeDefs at classContentType [ { inherit file value; } ];
+    merge.mergeDefs at types.classContentType [ { inherit file value; } ];
 
   # classContentsOf inList classes entry : what a deliverer reads of an applied entry, for each of `classes` that it
   # has. True or false as `hasClassContent`, and for a class value that says a priority this record:
@@ -115,7 +80,7 @@ let
   labelEntry =
     cnf: published:
     let
-      category = keyCategory cnf;
+      laws = types.keyLawsOf cnf;
       # named content is identified by its value (its sightings join by structure), so it is left
       # as authored: a label would split one class into one per labelled site
       plain =
@@ -212,7 +177,7 @@ let
       go =
         aspect: loc: file: e:
         let
-          cls = builtins.filter (k: category k == "class") (builtins.attrNames e);
+          cls = builtins.filter (k: laws.${k} or null == "class") (builtins.attrNames e);
           inc = e.includes;
         in
         if cls == [ ] && !(e ? includes) then
@@ -266,11 +231,12 @@ let
   # The identity of an instance: the aspect, or the place in a holder, and the sources of what it was applied to.
   instanceId =
     aspect: formals:
-    hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
+    identity.hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+      l: { inherit aspect formals; }.${l}
+    );
 in
 {
   inherit
-    hasClassContent
     classContentsOf
     instanceId
     labelEntry

@@ -1092,7 +1092,7 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:28328 one-guard:9392 two-guards:17728 beside:11320 beside-nested:11984; do
+          for pin in no-guard:28328 one-guard:9360 two-guards:17696 beside:11288 beside-nested:11952; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
