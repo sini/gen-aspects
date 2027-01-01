@@ -213,10 +213,19 @@ let
         # the fired body with each class value placed and labelled in place (`labelEntry`): a class-root
         # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
         # import level added. Identity (`id`) reads none of it.
-        entry = labelled {
-          loc = value.meta.loc or [ "<instance>" ];
-          file = value.meta.file or "<unknown-file>";
-        } fired.value;
+        entry =
+          if cnf.closedKeys then
+            (import ./closed-elements.nix { inherit prelude; }).gateFired GT cnf value (
+              labelled {
+                loc = value.meta.loc or [ "<instance>" ];
+                file = value.meta.file or "<unknown-file>";
+              } fired.value
+            )
+          else
+            labelled {
+              loc = value.meta.loc or [ "<instance>" ];
+              file = value.meta.file or "<unknown-file>";
+            } fired.value;
         inherit (fired) scope;
         inherit formals fired;
         ${if carrier then "ranks" else null} = fired.ranks;

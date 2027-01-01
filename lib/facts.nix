@@ -863,22 +863,35 @@ rec {
             # here, and a term among them refuses at the declaration, never only when an instance fires.
             # A typed body's `includes` keeps its priority (gen-merge `partialSubmodule`, den-hoag-5ov3p),
             # so it is read through an override definition; a priority is resolved at fire time, never here.
-            unconditional = sitesOf recAt false id false null [ ] (
-              builtins.concatMap (
-                f:
-                let
-                  i = if builtins.isAttrs f.body then f.body.includes or [ ] else [ ];
-                in
-                if builtins.isList i then
-                  i
-                else if (i._type or null) == "override" then
-                  i.content
-                else
-                  [ ]
-              ) (builtins.filter (f: f.kind != "record") v.fragments)
-            );
-            # `seq` each site's kind: a list of thunks is not forced by its length.
-            forced = builtins.foldl' (acc: s: builtins.seq s.kind acc) wholeDeferred unconditional;
+            members = builtins.concatMap (
+              f:
+              let
+                i = if builtins.isAttrs f.body then f.body.includes or [ ] else [ ];
+              in
+              if builtins.isList i then
+                i
+              else if (i._type or null) == "override" then
+                i.content
+              else
+                [ ]
+            ) (builtins.filter (f: f.kind != "record") v.fragments);
+            unconditional = sitesOf recAt false id false null [ ] members;
+            # `seq` each site's kind: a list of thunks is not forced by its length. Under the closed-key gate an
+            # element whose key refuses is left to the instance that holds it: its list may lose to a fired one.
+            forced =
+              if cnf.closedKeys then
+                builtins.foldl' (
+                  acc: i:
+                  let
+                    e = builtins.elemAt members i;
+                  in
+                  if builtins.isAttrs e && e ? key && !(builtins.tryEval (builtins.seq e.key true)).success then
+                    acc
+                  else
+                    builtins.seq (builtins.elemAt unconditional i).kind acc
+                ) wholeDeferred (builtins.genList (i: i) (builtins.length members))
+              else
+                builtins.foldl' (acc: s: builtins.seq s.kind acc) wholeDeferred unconditional;
           in
           if builtins.any (f: (declInfo id f.guard).sites != [ ]) records then forced else split unconditional
         else if !(T.isTerm b) || b.__bodyTerm != "Attrs" then

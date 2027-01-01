@@ -2289,7 +2289,7 @@ let
             config,
             _prefix ? [ ],
             ...
-          }:
+          }@args:
           let
             # The type's identity values, computed once: the option's default and its write check share them.
             # A tree position's declared path is `_prefix`; a `meta.loc` that says otherwise (an mkForce'd
@@ -2308,7 +2308,27 @@ let
                   ]
                 )
               }' is written by the aspect type; remove the definition.";
-            stampedKey = builtins.seq locChecked (identity.rawKey config);
+            # Under the closed gate the key of an `includes` element is refused where its own keys are not all declared:
+            # a reader that visits the element asks for its key first, and one that only counts the nodes of the tree
+            # catches the refusal. Names alone are read, never a value.
+            stampedKey =
+              if cnf.closedKeys && !cnf.recursiveClosed && treeLoc == null && _prefix != [ ] then
+                builtins.seq locChecked (
+                  let
+                    declared = builtins.attrNames args.options;
+                    undeclared = builtins.attrNames (removeAttrs config (declared ++ cnf.freeformKeys));
+                  in
+                  if undeclared == [ ] then
+                    identity.rawKey config
+                  else
+                    throw (
+                      (import ./closed-elements.nix { inherit prelude; }).refusal { inherit declared; }
+                        "aspect `${prelude.concatStringsSep "." (prelude.init (prelude.init _prefix))}`, include element `${prelude.last _prefix}`"
+                        undeclared
+                    )
+                )
+              else
+                builtins.seq locChecked (identity.rawKey config);
             stampedId = builtins.seq locChecked (mintAspectId cnf.providerPrefix config);
           in
           {
