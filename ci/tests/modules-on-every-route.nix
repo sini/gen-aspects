@@ -1010,6 +1010,224 @@ in
           ];
         };
     };
+    # A function written at a class key is content of its class that only stands in the list. What a module's list takes away or
+    # keeps never decides about it: it is there once for each who asks, and a module that forces its class takes it away. No
+    # module is for it, and a module that asks for the list or the class is told what the definition wrote.
+    test-a-class-function-and-a-module-s-list = {
+      expr =
+        let
+          fn = alone: {
+            writtenAtClassKey = "T";
+            ${if alone then "writtenAlone" else null} = true;
+            fn = { pen, ... }: { marks = [ "of ${pen}" ]; };
+          };
+          deskFn = {
+            writtenAtClassKey = "T";
+            fn = { desk, ... }: { marks = [ "of ${desk}" ]; };
+          };
+          at =
+            f: defs:
+            has "d" {
+              nestedKeys = [ "none" ];
+              modules = [ ({ name, config, ... }: { config = mkIf (name == "a") (f config); }) ];
+              defs = {
+                x = [ (on { includes = [ "a" ]; }) ];
+                w = [ (on (m "w")) ];
+                k = [ (on (m "k")) ];
+                a = defs;
+              };
+            };
+          ofPens = [ (perPen { includes = [ (fn true) ]; }) ];
+          listed = f: [
+            (perPen {
+              includes = [
+                "w"
+                f
+              ];
+            })
+          ];
+          # the door's list beside one with a priority
+          kept = priority: {
+            includes = genMerge.liftedMerge true (priority [ "w" ]) [ deskFn ];
+          };
+          force = l: _: { includes = mkForce l; };
+          every = { ... }: { T.marks = [ "am" ]; };
+        in
+        {
+          emptyForced = at (force [ ]) ofPens;
+          sameList = at (force [ "w" ]) (listed (fn false));
+          otherList = at (force [ "k" ]) (listed (fn false));
+          deskFunction = at (force [ "w" ]) (listed deskFn);
+          forcedClass = at (_: { T = mkForce { marks = [ "am" ]; }; }) ofPens;
+          defaultClass = at (_: { T = mkDefault { marks = [ "am" ]; }; }) ofPens;
+          besidePlain = at (_: { includes = [ "w" ]; }) [
+            (m "p")
+            (perDesk (kept mkDefault))
+          ];
+          alone = at (_: { includes = [ "w" ]; }) [ (perDesk (kept mkDefault)) ];
+          weakerList = at (_: { includes = mkDefault [ "k" ]; }) [
+            (m "p")
+            (perDesk (kept (x: x)))
+          ];
+          asksTheList = at (c: {
+            U.marks = mkIf (c.includes != [ ]) [ "am" ];
+            T = mkIf (c.includes != [ ]) (mkForce { });
+          }) ofPens;
+          asksTheClass = at (c: { includes = mkIf (c.T == null) [ "k" ]; }) ofPens;
+          # the same at the desk, where nobody stands below
+          defaultClassAtTheDesk = at (_: { T = mkDefault { marks = [ "am" ]; }; }) [
+            (perDesk {
+              includes = [ (deskFn // { writtenAlone = true; }) ];
+            })
+          ];
+          asksAtTheDesk = at (c: { T = mkIf (c.includes != [ ]) (mkForce { }); }) [
+            (perDesk {
+              includes = [ (deskFn // { writtenAlone = true; }) ];
+            })
+          ];
+          # a pen's function makes no list, so the module's default stands
+          noListOfThePens = at (_: { includes = mkDefault [ "k" ]; }) ([ (m "p") ] ++ ofPens);
+          noModuleIsForIt = has "d" {
+            modules = [ every ];
+            defs.x = [
+              (on (m "h"))
+              (perPen { includes = [ (fn true) ]; })
+              (perPen { U.marks = [ "h" ]; })
+            ];
+          };
+          # an aspect written in the list, at the desk and by the pens, is folded as one that is listed by name
+          inPlace =
+            let
+              place =
+                of: f: child:
+                has "d" {
+                  modules = [
+                    ({ name, config, ... }: { config = mkIf (name != "x" && name != "w" && name != "k") (f config); })
+                  ];
+                  defs = {
+                    x = [ (of { includes = [ child ]; }) ];
+                    w = [ (on (m "w")) ];
+                    k = [ (on (m "k")) ];
+                  };
+                };
+              child = {
+                includes = [
+                  "w"
+                  deskFn
+                ];
+              };
+              lone.includes = [ (deskFn // { writtenAlone = true; }) ];
+            in
+            {
+              forced = place perDesk (force [ "k" ]) child;
+              forcedByPens = place perPen (force [ "k" ]) child;
+              defaultList = place perPen (_: { includes = mkDefault [ "k" ]; }) child;
+              forcedClass = place perDesk (_: { T = mkForce { marks = [ "am" ]; }; }) child;
+              defaultClass = place perDesk (_: { T = mkDefault { marks = [ "am" ]; }; }) child;
+              asks = place perDesk (c: { T = mkIf (c.includes != [ ]) (mkForce { }); }) lone;
+            };
+          # a class that is refused refuses no other, though the function stands in the list
+          otherClass = tried (
+            let
+              p = {
+                modules = [
+                  (
+                    { name, config, ... }:
+                    {
+                      T = mkIf (name == "x" && config.description == "p0") (mkForce {
+                        marks = [ "am" ];
+                      });
+                    }
+                  )
+                ];
+                defs.x = [
+                  (on { U.marks = [ "h" ]; })
+                  ({ pen, ... }: {
+                    description = pen;
+                    includes = [ (fn true) ];
+                  })
+                ];
+              };
+            in
+            {
+              T = has' "T" "d" p;
+              U = has' "U" "d" p;
+            }
+          );
+        };
+      expected =
+        let
+          pens = [
+            "of p0"
+            "of p1"
+          ];
+        in
+        {
+          emptyForced = pens;
+          sameList = pens ++ [ "w" ];
+          otherList = [ "k" ] ++ pens;
+          deskFunction = [
+            "of d"
+            "of d"
+            "w"
+          ];
+          forcedClass = [ "am" ];
+          defaultClass = pens;
+          besidePlain = [
+            "of d"
+            "p"
+            "w"
+          ];
+          alone = [
+            "of d"
+            "w"
+          ];
+          weakerList = [
+            "of d"
+            "p"
+            "w"
+          ];
+          asksTheList = pens;
+          asksTheClass = pens;
+          defaultClassAtTheDesk = [ "of d" ];
+          asksAtTheDesk = [ "of d" ];
+          noListOfThePens = [ "k" ] ++ pens ++ [ "p" ];
+          noModuleIsForIt = [
+            "am"
+            "h"
+          ]
+          ++ pens;
+          inPlace = {
+            forced = [
+              "k"
+              "of d"
+            ];
+            forcedByPens = [
+              "k"
+              "of d"
+              "of d"
+            ];
+            defaultList = [
+              "of d"
+              "of d"
+              "w"
+            ];
+            forcedClass = [
+              "am"
+              "w"
+            ];
+            defaultClass = [
+              "of d"
+              "w"
+            ];
+            asks = [ "of d" ];
+          };
+          otherClass = {
+            T = "refused";
+            U = [ "h" ];
+          };
+        };
+    };
     # A key that nobody declared is asked about for each pen too.
     test-an-undeclared-key-for-each-pen = {
       expr =

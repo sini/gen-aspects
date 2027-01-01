@@ -398,17 +398,41 @@ let
               }
             else
               entry;
+          foldedOf =
+            v:
+            if carrier then
+              v.entry
+            else if builtins.isAttrs v && !(v ? _type) then
+              alone (formed v)
+            else
+              v;
+          # A function at a class key is no aspect: its element is marked while the aspects beside it get their modules.
           entryOf =
             v:
-            finished (
-              if carrier then
-                v.entry
-              else if builtins.isAttrs v && !(v ? _type) then
-                alone (formed v)
-              else
-                v
-            );
+            let
+              entry = foldedOf v;
+              done = finished (
+                entry
+                // {
+                  includes = prelude.imap0 (
+                    i: e: if builtins.elemAt marks i == null then e else e // { __lifted = builtins.elemAt marks i; }
+                  ) entry.includes;
+                }
+              );
+            in
+            if marks == null then
+              finished entry
+            else
+              done // { includes = map classFunctions.unmarked done.includes; };
           raw = fired.value;
+          # of each element of the list the class key it was written at, null where none was
+          marks =
+            if carrier then
+              fired.ranks null
+            else if builtins.isAttrs raw && classFunctions.holdsLifted { r.value = raw; } then
+              map classFunctions.classOf (foldedOf raw).includes
+            else
+              null;
         in
         if fired.value == null then
           fired
@@ -426,7 +450,7 @@ let
                     value = raw;
                   }
                 ];
-            ranks = fired.ranks or (k: if k == null then null else classFunctions.rankIn k { value = raw; });
+            ranks = fired.ranks or (k: if k == null then marks else classFunctions.rankIn k { value = raw; });
             ${if fired ? project then "project" else null} =
               state:
               let
