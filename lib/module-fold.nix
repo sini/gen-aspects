@@ -106,7 +106,7 @@ let
         ]
       );
 
-  # `{ active; places; listens; typeAt; laws; }` of one construction: whether a module may write anything; whether one may write
+  # `{ active; places; listens; typeAt; kindAt; }` of one construction: whether a module may write anything; whether one may write
   # `includes` or a nested key, so that the places of an aspect's list are known only once it is folded; and the aspect
   # type at a position. Built once per `cnf`. null where no module can write, unless that is for the schema to say,
   # which is not read before an aspect is.
@@ -148,7 +148,14 @@ let
         extensible = cnf.schemaDefs != null;
         # whether one is a function, which may ask what the aspect says
         listens = builtins.any asks all;
-        inherit laws;
+        # what each key of an aspect is, at a position. A function: a record repeats no name of a class as data, so one
+        # who renames a class in a tree has nothing of it to find here.
+        kindAt =
+          vocab:
+          kindOf {
+            keyLaws = laws;
+            inherit (vocab) classKeys declared;
+          };
         # a guard below an undeclared key stands at a position of its own
         typeAt =
           vocab:
@@ -324,10 +331,7 @@ let
     defs:
     let
       type = modules.typeAt vocab;
-      kind = kindOf {
-        keyLaws = modules.laws;
-        inherit (vocab) classKeys declared;
-      };
+      kind = modules.kindAt vocab;
       # an aspect's record publishes a key that its reader imports as the modules that set it, one placed in a list as
       # it is written
       asModules = meta ? keyLaws;

@@ -834,6 +834,31 @@ in
         class = true;
       };
     };
+    # A record repeats no class as data: one who renames a class in a tree finds the name where it was written.
+    test-the-account-names-no-class = {
+      expr =
+        let
+          account =
+            (treeOf {
+              modules = [ class ];
+              defs.x = [ (on (m "b")) ];
+            }).values.x.__keys.vocab.modules;
+          named =
+            v:
+            if builtins.isAttrs v then
+              builtins.elem "T" (attrNames v) || builtins.any named (attrValues v)
+            else
+              false;
+        in
+        {
+          here = named account;
+          control = named { deep.T = 1; };
+        };
+      expected = {
+        here = false;
+        control = true;
+      };
+    };
     # A module that throws in one class is not read for another.
     test-unread-stays-unread = {
       expr = has "d" {
