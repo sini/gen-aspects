@@ -845,10 +845,7 @@ let
         throw (
           "${rdoor}: gen-aspects could not resolve the placed guard at '${id}'. "
           + "A named include with a guard can have several sightings but only one guard declaration. "
-          + "Declare the guard separately and include it by key. "
-          + "If it is a function that you wrote in a plain definition of an aspect which another definition writes as a "
-          + "function, write the plain definition as a function too, or make an aspect of the written function and "
-          + "include that by name."
+          + "Declare the guard separately and include it by key."
         );
       # The parametric nodes reached from `ids` through static nodes, never entering a parametric one.
       paramsFrom =
