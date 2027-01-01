@@ -115,7 +115,12 @@ let
   mint =
     shared: cnf: supplied:
     let
-      inherit (guardVocabOf cnf) applyGuardScopedCore foldGuardScopedCore writtenGuardScopedCore;
+      inherit (guardVocabOf cnf)
+        applyGuardScopedCore
+        foldGuardScopedCore
+        writtenGuardScopedCore
+        placedGuardScopedCore
+        ;
       labelled = labelEntry cnf;
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
@@ -200,7 +205,9 @@ let
         # where the aspect's modules may write something, they are in the fold (lib/guard.nix `foldedIn`)
         fired =
           (
-            if
+            if value ? __place then
+              placedGuardScopedCore
+            else if
               (value.meta.vocab.modules.active or value.__keys.vocab.modules.active or false)
               && !(value ? writtenAtClassKey)
             then
@@ -265,7 +272,7 @@ let
               );
         inherit (fired) scope;
         inherit formals fired;
-        ${if carrier then "ranks" else null} = fired.ranks;
+        ${if carrier || value ? __place || value ? __silent then "ranks" else null} = fired.ranks;
       };
   instancesForRecord = prelude.door {
     name = "gen-aspects.instancesFor";
@@ -1050,7 +1057,15 @@ let
           };
         in
         vertexOf a i tuple
-          (if as ? placed then core.placedSites a value i.entry else core.instanceSites a i.entry)
+          (
+            # what the modules alone write has no declared list
+            if as ? place then
+              core.partSites a i.entry
+            else if as ? placed then
+              core.placedSites a value i.entry
+            else
+              core.instanceSites a i.entry
+          )
           (
             value ? fragments
             || (builtins.isString (value.body.id or null) && GT.isDoorId value.body.id)
@@ -1526,6 +1541,25 @@ let
             vertexOf holder.aspect i (handedOn i t) (core.partSites holder.aspect i.entry) true {
               inherit t value loc;
             };
+          # the same of another reading of the part (`oncePerReader`)
+          buildAs =
+            as: id: value: t:
+            let
+              m = mintAt scope id t.context t.sources value;
+              i =
+                if as ? unlisted then
+                  m
+                  // {
+                    entry = m.entry // {
+                      includes = [ ];
+                    };
+                  }
+                else
+                  m;
+            in
+            vertexOf holder.aspect i (handedOn i t) (core.partSites holder.aspect i.entry) true {
+              inherit t value loc;
+            };
         in
         {
           inherit
@@ -1535,6 +1569,7 @@ let
             value
             handedOn
             build
+            buildAs
             ;
           inherit (s) at;
           selected = shared (GT.derivedReads cnf (
@@ -1542,7 +1577,7 @@ let
           ) value) build;
         };
       innerAt =
-        local: holder: t: meet:
+        local: n: holder: t: meet:
         map (
           s:
           let
@@ -1605,15 +1640,41 @@ let
               else
                 ordinary;
             ordinary = standing meet (
-              if holdsHere t then
-                [ (made t) ]
-              else if isClass then
-                map (q: made q.t) (builtins.filter (q: q.absent == [ ]) copies)
-              else if holdsHere meet then
-                [ (made meet) ]
-              else
-                map made (builtins.filter holdsHere tried)
+              once (
+                if holdsHere t then
+                  [ (made t) ]
+                else if isClass then
+                  map (q: made q.t) (builtins.filter (q: q.absent == [ ]) copies)
+                else if holdsHere meet then
+                  [ (made meet) ]
+                else
+                  map made (builtins.filter holdsHere tried)
+              )
             );
+            here = sc.${n};
+            once =
+              if
+                isClass
+                || !(value.meta.vocab.modules.active or value.__keys.vocab.modules.active or false)
+                || holdsHere here
+              then
+                ms: ms
+              else
+                oncePerReader n {
+                  inherit id value;
+                  entities = builtins.filter (
+                    d:
+                    holdsHere d
+                    && crosses here d {
+                      formals = set (if written != null then written else GT.derivedReads cnf d.context value);
+                    }
+                    # the holder's own entity, where it has one
+                    && builtins.all (k: !(d.sources ? ${k}) || d.sources.${k} == holder.formals.${k}) (
+                      builtins.attrNames holder.formals
+                    )
+                  ) here.descendants;
+                  build = s.buildAs;
+                };
           in
           {
             inherit id mints;
@@ -1805,16 +1866,43 @@ let
                   }
                 )
               ) (classAsks.copies ask [ s ] (d: crossesFor s d value) s)
-          else if admits s value then
-            [ (mintOne target s) ]
+          else if
+            !(value.meta.vocab.modules.active or value.__keys.vocab.modules.active or false)
+            || admits sc.${n} value
+          then
+            # written out, as every aspect without a module takes it
+            if admits s value then
+              [ (mintOne target s) ]
+            else
+              builtins.concatMap (
+                t:
+                let
+                  m = mintOne target t;
+                in
+                if admits t value && crosses s t m then [ m ] else [ ]
+              ) s.descendants
           else
-            builtins.concatMap (
-              t:
-              let
-                m = mintOne target t;
-              in
-              if admits t value && crosses s t m then [ m ] else [ ]
-            ) s.descendants;
+            let
+              a = target.key or target;
+            in
+            oncePerReader n {
+              id = if target ? guard then aspectId origin value else walkIds.${a} or aspectIdOf.${a};
+              inherit value;
+              entities = map (m: m.fired.t) (forWhom mintOne target value sc.${n});
+              build = as: mintPart a (as // (if target ? guard then { placed = true; } else { }));
+            } (forWhom mintOne target value s);
+      forWhom =
+        mintOne: target: value: s:
+        if admits s value then
+          [ (mintOne target s) ]
+        else
+          builtins.concatMap (
+            t:
+            let
+              m = mintOne target t;
+            in
+            if admits t value && crosses s t m then [ m ] else [ ]
+          ) s.descendants;
       # EACH OF SEVERAL DEFINITIONS IS FOR WHOM IT SAYS, as a function defined once is, and none is
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
@@ -1823,17 +1911,103 @@ let
       # write anything, the type says with the aspect's record, for all the modules it mounts (lib/module-account.nix).
       # Where none can, nothing below is asked.
       speaks = v: moduleAccount.accountOf v != null;
+      # `__silent`: the account that the record had, for the aspects written in its list
       silent =
         v:
+        let
+          vocab = moduleAccount.vocabOf v // {
+            modules = null;
+          };
+        in
         v
         // {
-          __silent = true;
+          __silent = moduleAccount.accountOf v;
           meta = v.meta // {
-            vocab = v.meta.vocab // {
-              modules = null;
-            };
+            inherit vocab;
+          };
+          ${if v ? __keys then "__keys" else null} = v.__keys // {
+            inherit vocab;
           };
         };
+      # The cut keys that a module of `v` may write, where anything is cut at all.
+      cutsSpoken =
+        v: if cutting then builtins.filter (moduleAccount.accountOf v).writes core.cutKeys else [ ];
+      withCuts =
+        v: cutsAt: bare:
+        let
+          keys = cutsSpoken v;
+        in
+        if keys == [ ] then bare else bare // { __cuts = prelude.genAttrs keys cutsAt; };
+      # ONE ASPECT FOR SEVERAL ENTITIES. Where a node reads an aspect that holds for entities below it and not for the node,
+      # what the modules write belongs to the aspect at that node, once, and not to each entity's instance: they stand in
+      # an instance of their own there, and the entities' instances are their definitions alone. With one entity the two
+      # are one. It is decided for the node (`entities`: the tuples the aspect holds at below it), not for the way it was
+      # reached by, so that two ways to it bring one. `build as id value tuple` mints; `ms`: what this way brings.
+      oncePerReader =
+        n:
+        {
+          id,
+          value,
+          entities,
+          build,
+        }:
+        ms:
+        let
+          here = sc.${n};
+          bare = withCuts value (k: (at { } "").entry.${k} or [ ]) (silent value);
+          of = as: suffix: build as "${id}/bare${suffix}" bare;
+          # as written, and so without what the modules cut, which is told from it
+          each = map (build { } "${id}/bare" (silent value)) entities;
+          bared = if cutsSpoken value == [ ] then each else map (of { } "") entities;
+          # the entities' instances are minted once where this way brings them all
+          parts =
+            if
+              builtins.length ms == builtins.length entities
+              && builtins.all (x: x) (
+                prelude.imap0 (i: m: m.fired.t.sources == (builtins.elemAt entities i).sources) ms
+              )
+            then
+              bared
+            else
+              map (m: of { } "" m.fired.t) ms;
+          at =
+            as: suffix:
+            build (as // { place = true; })
+              "${id}/place${suffix}/${builtins.hashString "sha256" (builtins.toJSON here.sources)}"
+              (value // { __place = map (m: m.minted.fired.written) each; })
+              here;
+          rankOf = m: m.minted.ranks;
+          least =
+            k:
+            builtins.foldl' (
+              acc: m:
+              let
+                p = rankOf m k;
+              in
+              if acc == null || p != null && p < acc then p else acc
+            ) null;
+          # A list and a class are one contest over the aspect, the modules' and the entities' together.
+          before = a: b: a != null && b != null && a < b;
+          own = rankOf (at { } "") "includes";
+          all = [
+            (if before (least "includes" each) own then at { unlisted = true; } "/unlisted" else at { } "")
+          ]
+          ++ map (
+            b: if before own (rankOf b "includes") then of { unlisted = true; } "/unlisted" b.fired.t else b
+          ) parts;
+          against = prelude.genAttrs classKeysHere (k: least k all);
+        in
+        if ms == [ ] || entities == [ ] || builtins.tail entities == [ ] then
+          ms
+        else
+          map (
+            m:
+            m
+            // {
+              inherit against;
+              ranks = rankOf m;
+            }
+          ) all;
       # THEY SPEAK ONCE, WHERE THE ASPECT STANDS. Where the node holds a part of its own, the modules are in that one, and the
       # parts for the entities below it are their definitions alone. Where it holds none, each part is the aspect as its
       # entity has it, modules and all. A part that is not the whole aspect says so in its id, so that one id is one
@@ -1847,6 +2021,13 @@ let
           id = walkIds.${a} or aspectIdOf.${a};
           here = sc.${n};
           atNode = builtins.any (holdsIn here) defsOf.${a};
+          # what the modules alone write at this node, asked with what is held there
+          modulesHere = mintPart a { place = true; } id (
+            v
+            // {
+              __place = [ (((bareCarriers.${a} { }).listed here.sources).minted.fired.written or [ ]) ];
+            }
+          ) here;
           masked = is: "${id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
           held = q: !(q ? absent) && !(q ? keep) && !(q.t ? levels) && q.t.open or { } == { };
           below =
@@ -1861,7 +2042,8 @@ let
                 q
                 // {
                   id = masked keep;
-                  value = onlyThese keep (silent v);
+                  value = withCuts v (k: modulesHere.entry.${k} or [ ]) (onlyThese keep (silent v));
+                  ${if cutsSpoken v == [ ] then null else "own"} = true;
                   inherit keep;
                   bare = true;
                 }
@@ -3167,7 +3349,7 @@ let
                 };
               };
             in
-            innerAt local (if m ? blocks then holder // { inherit (m) blocks; } else holder) (
+            innerAt local n (if m ? blocks then holder // { inherit (m) blocks; } else holder) (
               if m ? carry then meet else m.fired.t
             ) meet;
           heldAt =
