@@ -335,6 +335,29 @@ let
             markLifted = "deep";
           };
           carrier = g ? fragments;
+          # A guard that a module wrote into the list is a part, which the relation decides for each reader. Fired for one
+          # context alone, it is decided there.
+          decided =
+            e:
+            if !(builtins.isAttrs e) || e ? id_hash && e ? key then
+              e
+            else if e ? __part && (e.body.__bodyTerm or null) != "Ref" then
+              (
+                let
+                  holds = GT.decide cnf (args.supplied or null) args.context e.__part.guard;
+                in
+                if holds == true then
+                  (applyGuardScoped (removeAttrs args [ "markLifted" ]) e.__part.guard).value
+                else if holds == false then
+                  { }
+                else
+                  e.__part.guard
+              )
+            else if (e.__guard or false) != true && builtins.isList (e.includes or null) then
+              e // { includes = map decided e.includes; }
+            else
+              e;
+          settled = entry: if args ? instance then entry else decided entry;
           fired = if carrier then applyGuardIn ranked spoken g else fireAt spoken at' g;
           foldedOf = x: if carrier then x.value else one x.value;
           whole = foldedOf fired;
@@ -344,7 +367,7 @@ let
         else
           fired
           // {
-            value = whole.entry;
+            value = settled whole.entry;
             # what the definitions say without the modules
             inherit (whole) said;
             ${if fired ? project then "project" else null} =
@@ -352,7 +375,7 @@ let
               let
                 x = fired.project state;
               in
-              x // { value = (foldedOf x).entry; };
+              x // { value = settled (foldedOf x).entry; };
             ${if fired ? ranks && whole ? rankOf then "ranks" else null} =
               k:
               if k != null then
@@ -363,6 +386,35 @@ let
                 whole.lifted;
           };
       plainly = applyGuardIn false;
+      # The same record by the position's own law, with its definitions as written kept beside (`written`): what an
+      # aspect's modules are held against, where its parts stand below a part of its own (`foldedIn`, `beside`).
+      writtenIn =
+        args: g:
+        let
+          fired = applyGuardIn true (
+            args
+            // {
+              law = meta: loc: defs: {
+                entry = contentLaw meta loc defs;
+                written = prelude.reverseList defs;
+              };
+            }
+          ) g;
+        in
+        if fired.value == null then
+          fired
+        else
+          fired
+          // {
+            value = fired.value.entry;
+            inherit (fired.value) written;
+            ${if fired ? project then "project" else null} =
+              state:
+              let
+                x = fired.project state;
+              in
+              x // { value = x.value.entry; };
+          };
       applyGuardScoped =
         args: g: (if moduleAccount.accountOf g == null then plainly else foldedIn false) args g;
       applyGuardWithCore =
@@ -383,6 +435,7 @@ let
     {
       applyGuardScopedCore = applyGuardIn true;
       foldGuardScopedCore = foldedIn true;
+      writtenGuardScopedCore = writtenIn;
       inherit
         pred
         guard
@@ -416,6 +469,7 @@ in
     removeAttrs (guardVocabOf cnf) [
       "applyGuardScopedCore"
       "foldGuardScopedCore"
+      "writtenGuardScopedCore"
     ]
   );
 }

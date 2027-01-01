@@ -645,6 +645,183 @@ in
         ];
       };
     };
+    # What a module asks for belongs to one entity: two pens' definitions never meet, and a pen's meets the desk's as it was
+    # written, with its priority and its condition. An equal answer is served, also where the class is a function.
+    test-each-entity-below-by-itself = {
+      expr =
+        let
+          asks =
+            { config, ... }:
+            {
+              T.marks = mkIf (config.description == "Z") [ "am" ];
+            };
+          own = value: { pen, ... }: m pen // { description = value pen; };
+          at =
+            modules: held: value:
+            has "d" {
+              inherit modules;
+              defs.x = [
+                (m "p" // held)
+                (own value)
+              ];
+            };
+          H.description = "H";
+          level = {
+            options.level = mkOption {
+              type = types.int;
+              default = 1;
+            };
+          };
+        in
+        {
+          different = at [ asks ] { } (pen: "of ${pen}");
+          oneOfThem = at [ asks ] { } (pen: if pen == "p0" then "Z" else "w");
+          integers = has "d" {
+            modules = [
+              level
+              ({ config, ... }: { T.marks = mkIf (config.level > 50) [ "am" ]; })
+            ];
+            defs.x = [
+              (m "p")
+              ({ pen, ... }: m pen // { level = if pen == "p0" then 2 else 3; })
+            ];
+          };
+          force = at [ asks ] H (_: mkForce "U");
+          default = at [ asks ] H (_: mkDefault "U");
+          condition = at [ asks ] H (pen: mkIf (pen == "nobody") "Z");
+          forcedInto = at [ asks ] H (_: mkForce "Z");
+          function = at [
+            (
+              { config, ... }:
+              {
+                T = { ... }: { marks = [ "am" ]; };
+                U.marks = [ config.description ];
+              }
+            )
+          ] { } (pen: "of ${pen}");
+          conflict = at [ asks ] H (_: "U");
+          order = has "d" {
+            modules = [
+              (
+                { config, ... }:
+                {
+                  options.names = mkOption {
+                    type = types.listOf types.str;
+                    default = [ ];
+                  };
+                  config.T.marks = mkIf (config.names != [ ] && builtins.head config.names == "first") [ "am" ];
+                }
+              )
+            ];
+            defs.x = [
+              (m "p" // { names = [ "host" ]; })
+              (perPen (m "u" // { names = genMerge.mkBefore [ "first" ]; }))
+            ];
+          };
+        };
+      expected =
+        let
+          served = [
+            "p"
+            "p0"
+            "p1"
+          ];
+        in
+        {
+          different = served;
+          oneOfThem = "refused";
+          integers = served;
+          force = served;
+          default = served;
+          condition = served;
+          forcedInto = "refused";
+          function = [ "am" ] ++ served;
+          conflict = "refused";
+          order = "refused";
+        };
+    };
+    # A guard that a module writes into the list is decided for each who reads it: nothing where it is false, its body where
+    # it is true, one for each pen where it asks for a pen. The aspect takes nothing, so the desk and its pens share it.
+    test-a-guard-that-a-module-writes = {
+      expr =
+        let
+          at =
+            condition:
+            builtins.mapAttrs
+              (
+                _: x:
+                builtins.mapAttrs
+                  (
+                    n: _:
+                    has n {
+                      modules = [ (named { includes = [ (guard condition (m "g")) ]; }) ];
+                      defs = { inherit x; };
+                    }
+                  )
+                  {
+                    d = 1;
+                    p0 = 1;
+                  }
+              )
+              {
+                lone = [ (guard pred.always (m "b")) ];
+                function = [ (perDesk (m "b")) ];
+                beside = [
+                  (m "b")
+                  (guard pred.always { })
+                ];
+              };
+          each = v: {
+            lone = v;
+            function = v;
+            beside = v;
+          };
+        in
+        {
+          "false" =
+            at (pred.eq [ "desk" ] "another") == each {
+              d = [ "b" ];
+              p0 = [ "b" ];
+            };
+          "true" =
+            at (pred.has "desk") == each {
+              d = [
+                "b"
+                "g"
+              ];
+              p0 = [
+                "b"
+                "g"
+              ];
+            };
+          eachPen =
+            at (pred.has "pen") == each {
+              d = [
+                "b"
+                "g"
+                "g"
+              ];
+              p0 = [
+                "b"
+                "g"
+              ];
+            };
+          onePen =
+            at (pred.eq [ "pen" ] "p1") == each {
+              d = [
+                "b"
+                "g"
+              ];
+              p0 = [ "b" ];
+            };
+        };
+      expected = {
+        "false" = true;
+        "true" = true;
+        eachPen = true;
+        onePen = true;
+      };
+    };
     # ── a function at a class key is a part of its aspect, at any depth ──
     test-a-class-function-is-no-aspect = {
       expr =
@@ -707,11 +884,23 @@ in
         in
         {
           guardForces = at [ class ] forced;
+          guardForcesBesideAList = has "d" {
+            modules = [ class ];
+            defs.x = [
+              {
+                includes = [
+                  (guard (pred.has "pen") (m "of a pen") // { writtenAtClassKey = "T"; })
+                ];
+              }
+              (on { T = forced; })
+            ];
+          };
           moduleForces = at [ { T = mkForce { marks = [ "amF" ]; }; } ] { marks = [ "g" ]; };
           moduleForcesTheList = at [ (named { includes = mkForce [ "z" ]; }) ] forced;
         };
       expected = {
         guardForces = [ "gF" ];
+        guardForcesBesideAList = [ "gF" ];
         moduleForces = [ "amF" ];
         moduleForcesTheList = [
           "gF"
