@@ -69,6 +69,11 @@ let
     leaf = merge.types.anything.merge;
   };
 
+  moduleFold = import ./module-fold.nix {
+    inherit prelude merge;
+    inherit (moduleAccount) hasClassContent;
+  };
+
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
   # and `instanceOf` reads its core from it directly.
   guardVocabOf =
@@ -240,18 +245,13 @@ let
           at' = g.meta.loc or [ "<guard>" ];
           foldOf =
             loc:
-            import ./module-fold.nix
-              {
-                inherit prelude merge;
-                inherit (moduleAccount) hasClassContent;
-              }
-              {
-                modules = moduleAccount.accountOf g;
-                vocab = moduleAccount.vocabOf g;
-                meta = g.meta or { };
-                beside = g.__beside or [ ];
-                inherit loc;
-              };
+            moduleFold.fold {
+              modules = moduleAccount.accountOf g;
+              vocab = moduleAccount.vocabOf g;
+              meta = g.meta or { };
+              beside = g.__beside or [ ];
+              inherit loc;
+            };
           # stands for `contentLaw`, which takes the last definition first
           law =
             meta: loc: defs:
@@ -335,30 +335,121 @@ let
       writtenIn =
         args: g:
         let
-          fired = applyGuardIn true (
-            args
-            // {
-              law = meta: loc: defs: {
-                entry = contentLaw meta loc defs;
-                written = prelude.reverseList defs;
-              };
-            }
-          ) g;
+          carrier = g ? fragments;
+          loc = g.meta.loc or [ "<guard>" ];
+          file = g.meta.file or "<unknown>";
+          vocab = moduleAccount.vocabOf g;
+          fired =
+            if carrier then
+              applyGuardIn true (
+                args
+                // {
+                  law = meta: loc: defs: {
+                    entry = contentLaw meta loc defs;
+                    written = prelude.reverseList defs;
+                  };
+                }
+              ) g
+            else
+              fireAt args loc g;
+          # a lone record's fields in the form its firing publishes
+          formed = v: if (g.meta or { }) ? keyLaws then g.__served.placed or (oneAt g.meta v) else v;
+          # a lone definition's classes and list are resolved as the law resolves those of several
+          alone =
+            v:
+            let
+              resolved =
+                k: type:
+                merge.mergeDefs (loc ++ [ k ]) type [
+                  {
+                    inherit file;
+                    value = v.${k};
+                  }
+                ];
+            in
+            v
+            // prelude.genAttrs (builtins.filter (k: v ? ${k}) vocab.classKeys) (k: resolved k classContentType)
+            // (
+              if v ? includes then
+                { includes = resolved "includes" (merge.types.listOf merge.types.raw); }
+              else
+                { }
+            );
+          # What the modules cut is cut for the whole aspect, its entities' lists included (`__cuts`).
+          cut =
+            entry:
+            if g ? __cuts && builtins.isAttrs entry then
+              entry // builtins.mapAttrs (k: cuts: entry.${k} or [ ] ++ cuts) g.__cuts
+            else
+              entry;
+          # An aspect written in the list is one of its own, and the modules are for it.
+          finished =
+            e:
+            let
+              entry = cut e;
+            in
+            if builtins.isAttrs entry && builtins.isList (entry.includes or null) then
+              entry
+              // {
+                includes = moduleFold.children {
+                  inherit loc vocab;
+                  modules = g.__silent;
+                } entry.includes;
+              }
+            else
+              entry;
+          entryOf =
+            v:
+            finished (
+              if carrier then
+                v.entry
+              else if builtins.isAttrs v && !(v ? _type) then
+                alone (formed v)
+              else
+                v
+            );
+          raw = fired.value;
         in
         if fired.value == null then
           fired
         else
           fired
           // {
-            value = fired.value.entry;
-            inherit (fired.value) written;
+            value = entryOf fired.value;
+            written =
+              if carrier then
+                fired.value.written
+              else
+                [
+                  {
+                    inherit file;
+                    value = raw;
+                  }
+                ];
+            ranks = fired.ranks or (k: if k == null then null else classFunctions.rankIn k { value = raw; });
             ${if fired ? project then "project" else null} =
               state:
               let
                 x = fired.project state;
               in
-              x // { value = x.value.entry; };
+              x // { value = entryOf x.value; };
           };
+      # What the modules write where the aspect stands for several entities and not for the reader (lib/module-fold.nix
+      # `place`): nothing is fired, for the entities' own instances were.
+      placedIn =
+        args: g:
+        let
+          placed = moduleFold.place {
+            modules = moduleAccount.accountOf g;
+            vocab = moduleAccount.vocabOf g;
+            loc = g.meta.loc or [ "<guard>" ];
+          } g.__place;
+        in
+        {
+          value = placed.entry;
+          inherit (args) scope;
+          ranks = k: if k == null then null else placed.rankOf k;
+        };
       applyGuardScoped =
         args: g: (if moduleAccount.accountOf g == null then plainly else foldedIn false) args g;
       applyGuardWithCore =
@@ -380,6 +471,7 @@ let
       applyGuardScopedCore = applyGuardIn true;
       foldGuardScopedCore = foldedIn true;
       writtenGuardScopedCore = writtenIn;
+      placedGuardScopedCore = placedIn;
       inherit
         pred
         guard
@@ -414,6 +506,7 @@ in
       "applyGuardScopedCore"
       "foldGuardScopedCore"
       "writtenGuardScopedCore"
+      "placedGuardScopedCore"
     ]
   );
 }

@@ -37,11 +37,11 @@ let
     p1 = entity "pen" "d";
   };
   chain =
-    n:
+    everyone: n:
     let
-      e = containment.${n};
+      e = everyone.${n};
     in
-    (if e.parent == null then { } else chain e.parent) // { ${e.key} = e.identity; };
+    (if e.parent == null then { } else chain everyone e.parent) // { ${e.key} = e.identity; };
   sort = builtins.sort builtins.lessThan;
   tried =
     v:
@@ -76,8 +76,18 @@ let
       modules ? [ ],
       keys ? { },
       schema ? { },
+      # more pens of the desk
+      pens ? [ ],
     }:
     let
+      everyone =
+        containment
+        // builtins.listToAttrs (
+          map (name: {
+            inherit name;
+            value = entity "pen" "d" name;
+          }) pens
+        );
       sites = builtins.listToAttrs (
         concatMap (
           a:
@@ -161,20 +171,20 @@ let
       relation =
         aspects.instancesFor cnf values
           {
-            inherit containment;
+            containment = everyone;
             suppliers = builtins.listToAttrs (
               map (n: {
                 name = src n;
-                value.${containment.${n}.key} = n;
-              }) (attrNames containment)
+                value.${everyone.${n}.key} = n;
+              }) (attrNames everyone)
             );
             cuts = { };
           }
           (
             builtins.mapAttrs (n: _: {
               members = [ "x" ];
-              sources = chain n;
-            }) containment
+              sources = chain everyone n;
+            }) everyone
           );
     in
     {
@@ -187,7 +197,22 @@ let
   has = has' "T";
   has' =
     k: n: p:
-    tried (sort (concatMap (marksAt k) (entriesAt n p)));
+    tried (
+      let
+        row = rowAt n p;
+        lost = row.outranked.${k} or { };
+      in
+      sort (
+        concatMap (
+          i:
+          let
+            inherit (row.vertices.${i}) entry;
+          in
+          # a class that another part of the aspect outranks is left out, as a reader leaves it out
+          marksAt k (if lost ? ${i} then entry // { ${k} = null; } else entry)
+        ) (attrNames row.vertices)
+      )
+    );
   twin' = k: p: tried (sort (marksAt k (treeOf p).values.x));
   the =
     k: p:
@@ -252,6 +277,7 @@ let
     pen = has "p0" (p // { defs.x = defs; });
   };
   reads = { config, ... }: { T.marks = [ "am ${config.description}" ]; };
+  reads' = { name, config, ... }: { T.marks = mkIf (name == "a") [ "am ${config.description}" ]; };
 in
 {
   flake.tests.modules-on-every-route = {
@@ -469,7 +495,6 @@ in
         each = {
           desk = [
             "am"
-            "am"
             "u"
             "u"
           ];
@@ -478,6 +503,143 @@ in
             "u"
           ];
         };
+      };
+    };
+    # An aspect that is a function of the pen is one aspect for the desk that reads it: what the modules write is there
+    # once, for two pens and for three, listed by name or written in the list, whichever way leads to it.
+    test-once-for-who-reads-it = {
+      expr =
+        let
+          marked = named' "a" { T.marks = [ "am" ]; };
+          named' = n: f: { name, ... }: { config = mkIf (name == n) f; };
+          u = perPen' (pen: m pen);
+          perPen' = f: { pen, ... }: f pen;
+          at =
+            modules: defs:
+            builtins.mapAttrs (_: pens: has "d" { inherit modules defs pens; }) {
+              two = [ ];
+              three = [ "p2" ];
+            }
+            // {
+              pen = has "p0" { inherit modules defs; };
+            };
+          lists = x: { x = [ (on { includes = x; }) ]; };
+        in
+        {
+          name = at [ marked ] (lists [ "a" ] // { a = [ u ]; });
+          place = at [ class ] { x = [ (perDesk { includes = [ u ]; }) ]; };
+          ways = at [ marked ] (
+            lists [
+              "a"
+              "b"
+            ]
+            // {
+              a = [ u ];
+              b = [ (perPen { includes = [ "a" ]; }) ];
+            }
+          );
+          child = at [ (named' "a" { includes = [ (m "child") ]; }) ] (lists [ "a" ] // { a = [ u ]; });
+          forced = at [ (named' "a" { T = mkForce { marks = [ "amF" ]; }; }) ] (
+            lists [ "a" ] // { a = [ u ]; }
+          );
+          default = at [ (named' "a" { T = mkDefault { marks = [ "amD" ]; }; }) ] (
+            lists [ "a" ] // { a = [ u ]; }
+          );
+          alike = at [ reads' ] (
+            lists [ "a" ] // { a = [ (perPen' (pen: m pen // { description = "B"; })) ]; }
+          );
+          apart = at [ reads' ] (
+            lists [ "a" ] // { a = [ (perPen' (pen: m pen // { description = pen; })) ]; }
+          );
+        };
+      expected =
+        let
+          with' = xs: {
+            two = sort (
+              xs
+              ++ [
+                "p0"
+                "p1"
+              ]
+            );
+            three = sort (
+              xs
+              ++ [
+                "p0"
+                "p1"
+                "p2"
+              ]
+            );
+            pen = sort (xs ++ [ "p0" ]);
+          };
+          only = v: {
+            two = v;
+            three = v;
+            pen = v;
+          };
+        in
+        {
+          name = with' [ "am" ];
+          place = with' [
+            "am"
+            "am"
+          ];
+          ways = with' [ "am" ];
+          child = with' [ "child" ];
+          forced = only [ "amF" ];
+          default = with' [ ];
+          alike = with' [ "am B" ];
+          apart = {
+            two = "refused";
+            three = "refused";
+            pen = [
+              "am p0"
+              "p0"
+            ];
+          };
+        };
+    };
+    # An aspect written in a pen's function is one of its own, and the modules are for it there too.
+    test-written-in-a-function-of-the-pen = {
+      expr = has "d" {
+        modules = [ class ];
+        defs.x = [
+          (m "p")
+          (perPen { includes = [ (m "c") ]; })
+        ];
+      };
+      expected = [
+        "am"
+        "am"
+        "am"
+        "c"
+        "c"
+        "p"
+      ];
+    };
+    # What a module cuts is cut for the whole aspect, for the lists of its pens' definitions too.
+    test-a-module-s-cut-reaches-what-stands-below = {
+      expr =
+        let
+          at =
+            x:
+            (rowAt "d" {
+              modules = [ (named { without = [ "q" ]; }) ];
+              keys.without.category = "cut";
+              defs = {
+                x = x ++ [ (perPen { includes = [ "q" ]; }) ];
+                q = [ (on (m "q")) ];
+              };
+            }).vertices;
+          reached = v: builtins.any (e: marksAt "T" e.entry == [ "q" ]) (attrValues v);
+        in
+        {
+          alone = reached (at [ ]);
+          held = reached (at [ (m "p") ]);
+        };
+      expected = {
+        alone = false;
+        held = false;
       };
     };
     # What the pens' definition says would change what the module writes at the desk: refused there, where it is read.
@@ -907,6 +1069,83 @@ in
           "z"
         ];
       };
+    };
+    # In the list of a plain definition beside a guard such an element has no node of its own, nor has a guard or a function for
+    # a pen. Whoever reads a class is told; whom the relation leads to is known, whatever a module writes.
+    test-the-relation-beside-what-has-no-node = {
+      expr =
+        let
+          at =
+            element: modules:
+            let
+              r =
+                (treeOf {
+                  inherit modules;
+                  defs = {
+                    x = [
+                      (mkIf true { includes = [ element ]; })
+                      (on (m "g"))
+                    ];
+                    q = [ (m "q") ];
+                  };
+                }).relation;
+            in
+            tried {
+              names = attrNames r.reaches.d;
+              below = builtins.length (attrNames r.nestedAt.d);
+            };
+          each = element: {
+            none = at element [ ];
+            class = at element [ (named class) ];
+            list = at element [ (named { includes = [ "q" ]; }) ];
+          };
+          ofAPen = guard (pred.has "pen") (m "of a pen") // {
+            writtenAtClassKey = "T";
+            writtenAlone = true;
+          };
+        in
+        {
+          function = each ofAPen;
+          inAnAspect = each { includes = [ ofAPen ]; };
+        };
+      expected =
+        let
+          served = {
+            names = [ "x" ];
+            below = 1;
+          };
+          all = {
+            none = served;
+            class = served;
+            list = served;
+          };
+        in
+        {
+          function = all;
+          inAnAspect = all;
+        };
+    };
+    # One that yields to a forced class key leaves an empty place in the list of its definition, which is no aspect.
+    test-the-place-of-a-class-function-that-yields = {
+      expr = has "d" {
+        modules = [ class ];
+        defs.x = [
+          (on (m "h"))
+          (perPen {
+            includes = [
+              {
+                writtenAtClassKey = "T";
+                fn = { pen, ... }: { marks = [ "of ${pen}" ]; };
+              }
+            ];
+          })
+          (perPen { T = mkForce { marks = [ "F" ]; }; })
+        ];
+      };
+      expected = [
+        "F"
+        "F"
+      ];
     };
     test-a-function-in-a-function-s-list = {
       expr = has "p0" {

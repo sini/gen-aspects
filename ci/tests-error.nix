@@ -3927,7 +3927,9 @@ in
           (
             { name, config, ... }:
             {
-              nixos = genMerge.mkIf (name == "v" || name == "c") { marks = [ config.description ]; };
+              nixos = genMerge.mkIf (name == "v" || name == "c" || name == "e") {
+                marks = [ config.description ];
+              };
             }
           )
         ];
@@ -3946,6 +3948,14 @@ in
               };
             }
             { config.aspects.z.nixos.marks = [ "z" ]; }
+            {
+              config.aspects.e = aspects.guard (aspects.pred.has "user") {
+                description = t.concat [
+                  (t.lit "for ")
+                  (t.readCtx "user" [ ])
+                ];
+              };
+            }
             { config.aspects.v.nixos.marks = [ "p" ]; }
             {
               config.aspects.c = {
@@ -3961,6 +3971,7 @@ in
                 "y"
                 "v"
                 "c"
+                "e"
               ];
             }
           ];
@@ -3977,10 +3988,12 @@ in
             suppliers = {
               ${entity "h1"}.host = "h1";
               ${entity "u1"}.user = "u1";
+              ${entity "u2"}.user = "u2";
             };
             containment = {
               h1 = rec0 null "host" "h1";
               u1 = rec0 "h1" "user" "u1";
+              u2 = rec0 "h1" "user" "u2";
             };
             cuts = { };
           }
@@ -4003,6 +4016,12 @@ in
         thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.c)
           (
             exactly "gen-aspects: aspect `c`: a module mounted into every aspect would write something else at `nixos' given what another definition of this aspect says. That definition is a function for an entity below this scope, so it stands in an instance of its own there, and the module writes once, at this scope, without it. Say what the module reads in a definition that holds at this scope, or make an aspect of the function and include that by name."
+          );
+      # one function for two users: the module would write for each of them something else
+      test-what-differs-between-two-users =
+        thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.e)
+          (
+            exactly "gen-aspects: aspect `e`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The aspect is a function for those entities, and the module writes into it once for who reads it. Say what the module reads alike for all of them, or list the aspect at each entity."
           );
       test-the-reach-refuses-by-name = thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.x) (
         exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."
