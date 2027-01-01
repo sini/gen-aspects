@@ -613,9 +613,12 @@ aspects = gen-aspects.lib;
   **Three demands.** A membership question reads `byNode.<node>` and checks what that receiver reaches.
   Its row holds `vertices`, `instantiates`, classified `sites`, `reaches`, `nestedAt`, `declined`,
   `undecided`, `openParts` and `outranked`. Supplier and containment checks still apply to the relation.
-  Asking for an element id can require peers to establish the copy number. Exact open evidence
-  can depend on another receiver reaching the same holder. Ordinary delivery and the full maps
-  check the fleet, including duplicate names across roots.
+  A row rejects sources that name an aspect of the tree or an instance that the receiver reaches.
+  Reading the whole `vertices` map also checks sources that name instances reached only by peers.
+  Fleet fields such as `reaches`, `nestedAt` and `vertices` walk all receivers, even when followed
+  by a lookup. Asking for an element id can require peers to establish the copy number. Exact open
+  evidence can depend on another receiver reaching the same holder. Fleet reads can also check
+  duplicate names across roots.
 
   A nested function such as `{ host, ... }: { sub = { user, ... }: { description = user.name; }; }` has one field on the shared host entry. Readers reaching that entry must supply the same source for each argument the function reads. Identical display names do not establish agreement. An optional argument can be omitted by every reader. Missing required arguments and disagreements are reported when the field is read. Removing a reader can change that answer without changing the host's id.
 

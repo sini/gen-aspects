@@ -3131,7 +3131,8 @@ let
                 if !local then
                   set (builtins.attrValues aspectIdOf)
                 else
-                  set (map (m: aspectId origin m.fired.value) (builtins.attrValues f.seen));
+                  set (map (m: aspectId origin m.fired.value) (builtins.attrValues f.seen))
+                  // set (builtins.attrValues aspectIdOf);
               # `aspectId` mints under the one kind `aspect`, so a source minted under any other kind is
               # no node id, and `own`, which forces every node's id, is read only for an `aspect` source.
               isOwn = s: f.seen ? ${s} || (builtins.head (kindOf s) == "aspect" && own ? ${s});

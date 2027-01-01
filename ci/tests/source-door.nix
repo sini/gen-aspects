@@ -23,7 +23,20 @@ let
       (t.readCtx "host" [ ])
     ];
   };
-  tree = (mkSchemaEval (cnf // { modules = [ { config.aspects.q = q; } ]; })).config.aspects;
+  tree =
+    (mkSchemaEval (
+      cnf
+      // {
+        modules = [
+          {
+            config.aspects = {
+              inherit q;
+              p = q;
+            };
+          }
+        ];
+      }
+    )).config.aspects;
   entityOf = kind: genIdentity.hashIdentity kind [ "name" ] (_: "web1");
   relOf =
     scopes:
@@ -43,13 +56,17 @@ let
     members = [ "q" ];
     sources.host = src;
   };
-  admittedBy = r: (builtins.tryEval (builtins.deepSeq r.reaches true)).success;
+  serves = value: (builtins.tryEval (builtins.deepSeq value true)).success;
+  admittedBy = r: serves r.reaches;
+  rowAdmits = src: serves (relOf { n1 = scopeAt src; }).byNode.n1.reaches;
   admitted =
     src:
     admittedBy (relOf {
       n1 = scopeAt src;
     });
-  genNodeId = aspects.aspectId (cnf.providerPrefix or [ ]) (aspects.graphFacts cnf tree).nodeData.q;
+  graphId =
+    key: aspects.aspectId (cnf.providerPrefix or [ ]) (aspects.graphFacts cnf tree).nodeData.${key};
+  genNodeId = graphId "q";
   # A vertex of a relation over `entity`: an EARLIER relation's id when handed alone, this relation's
   # own vertex when handed beside the scope that mints it.
   instanceId = builtins.head (
@@ -140,6 +157,35 @@ in
         n2 = scopeAt instanceId;
       });
       expected = false;
+    };
+    test-unreached-node-id-refused-by-row = {
+      expr = rowAdmits (graphId "p");
+      expected = false;
+    };
+    test-framework-aspect-admitted-by-row = {
+      expr = rowAdmits (entityOf "aspect");
+      expected = true;
+    };
+    test-unreached-unchecked-guard-unread-by-row = {
+      expr = serves (rawRelAt (entityOf "entity")).byNode.n1.reaches;
+      expected = true;
+    };
+    test-peer-instance-source-checked-by-whole-vertices = {
+      expr =
+        let
+          rel = relOf {
+            n1 = scopeAt (entityOf "entity");
+            n2 = scopeAt instanceId;
+          };
+        in
+        [
+          (serves rel.byNode.n2.reaches)
+          (serves (builtins.attrNames rel.vertices))
+        ];
+      expected = [
+        true
+        false
+      ];
     };
     # STATED DIVERGENCE 1: an instance id minted by an EARLIER relation is no node of this one, so it
     # is admitted. RED (at bc295e4): refused by its `aspect-instance` tag.
