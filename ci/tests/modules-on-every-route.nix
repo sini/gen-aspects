@@ -1010,6 +1010,48 @@ in
           ];
         };
     };
+    # A key that nobody declared is asked about for each pen too.
+    test-an-undeclared-key-for-each-pen = {
+      expr =
+        let
+          at =
+            n: own:
+            tried (
+              concatMap (e: if e ? part then [ e.part.description ] else [ ]) (
+                entriesAt n {
+                  modules = [
+                    (
+                      { name, config, ... }:
+                      {
+                        config.part = mkIf (name == "x") {
+                          description = if config.U == null then "none" else "some";
+                        };
+                      }
+                    )
+                  ];
+                  defs.x = [
+                    (m "p")
+                    own
+                  ];
+                }
+              )
+            );
+        in
+        {
+          alike = at "d" (perPen {
+            U.marks = [ "h" ];
+          });
+          apart = at "d" ({ pen, ... }: if pen == "p0" then { U.marks = [ "h" ]; } else { });
+          pen = at "p0" (perPen {
+            U.marks = [ "h" ];
+          });
+        };
+      expected = {
+        alike = [ "some" ];
+        apart = "refused";
+        pen = [ "some" ];
+      };
+    };
     # The module's priority ranks against the pens' definition as the desk's own does.
     test-a-module-that-forces-outranks-what-stands-below = {
       expr =
