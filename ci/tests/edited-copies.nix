@@ -202,13 +202,78 @@ in
         (row [ ] { })
       ];
     };
-    test-class-only-edit-with-cut-stays-registered = {
-      expr = alone {
-        members = [ "box" ];
-        change = "class";
-        cut = true;
-      };
-      expected = row [ ] { };
+    # Where something is cut the first followed include of an aspect says whose body it has, as anywhere else.
+    test-a-class-edit-where-something-is-cut-is-the-body = {
+      expr = [
+        (alone {
+          members = [ "box" ];
+          change = "class";
+          cut = true;
+        })
+        (alone {
+          members = [ "box" ];
+          change = "class";
+          cuts.main = [ "extra" ];
+        })
+        (run {
+          members = [ "box" ];
+          change = "class";
+          cuts.peer = [ "role" ];
+          withPeer = true;
+        })
+        (alone {
+          members = [
+            "left"
+            "role"
+          ];
+          cuts.main = [ "extra" ];
+        })
+        (alone {
+          members = [
+            "role"
+            "left"
+          ];
+          cuts.main = [ "extra" ];
+        })
+        (alone {
+          members = [
+            "wrap"
+            "other"
+          ];
+          change = "class";
+          cuts.main = [ "leaf" ];
+        })
+        (alone {
+          members = [
+            "other"
+            "wrap"
+          ];
+          change = "class";
+          cuts.main = [ "leaf" ];
+        })
+        (alone {
+          members = [ "stops" ];
+          change = "class";
+          cut = true;
+        })
+      ];
+      expected =
+        let
+          of = holder: { role = pos holder [ 0 ]; };
+        in
+        [
+          (row [ ] (of "box"))
+          (row [ ] (of "box"))
+          {
+            main = row [ ] (of "box");
+            peer = row [ ] { };
+          }
+          (row [ ] (of "left"))
+          (row [ ] { })
+          (row [ "other" "wrap" ] (of "wrap"))
+          (row [ "other" "wrap" ] (of "other"))
+          (row [ ] { })
+        ];
     };
   };
 }
