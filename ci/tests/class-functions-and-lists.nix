@@ -449,5 +449,201 @@ in
         [ ]
       ];
     };
+    # WHAT ONE WHO LOST THE LIST STILL LEADS TO, by the row that says it for each occurrence: p0 forces the list of `x` away,
+    # and p1 does not. Every `a` keeps its own function, and p1's alone leads to `y`, also where the desk lists `x` as
+    # well, and where content is written in the list in place of `y`. RED (the kept part listed under the whole `x`, and its row silent on it): p0's `a` leads to `y`.
+    test-a-forced-list-leads-nobody-on-beside-a-class-function = {
+      expr =
+        let
+          program = beside: members: second: {
+            inherit members;
+            a = [ asks ];
+            y = [ ({ desk, ... }: m "y") ];
+            x = [
+              (
+                { desk, ... }:
+                {
+                  includes = [
+                    beside
+                    (at ofPen)
+                  ];
+                }
+              )
+              second
+            ];
+          };
+          leadsIn =
+            p:
+            let
+              row = (rowsOf p).d;
+              occ = row.occurrences;
+              # from an occurrence, all it leads to; `follows` says which targets of the instance are its own
+              below =
+                key:
+                map (x: x.key) (
+                  builtins.genericClosure {
+                    startSet = [ { inherit key; } ];
+                    operator =
+                      { key }:
+                      map (key: { inherit key; }) (
+                        builtins.concatLists (
+                          map (to: if occ.${key}.follows == null then occ.${key}.leads.${to} else [ ]) (
+                            attrNames occ.${key}.leads
+                          )
+                          ++ attrValues occ.${key}.parts
+                        )
+                      );
+                  }
+                );
+              # one whose list was lost has nothing that is written in it
+              own =
+                key:
+                let
+                  inherit (row.vertices.${occ.${key}.instance}) entry;
+                in
+                marks (if occ.${key}.follows == { } then removeAttrs entry [ "includes" ] else entry);
+            in
+            builtins.listToAttrs (
+              map (key: {
+                name = builtins.head (own key);
+                value = sort (concatMap own (builtins.tail (below key)));
+              }) occ."".leads.a
+            );
+        in
+        {
+          plain = leadsIn (program "y" [ "a" ] (forcedFor "p0"));
+          inline = leadsIn (program (m "in") [ "a" ] (forcedFor "p0"));
+          listed = leadsIn (program "y" [ "a" "x" ] ({ pen, ... }: { includes = force [ ]; }));
+        };
+      expected = {
+        plain = {
+          a-p0 = [ "fn-p0" ];
+          a-p1 = [
+            "fn-p1"
+            "y"
+          ];
+        };
+        inline = {
+          a-p0 = [ "fn-p0" ];
+          a-p1 = [
+            "fn-p1"
+            "in"
+          ];
+        };
+        listed = {
+          a-p0 = [ "fn-p0" ];
+          a-p1 = [ "fn-p1" ];
+        };
+      };
+    };
+    # The function is an edge of each instance it stands in: where the desk lists `x` itself, p0's kept part and the whole
+    # `x` both have it. RED (said of the first of them alone): a reader of the kept part's edges finds nothing.
+    test-a-function-in-two-instances-is-an-edge-of-both = {
+      expr =
+        let
+          row =
+            (rowsOf {
+              members = [
+                "a"
+                "x"
+              ];
+              a = [ asks ];
+              x = [
+                ({ desk, ... }: { includes = [ (at ofPen) ]; })
+                ({ pen, ... }: { includes = force [ ]; })
+              ];
+            }).d;
+          withParts = builtins.filter (o: o.parts != { }) (attrValues row.occurrences);
+          instanceOf = key: row.occurrences.${key}.instance;
+        in
+        {
+          instances = builtins.length withParts;
+          all-edges = builtins.all (
+            o:
+            builtins.all (key: builtins.elem (instanceOf key) (row.nestedAt.${o.instance}.x or [ ])) (
+              builtins.concatLists (attrValues o.parts)
+            )
+          ) withParts;
+        };
+      expected = {
+        instances = 3;
+        all-edges = true;
+      };
+    };
+    # A function that `x` itself answers is content of `x`: the desk has it once, and p0's row follows no include of `x`.
+    # Beside content written in the same list the two cannot be told apart, and the row refuses.
+    test-what-is-answered-in-place-is-said-or-refused = {
+      expr =
+        let
+          follows =
+            beside:
+            let
+              p = {
+                members = [ "a" ];
+                a = [ asks ];
+                y = [ ({ desk, ... }: m "y") ];
+                x = [
+                  (
+                    { desk, ... }:
+                    {
+                      includes = [
+                        beside
+                        (at ofDesk)
+                      ];
+                    }
+                  )
+                  (forcedFor "p0")
+                ];
+              };
+              row = (rowsOf p).d;
+              said = map (o: o.follows) (
+                builtins.filter (o: o.instance != null && o.leads == { } && o.parts == { }) (
+                  attrValues row.occurrences
+                )
+              );
+            in
+            {
+              content = (has p).d;
+              said = map (
+                f:
+                let
+                  r = builtins.tryEval (builtins.deepSeq f f);
+                in
+                if !r.success then
+                  "refused"
+                else if f == null then
+                  "all"
+                else if f == { } then
+                  "lost"
+                else
+                  builtins.concatLists (attrValues f)
+              ) said;
+            };
+        in
+        builtins.mapAttrs (_: r: r // { said = builtins.filter (x: x == [ ] || x == "refused") r.said; }) {
+          named = follows "y";
+          inline = follows (m "in");
+        };
+      expected = {
+        named = {
+          content = [
+            "a-p0"
+            "a-p1"
+            "fn-d"
+            "y"
+          ];
+          said = [ [ ] ];
+        };
+        inline = {
+          content = [
+            "a-p0"
+            "a-p1"
+            "fn-d"
+            "in"
+          ];
+          said = [ "refused" ];
+        };
+      };
+    };
   };
 }

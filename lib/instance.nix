@@ -842,7 +842,10 @@ let
         throw (
           "${rdoor}: gen-aspects could not resolve the placed guard at '${id}'. "
           + "A named include with a guard can have several sightings but only one guard declaration. "
-          + "Declare the guard separately and include it by key."
+          + "Declare the guard separately and include it by key. "
+          + "If it is a function that you wrote in a plain definition of an aspect which another definition writes as a "
+          + "function, write the plain definition as a function too, or make an aspect of the written function and "
+          + "include that by name."
         );
       # The parametric nodes reached from `ids` through static nodes, never entering a parametric one.
       paramsFrom =
@@ -1009,19 +1012,27 @@ let
       keptOf = kept: prelude.imap0 (i: e: if builtins.elemAt kept i then e else { });
       # A part that loses elements of its list, all but the functions written at a class key or such a function whose
       # key is forced, has the others beside it, as one more instance that is nothing else. They were applied with it,
-      # and what stands in them is the same part as in the whole one (`partsOf`), which stands for it where the scope
-      # has that one anyway (`wider`).
+      # and what stands in them is the same part as in the whole one (`partsOf`). A function that the whole one answered
+      # in place is content of that one: where the scope has it anyway it stands for this (`wider`), so that the content
+      # is there once, and the row says that nothing else of it is followed.
       liftedPart =
         a: kept: m:
         let
           i = m.minted;
           entry.includes = keptOf kept i.entry.includes;
+          inPlace = prelude.imap0 (n: s: s.kind == "content" && builtins.elemAt kept n) whole;
+          whole = core.instanceSites a i.entry;
+          shared = builtins.elem true inPlace;
         in
         vertexOf a (
           i
           // {
             inherit entry kept;
             partsOf = i.id;
+            # whether the whole one holds content in place that this one has not
+            besideOthers = builtins.elem true (
+              prelude.imap0 (n: s: s.kind == "content" && !(builtins.elemAt kept n)) whole
+            );
             id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (
               l:
               {
@@ -1033,7 +1044,7 @@ let
           }
         ) m.tuple (core.instanceSites a entry) true { inherit (m.fired) t value loc; }
         // {
-          wider = m;
+          ${if shared then "wider" else null} = m;
         };
       # `i`: the minted instance; `tuple`: the bindings it hands on; `fired`: what it was fired from.
       # The walk under cuts reads the places of a body too.
@@ -2529,6 +2540,7 @@ let
           defsOf
           declinedOf
           canOpen
+          rdoor
           ;
       };
       inherit (occurrence)
@@ -2883,7 +2895,15 @@ let
                 key = keyOf m;
                 holder = m.id;
                 by = keyIn st n m;
-                parts = partsHeld st.seen.${m.id} n m;
+                # a part that stands in two instances is an edge of each
+                parts =
+                  let
+                    held = partsHeld st.seen.${m.id} n m;
+                  in
+                  if st.seen.${m.id}.minted ? partsOf then
+                    map (p: p // { under = "${m.id}/${p.id}"; }) held
+                  else
+                    held;
               }) (firstBy (set (map (h: h.key) before)) keyOf st.holding.${n});
               made = firstBy (set (builtins.concatMap (h: map (x: x.key) h.made) before)) (x: x.key) (
                 builtins.concatMap (
@@ -2892,7 +2912,7 @@ let
                     p:
                     map (m: {
                       key = builtins.toJSON [
-                        p.id
+                        (p.under or p.id)
                         m.fired.t.sources
                         (m.carry or { })
                       ];

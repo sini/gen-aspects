@@ -38,6 +38,7 @@
   defsOf,
   declinedOf,
   canOpen,
+  rdoor,
 }:
 let
   ids = map (m: m.id);
@@ -559,6 +560,20 @@ let
             ) hs
           )
         );
+      # An occurrence that kept of its list only what was written at a class key, listed under the whole instance, follows
+      # no target of that one. What is written in place there is followed by whoever leads to the instance, so beside
+      # such content it cannot be said of this one.
+      followsAt =
+        key:
+        let
+          v = st.seen.${idIn st n key};
+        in
+        if instead == { } || !(instead ? ${v.id} && v.minted ? partsOf) then
+          followed.${key} or null
+        else if v.minted.besideOthers then
+          throw "${rdoor} (`byNode.${n}.occurrences`): aspect `${v.aspect}` is included for some of the entities of scope '${n}' with its list forced away by another definition, and keeps what was written at a class key. That content stands in one instance with content written in the same list, and which of it is meant for those entities alone cannot be told apart. Write the content of that list as an aspect of its own and include it by name."
+        else
+          { ${instance v.id} = [ ]; };
       empty = {
         leads = { };
         parts = { };
@@ -568,7 +583,7 @@ let
       instance = instance (idIn st n key);
       leads = leads key k.children;
       parts = partsIn key (inner.${key} or [ ]);
-      follows = followed.${key} or null;
+      follows = followsAt key;
     }) rows
     // by (m: {
       name = "${m.id}/barred";
