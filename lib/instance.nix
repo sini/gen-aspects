@@ -73,7 +73,7 @@
   graphCore,
   aspectId,
   labelEntry,
-  moduleFolds,
+  moduleAccount,
   hasClassContent,
 }:
 let
@@ -1476,7 +1476,7 @@ let
               then
                 place'
                 // {
-                  vocab = moduleFolds.vocabOf holder.fired.value // {
+                  vocab = moduleAccount.vocabOf holder.fired.value // {
                     nesting = null;
                   };
                 }
@@ -1767,9 +1767,9 @@ let
       # there. Then, for each entity below it, those that hold for nobody but there are one
       # instance: `{ id; value; t; }`, a definition left out saying nothing in its place.
       # THE MODULES OF AN ASPECT hold for every instance of it, and the firing folds them in (lib/guard.nix). Whether one may
-      # write anything, the type says with the aspect's record, for all the modules it mounts (lib/module-fold.nix `of`).
+      # write anything, the type says with the aspect's record, for all the modules it mounts (lib/module-account.nix).
       # Where none can, nothing below is asked.
-      speaks = v: moduleFolds.accountOf v != null;
+      speaks = v: moduleAccount.accountOf v != null;
       silent =
         v:
         v
@@ -1830,7 +1830,7 @@ let
             (
               if !(held q) then
                 below q
-              else if beside == [ ] || !(moduleFolds.accountOf v).listens then
+              else if beside == [ ] || !(moduleAccount.accountOf v).listens then
                 q
               else
                 q
@@ -2150,7 +2150,7 @@ let
       # (a function, a path, a float), is asked alone.
       mergedWith =
         a: vs:
-        ((moduleFolds.accountOf (guardValue a)).typeAt (moduleFolds.vocabOf (guardValue a))).merge
+        ((moduleAccount.accountOf (guardValue a)).typeAt (moduleAccount.vocabOf (guardValue a))).merge
           ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
           (
             map (value: {

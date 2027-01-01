@@ -2,17 +2,12 @@
 # `aspectSubmoduleAt`): the aspect modules, each facet entry's `module` and the schema's definitions module. A guard
 # record is no submodule, so the definitions that fired are folded here by that same submodule, once, in the order they
 # were written, with their files and priorities. A record carries the type's own account of its
-# modules (`of`) in the vocabulary it was checked under; where none may write anything, the firing keeps its own law
+# modules (lib/module-account.nix) in the vocabulary it was checked under; where none may write anything, the firing keeps its own law
 # (lib/content-law.nix).
 {
   prelude,
   merge,
-  kindOf,
   hasClassContent,
-  keyLawsOf,
-  aspectSubmoduleAt,
-  # the names of the options every aspect has
-  structural,
 }:
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
@@ -32,140 +27,6 @@ let
       v // { content = overLists f v.content; }
     else
       v;
-
-  # ── what the modules can write, read from their keys ──
-  isFunctionModule = m: builtins.isFunction m || builtins.isAttrs m && m ? __functor;
-  inert =
-    classKeys: m:
-    builtins.isAttrs m
-    && !(m ? __functor)
-    && builtins.all (k: k == "key" || k == "_file" || k == "options" || k == "imports") (
-      builtins.attrNames m
-    )
-    && builtins.isAttrs (m.options or { })
-    && builtins.all (k: !(k == "includes" || k == "_module" || builtins.elem k classKeys)) (
-      builtins.attrNames (m.options or { })
-    )
-    && builtins.isList (m.imports or [ ])
-    && builtins.all (inert classKeys) (m.imports or [ ]);
-  # A function is asked for its keys with arguments that refuse to be read, `config` among them. What cannot be told
-  # so is taken to write anything.
-  resultOf =
-    m:
-    let
-      r = if builtins.isFunction m then m unread else m.__functor m unread;
-      unread = prelude.genAttrs (
-        [
-          "config"
-          "options"
-          "name"
-          "aspect"
-          "_prefix"
-        ]
-        ++ builtins.attrNames (prelude.functionArgs m)
-      ) (_: throw "gen-aspects: unread");
-    in
-    if isFunctionModule r then resultOf r else r;
-  asks =
-    m:
-    !(builtins.isAttrs m) || m ? __functor || builtins.any asks (m.imports or [ ] ++ m.require or [ ]);
-  # a module and all it imports, as attribute sets
-  spread =
-    m:
-    let
-      r = if isFunctionModule m then resultOf m else m;
-    in
-    if !(builtins.isAttrs r) || r ? _type then
-      throw "gen-aspects: unread"
-    else
-      [ r ] ++ builtins.concatMap spread ((r.imports or [ ]) ++ (r.require or [ ]));
-  keysIn =
-    v:
-    if typeOf v == "merge" then
-      builtins.concatMap keysIn v.contents
-    else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
-      keysIn v.content
-    else if typeOf v != null then
-      throw "gen-aspects: unread"
-    else
-      builtins.attrNames v;
-  writtenBy =
-    m:
-    if m ? config || m ? options then
-      keysIn (m.config or { })
-    else
-      builtins.attrNames (
-        removeAttrs m [
-          "_file"
-          "key"
-          "imports"
-          "require"
-          "disabledModules"
-          "freeformType"
-          "meta"
-        ]
-      );
-
-  # `{ active; places; listens; typeAt; kindAt; }` of one construction: whether a module may write anything; whether one may write
-  # `includes` or a nested key, so that the places of an aspect's list are known only once it is folded; and the aspect
-  # type at a position. Built once per `cnf`. null where no module can write, unless that is for the schema to say,
-  # which is not read before an aspect is.
-  of =
-    cnf0:
-    let
-      cnf = cnf0 // {
-        __modules = self;
-      };
-      laws = keyLawsOf cnf0;
-      entries = builtins.filter builtins.isAttrs (builtins.attrValues cnf.keySemantics);
-      classKeys = builtins.filter (k: (cnf.keySemantics.${k}.category or null) == "class") (
-        builtins.attrNames cnf.keySemantics
-      );
-      own =
-        cnf.aspectModules
-        ++ map (e: e.module) (builtins.filter (e: (e.category or null) == "facet" && e ? module) entries);
-      ownInert = builtins.all (inert classKeys) own;
-      all = own ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
-      places = builtins.tryEval (
-        let
-          modules = builtins.concatMap spread all;
-          declared =
-            structural
-            ++ builtins.attrNames cnf.keySemantics
-            ++ [ "_module" ]
-            ++ builtins.concatMap (m: builtins.attrNames (m.options or { })) modules;
-        in
-        builtins.any (m: m ? options.includes) modules
-        || builtins.any (k: k == "includes" || !(builtins.elem k declared)) (
-          builtins.concatMap writtenBy modules
-        )
-      );
-      element = aspectSubmoduleAt laws cnf null;
-      self = if ownInert && cnf0.schemaDefs == null then null else account;
-      account = {
-        active = !ownInert || !(inert classKeys cnf.schemaDefs.module);
-        places = !places.success || places.value;
-        extensible = cnf.schemaDefs != null;
-        # whether one is a function, which may ask what the aspect says
-        listens = builtins.any asks all;
-        # what each key of an aspect is, at a position. A function: a record repeats no name of a class as data, so one
-        # who renames a class in a tree has nothing of it to find here.
-        kindAt =
-          vocab:
-          kindOf {
-            keyLaws = laws;
-            inherit (vocab) classKeys declared;
-          };
-        # a guard below an undeclared key stands at a position of its own
-        typeAt =
-          vocab:
-          if vocab.nesting == null && vocab.closedKeys == cnf.closedKeys then
-            element
-          else
-            aspectSubmoduleAt laws (cnf // { inherit (vocab) closedKeys; }) vocab.nesting;
-      };
-    in
-    self;
 
   # ── the fold ──
   # An element that was placed or judged before (a typed aspect, a guard, one of this library's own elements, what a
@@ -554,17 +415,4 @@ let
       lifted = map (e: if isHeld e then classFunctions.classOf e.fired else null) includes;
     };
 in
-{
-  inherit of fold;
-  # The account a record carries, null where none of its modules can write anything. A function written at a class key is
-  # a part of its aspect, so no module is for it.
-  accountOf =
-    v:
-    if
-      (v.meta.vocab.modules.active or v.__keys.vocab.modules.active or false) && !(v ? writtenAtClassKey)
-    then
-      v.meta.vocab.modules or v.__keys.vocab.modules
-    else
-      null;
-  vocabOf = v: v.meta.vocab or v.__keys.vocab;
-}
+fold

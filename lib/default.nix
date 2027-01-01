@@ -92,7 +92,7 @@ let
       kindOf
       oneAt
       mintAspectId
-      moduleFolds
+      moduleAccount
       ;
   };
   instanceModule = import ./instance.nix {
@@ -104,7 +104,7 @@ let
     inherit (types)
       aspectId
       labelEntry
-      moduleFolds
+      moduleAccount
       hasClassContent
       ;
   };
@@ -115,7 +115,6 @@ let
       canTake
       aspectType
       schemaRoot
-      withModules
       keyLawsOf
       mkIsModuleFn
       keyCategory
