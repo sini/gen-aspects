@@ -322,7 +322,6 @@ let
       };
     in
     schema.constructionRelation (if stated == null then components else components // stated) name self;
-  classFunctions = import ./class-functions.nix { inherit prelude merge; };
   t = merge.types;
   # A class key's declared type (`classOptions`, below), bound once and shared with the guard carrier's
   # content law (lib/guard.nix `applyGuardScoped`), which folds a class key's survivors by it.
@@ -2450,11 +2449,7 @@ let
                   if builtins.isAttrs e && e ? writtenAtClassKey && (e.__guard or false) == true then
                     e
                     // {
-                      __plainDefeated =
-                        let
-                          class = args.options.${e.writtenAtClassKey};
-                        in
-                        class.highestPrio < 100 && builtins.any classFunctions.hasDefinition class.definitions;
+                      __plainDefeated = args.options.${e.writtenAtClassKey}.highestPrio < 100;
                     }
                   else
                     e

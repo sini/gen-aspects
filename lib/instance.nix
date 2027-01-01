@@ -214,8 +214,8 @@ let
         # `mkIf` discharged, the aspect's own coordinates as the label (never the instance id), and no
         # import level added. Identity (`id`) reads none of it.
         entry =
-          let
-            placed =
+          if cnf.closedKeys then
+            (import ./closed-elements.nix { inherit prelude; }).gateFired GT cnf value (
               labelled
                 {
                   loc = value.meta.loc or [ "<instance>" ];
@@ -230,12 +230,24 @@ let
                     }
                   else
                     fired.value
-                );
-          in
-          if cnf.closedKeys then
-            (import ./closed-elements.nix { inherit prelude; }).gateFired GT cnf value placed
+                )
+            )
           else
-            placed;
+            labelled
+              {
+                loc = value.meta.loc or [ "<instance>" ];
+                file = value.meta.file or "<unknown-file>";
+              }
+              (
+                if value ? __plainDefeated && fired.value != null then
+                  fired.value
+                  // {
+                    ${value.writtenAtClassKey} =
+                      if value.__plainDefeated then null else fired.value.${value.writtenAtClassKey};
+                  }
+                else
+                  fired.value
+              );
         inherit (fired) scope;
         inherit formals fired;
         ${if carrier then "ranks" else null} = fired.ranks;
@@ -2429,16 +2441,49 @@ let
               ) (builtins.filter (x: x.q ? absent || !(x.q.t ? levels)) minted);
               blocks =
                 k: sources:
-                let
-                  wins = y: isForced (y.m.ranks k) && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources;
-                in
-                isForced against.${k}
-                && (
-                  builtins.any wins (otherRivals."" or [ ])
-                  || builtins.any (
-                    src: builtins.any wins (placed.${src} or [ ]) || builtins.any wins (otherRivals.${src} or [ ])
-                  ) (builtins.attrValues sources)
-                );
+                if k == null then
+                  let
+                    matches = builtins.filter (x: x.m.id == sources && !plainly x) minted;
+                    old =
+                      x:
+                      let
+                        speak =
+                          if ps.asOccurrence || !(x.q.t ? levels) then
+                            minted
+                          else
+                            [ x ]
+                            ++ prelude.optional ps.heldHere here
+                            ++ builtins.concatMap (k: placed.${x.q.t.sources.${k}} or [ ]) (
+                              builtins.filter (k: !(ps.bound ? ${k})) (builtins.tail x.q.t.levels)
+                            );
+                        kept = map (k: k == null || !(builtins.any (y: isForced (y.m.ranks k)) speak)) (x.m.ranks null);
+                      in
+                      if builtins.all (l: l) kept || !(builtins.any (l: l) kept) then
+                        [ ]
+                      else
+                        [
+                          (hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+                            l:
+                            {
+                              aspect = "${sources}/lifted/${builtins.toJSON kept}";
+                              inherit (x.m) formals;
+                            }
+                            .${l}
+                          ))
+                        ];
+                  in
+                  builtins.concatMap old matches
+                else
+                  let
+                    wins = y: isForced (y.m.ranks k) && builtins.intersectAttrs y.q.t.sources sources == y.q.t.sources;
+                  in
+                  isForced against.${k}
+                  && (
+                    builtins.any wins (otherRivals."" or [ ])
+                    || builtins.any (
+                      src: builtins.any wins (placed.${src} or [ ]) || builtins.any wins (otherRivals.${src} or [ ])
+                    ) (builtins.attrValues sources)
+                  );
             in
             builtins.concatMap (
               x:
@@ -2476,7 +2521,9 @@ let
                         barePart x.q
                     )
                   ]
-                  ++ prelude.optional (builtins.any (l: l) kept) (withDecision (liftedPart a kept x.m))
+                  ++ prelude.optional (builtins.any (l: l) kept) (
+                    withDecision (liftedPart a kept (x.m // { inherit against; }))
+                  )
             ) minted;
       # Source identities determine the context. The receiver indexes the table outside this key.
       # THE MEET. An occurrence read at node n fans its nested parametric targets out at the meet of what it stands

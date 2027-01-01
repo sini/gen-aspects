@@ -64,6 +64,7 @@ let
       room ? false,
       listed ? { },
       pens ? 2,
+      classLookupFailure ? null,
       ...
     }@p:
     let
@@ -73,6 +74,7 @@ let
         "room"
         "listed"
         "pens"
+        "classLookupFailure"
       ];
       baseContainment = if pens == 2 then removeAttrs deskWithPens [ "p2" ] else deskWithPens;
       containment =
@@ -114,7 +116,11 @@ let
           "pen"
         ]
         ++ (if room then [ "room" ] else [ ]);
-        inherit (door) ref;
+        ref =
+          if classLookupFailure == null then
+            door.ref
+          else
+            args: if args.id == door.nodes.f.body.id then classLookupFailure { } else door.ref args;
         keySemantics = {
           T.category = "class";
           U.category = "class";
@@ -157,7 +163,7 @@ let
                 value.${containment.${n}.key} = n;
               }) (attrNames containment)
             );
-            cuts = { };
+            cuts = if cuts == null then { } else cuts;
           }
           (
             builtins.mapAttrs (n: _: {
@@ -188,7 +194,7 @@ let
     fn: wrap:
     let
       listed.f = fn;
-      f = (doorOver listed).nodes.f;
+      f = (doorOver [ ] listed).nodes.f;
     in
     has {
       inherit listed;
@@ -210,7 +216,7 @@ let
     fn: includes:
     let
       listed.f = at fn;
-      f = (doorOver listed).nodes.f // (if includes == null then { writtenAlone = true; } else { });
+      f = (doorOver [ ] listed).nodes.f // (if includes == null then { writtenAlone = true; } else { });
     in
     {
       inherit listed;
@@ -699,31 +705,322 @@ in
         reachesLift = true;
       };
     };
-    test-a-forced-empty-class-ranks-differently-beside-a-function = {
+    test-an-empty-force-clears-kept-class-functions = {
       expr =
         let
-          rank = value: {
-            plain = classAt "d" (plainCase ofPen null { T = force value; });
+          ask = T: {
+            plain = classAt "d" (plainCase ofPen null { inherit T; });
+            rankedList = classAt "d" (
+              plainCase ofPen [ "z" ] {
+                inherit T;
+                includes = force [ ];
+              }
+            );
             mixed =
               (has {
                 x = [
                   ({ desk, ... }: { includes = [ (alone ofPen) ]; })
-                  ({ desk, ... }: { T = force value; })
+                  ({ desk, ... }: { inherit T; })
                 ];
               }).d;
           };
+          disabled = genMerge.mkIf false { marks = [ (throw "disabled class payload read") ]; };
         in
-        map rank [
-          null
-          (genMerge.mkIf false { marks = [ (throw "disabled class payload read") ]; })
-        ];
-      expected = builtins.genList (_: {
-        plain = [
-          "fn-p0"
+        {
+          null = ask (force null);
+          disabled = ask (force disabled);
+          behindDisabled = ask (
+            genMerge.mkMerge [
+              (force disabled)
+              (genMerge.mkOverride 80 { marks = [ "J" ]; })
+            ]
+          );
+          conditionOutside = ask (
+            genMerge.mkIf false (force {
+              marks = [ (throw "inactive force read") ];
+            })
+          );
+        };
+      expected =
+        let
+          clear = {
+            plain = [ ];
+            rankedList = [ ];
+            mixed = [ ];
+          };
+          kept = [
+            "fn-p0"
+            "fn-p1"
+          ];
+        in
+        {
+          null = clear;
+          disabled = clear;
+          behindDisabled = clear;
+          conditionOutside = {
+            plain = kept;
+            rankedList = kept;
+            mixed = kept;
+          };
+        };
+    };
+    test-a-generated-lift-opens-its-condition-and-door-only-on-class-demand = {
+      expr =
+        let
+          test =
+            condition: winner: fail:
+            let
+              listed.f = at ofPen;
+              f = (doorOver [ ] listed).nodes.f // {
+                __writtenClassCondition = condition;
+              };
+              program = {
+                inherit listed;
+                classLookupFailure = fail;
+                x = [
+                  {
+                    T = { };
+                    U.marks = [ "other" ];
+                    includes = genMerge.liftedMerge true [ ] [ f ];
+                  }
+                  winner
+                ];
+              };
+              f' = fixtureOf program;
+              readClass = classAt "d" program;
+              row = f'.rows.d;
+            in
+            {
+              other =
+                let
+                  other = e: if (e.U or null) == null then [ ] else [ e.U ];
+                in
+                modulesMarks (other f'.tree.x ++ concatMap (v: other v.entry) (attrValues row.vertices));
+              graph = builtins.deepSeq row.occurrences (attrNames row.vertices != [ ]);
+              marks =
+                let
+                  t = builtins.tryEval (builtins.deepSeq readClass readClass);
+                in
+                if t.success then t.value else "refused";
+            };
+          unread = condition: winner: test condition winner (_: throw "class lookup opened");
+          infinite =
+            let
+              loop = loop;
+            in
+            loop;
+        in
+        {
+          on = unread true { };
+          off = unread false { };
+          winningCondition = unread (throw "condition demanded") { };
+          losingCondition = unread (throw "a losing condition was demanded") {
+            T = force { marks = [ "K" ]; };
+          };
+          losingLoop = test true { T = force null; } (_: infinite);
+          losingMixed = unread (throw "a losing condition was demanded") (
+            { pen, ... }: { T = force { marks = [ "K-${pen}" ]; }; }
+          );
+        };
+      expected =
+        let
+          row = marks: {
+            inherit marks;
+            other = [ "other" ];
+            graph = true;
+          };
+        in
+        {
+          on = row "refused";
+          off = row [ ];
+          winningCondition = row "refused";
+          losingCondition = row [ "K" ];
+          losingLoop = row [ ];
+          losingMixed = row [
+            "K-p0"
+            "K-p1"
+          ];
+        };
+    };
+    test-a-cut-refuses-the-former-kept-part-of-a-reached-holder = {
+      expr =
+        let
+          program = {
+            x = [
+              ({ desk, ... }: {
+                includes = [
+                  "z"
+                  (at ofPen)
+                ];
+              })
+              ({ pen, ... }: if pen == "p0" then { T = force { marks = [ "K-p0" ]; }; } else { })
+            ];
+            z = [ ({ desk, ... }: m "Z") ];
+          };
+          row = (rowsOf program).d;
+          live = builtins.head (builtins.filter (id: !(row.vertices.${id}.formals ? pen)) row.reaches.x);
+          old = genIdentity.hashIdentity "aspect-instance" [ "aspect" "formals" ] (
+            k:
+            {
+              aspect = "${live}/lifted/[true,false]";
+              inherit (row.vertices.${live}) formals;
+            }
+            .${k}
+          );
+          unrelated = "aspect-instance:" + builtins.hashString "sha256" "unreached-instance";
+          readWithCuts = cuts: (has (program // { inherit cuts; })).d;
+          refuses = v: !(builtins.tryEval (builtins.deepSeq v v)).success;
+        in
+        {
+          old = refuses (readWithCuts {
+            d.${old} = [ "z" ];
+          });
+          nested = refuses (readWithCuts {
+            d."${old}/includes/0" = [ "z" ];
+          });
+          live = readWithCuts { d.${live} = [ "z" ]; };
+          masked = readWithCuts {
+            d = {
+              "" = [ "x" ];
+              ${old} = throw "masked cut opened";
+            };
+          };
+          unknown = readWithCuts { d.${unrelated} = throw "an unrelated cut opened"; };
+        };
+      expected = {
+        old = true;
+        nested = true;
+        live = [
+          "K-p0"
           "fn-p1"
         ];
-        mixed = [ ];
-      }) 2;
+        masked = [ ];
+        unknown = [
+          "K-p0"
+          "Z"
+          "fn-p1"
+        ];
+      };
+    };
+    test-a-static-class-stays-lost-where-the-host-and-a-pen-ask = {
+      expr =
+        let
+          forceForPen = { pen, ... }: { T = force { marks = [ "K-${pen}" ]; }; };
+          run =
+            members: x:
+            let
+              row =
+                (rowsOf {
+                  inherit members x;
+                  a = [ ({ pen, ... }: { includes = if pen == "p0" then [ "x" ] else [ ]; }) ];
+                  host = [ ({ desk, ... }: { includes = [ "x" ]; }) ];
+                }).d;
+              lost = row.outranked.T or { };
+            in
+            sort (
+              concatMap (
+                id:
+                marks (
+                  if lost ? ${id} then removeAttrs row.vertices.${id}.entry [ "T" ] else row.vertices.${id}.entry
+                )
+              ) (attrNames row.vertices)
+            );
+          one = [
+            ({ desk, ... }: {
+              T.marks = [ "S" ];
+              includes = [
+                ({ desk, ... }: m "J")
+                (at ofPen)
+              ];
+            })
+            forceForPen
+          ];
+          js = [
+            ({ desk, ... }: m "S")
+            ({ desk, ... }: {
+              includes = [
+                (m "Js")
+                (at ofPen)
+              ];
+            })
+            forceForPen
+          ];
+        in
+        {
+          one = run [ "x" "a" ] one;
+          js = run [ "x" "a" ] js;
+          viaHost = run [ "host" "a" ] one;
+          justAsker = run [ "a" ] one;
+        };
+      expected = {
+        one = [
+          "J"
+          "K-p0"
+          "K-p1"
+        ];
+        js = [
+          "Js"
+          "K-p0"
+          "K-p1"
+        ];
+        viaHost = [
+          "J"
+          "K-p0"
+          "K-p1"
+        ];
+        justAsker = [
+          "J"
+          "K-p0"
+        ];
+      };
+    };
+    test-a-plain-cut-follows-the-kept-forced-or-defaulted-list = {
+      expr =
+        let
+          forceForPen = { pen, ... }: { T = force { marks = [ "K-${pen}" ]; }; };
+          run =
+            rank: split:
+            let
+              lift = plainLift ofPen (if split then null else rank [ "z" ]);
+              program = {
+                inherit (lift) listed;
+                members = [ "a" ];
+                a = [ ({ pen, ... }: { includes = [ "x" ]; }) ];
+                z = [ ({ desk, ... }: m "l") ];
+                x =
+                  (
+                    if split then
+                      [
+                        lift.definition
+                        {
+                          includes = rank [ "z" ];
+                          without = [ "z" ];
+                        }
+                      ]
+                    else
+                      [
+                        (lift.definition // { without = [ "z" ]; })
+                      ]
+                  )
+                  ++ [ forceForPen ];
+              };
+            in
+            has program;
+        in
+        {
+          allForce = run force false;
+          split = run force true;
+          dflt = run genMerge.mkDefault false;
+        };
+      expected =
+        let
+          answer = for [ "K-p0" "K-p1" ] [ "K-p0" ] [ "K-p1" ];
+        in
+        {
+          allForce = answer;
+          split = answer;
+          dflt = answer;
+        };
     };
     test-a-listed-class-function-keeps-what-the-other-pen-receives = {
       expr =

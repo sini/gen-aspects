@@ -1067,7 +1067,33 @@ let
   # ── every scope ──
   # Each scope is walked alone, so what was cut there is read without the others; the walk of all of them is
   # their states side by side.
-  walks = prelude.genAttrs nodeNames walkOf;
+  checkKeptPlaces =
+    n: owners: walk:
+    let
+      reached = set (map (idIn walk n) (builtins.attrNames walk.reached.${n}));
+      missing = builtins.filter (owner: !(reached ? ${owner})) owners;
+      holders = builtins.attrValues (builtins.intersectAttrs reached walk.seen);
+      old = set (
+        concat (v: if v ? blocks && !(v.minted ? partsOf) then v.blocks null v.id else [ ]) holders
+      );
+      stale = builtins.filter (owner: old ? ${owner}) missing;
+      place = (builtins.head placesOf.${n}.${builtins.head stale}).place;
+    in
+    if stale == [ ] then
+      walk
+    else
+      throw "${rdoor} (`cuts.${n}`): '${place}' names a former kept part of an instance that still stands here. Read `byNode.${n}.instantiates` for its current instance id before writing the cut.";
+  walks =
+    if cuts == { } then
+      prelude.genAttrs nodeNames walkOf
+    else
+      prelude.genAttrs nodeNames (
+        n:
+        let
+          owners = builtins.filter isInstanceId (builtins.attrNames placesOf.${n});
+        in
+        if owners == [ ] then walkOf n else checkKeptPlaces n owners (walkOf n)
+      );
   sideBySide = {
     seen = builtins.listToAttrs (
       concat (

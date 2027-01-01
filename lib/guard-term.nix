@@ -856,7 +856,7 @@ let
       # over a checked guard's `body` reaches here with no term to resolve (`?` reads nothing it tests).
       else if !(g.body ? __bodyTerm) then
         noTerm at
-      else if isDoorBody g.body && isRefusal b then
+      else if isDoorBody g.body && !(g ? __writtenClassCondition) && isRefusal b then
         throw (render at b.left)
       else if isDoorBody g.body then
         let
@@ -1150,7 +1150,25 @@ let
             else
               r;
         in
-        if !isRec then
+        if g ? __writtenClassCondition then
+          let
+            k = g.writtenAtClassKey or null;
+          in
+          if !(builtins.isString k && (cnf.keySemantics.${k}.category or null) == "class") then
+            shape "an invalid written class key"
+          else
+            {
+              # The loader knows this result has only its written class key.
+              value.${k} =
+                if (g.__plainDefeated or false) || !g.__writtenClassCondition then
+                  null
+                else
+                  (fireScopedAt cnf at depth takes args (
+                    removeAttrs g [ "__writtenClassCondition" ] // { condition = tm.always; }
+                  )).value.${k} or null;
+              inherit (args) scope;
+            }
+        else if !isRec then
           shape "a `right` that is not { output; scope; } (got ${builtins.typeOf res}${
             if builtins.isAttrs res then " with fields " + builtins.toJSON (builtins.attrNames res) else ""
           })"

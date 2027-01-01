@@ -283,8 +283,13 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
 - **A function written at a class key is content of its class**, although it stands in `includes` once it is lowered. It stays
   where another definition forces the list, and a definition that writes only such a function makes no list. It ranks at
   its class key for each receiving occurrence. A stronger definition removes the lifted contribution for the receivers it
-  speaks for. Inline content keeps its own class definitions. A plain typed class keeps its lifted function when the stronger
-  definition has no active content. Beside a function definition, a forced empty class clears that class too.
+  speaks for. Inline content keeps its own class definitions. A forced empty value clears the class, including lifted
+  functions. A false condition outside the force leaves that definition inactive.
+  A scoped cut at a recognized former `/lifted/` place beside a forced class value refuses while its holder still stands.
+  Read `byNode.<scope>.instantiates` for its current instance id before writing the cut again.
+  Where a definition also writes an include list, a winning lifted function is resolved when its class is read. Its
+  registration can refuse that class if a losing list contains a throwing element. Other classes and graph reads
+  can proceed independently.
 - **A condition that nothing decides for one who asks is refused**, also where it is true for another one. One that is false
   for somebody changes nothing for the others.
 
