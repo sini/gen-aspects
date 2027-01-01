@@ -1067,6 +1067,48 @@ let
         moves = [ ];
       });
     };
+  # ── copies of an aspect ──
+  # Whether an include that a scope followed is by value, so that it can be an edited copy (`edited`, lib/facts.nix). Where
+  # a cut was met the walk kept each include with what became of it; where none was, all below was followed.
+  copiesIn =
+    n: walk:
+    let
+      state = walk.cuts.${n};
+      quiet =
+        id:
+        let
+          v = walk.seen.${id};
+        in
+        builtins.any isCopy (v.plainSites or [ ]) || builtins.any (a: bears.${a} or false) (v.plain or [ ]);
+    in
+    # a scope that neither cuts nor lists what does followed all below its members
+    rootsOf.${n} == null && builtins.any (m: bears.${m} or false) sc.${n}.members
+    || (
+      if state == null then
+        builtins.any (key: quiet (idIn walk n key)) (builtins.attrNames walk.reached.${n})
+      else
+        builtins.any (m: m ? edited && !m.stopped) state.moves
+        # a scope that cuts at places keeps all its includes there, and none is asked for `clear`
+        ||
+          !(hasPlaces n)
+          && builtins.any (
+            key:
+            builtins.any (k: bare k.cuts) (state.kept.${key} or [ ])
+            && walk.seen.${idIn walk n key}.clear or true
+            && quiet (idIn walk n key)
+          ) (builtins.attrNames walk.reached.${n})
+    );
+  isCopy = x: x ? given;
+  # One fact per declaration, shared by every scope, and read only where nothing below the declaration is cut.
+  bears = builtins.mapAttrs (
+    a: _:
+    builtins.any (x: !(isParam x) && builtins.any isCopy placedRequests.${x.key}) (
+      builtins.genericClosure {
+        startSet = [ { key = a; } ];
+        operator = x: if isParam x then [ ] else placedRequests.${x.key};
+      }
+    )
+  ) core.walkNodeData;
   # ── every scope ──
   # Each scope is walked alone, so what was cut there is read without the others; the walk of all of them is
   # their states side by side.
@@ -1104,6 +1146,7 @@ in
     rootsOf
     sideBySide
     stateOf
+    copiesIn
     walks
     ;
   published = builtins.mapAttrs (n: walk: cutOf n walk byNode.${n}) walks;
