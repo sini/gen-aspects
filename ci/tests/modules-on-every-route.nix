@@ -1,0 +1,875 @@
+# WHAT AN ASPECT'S MODULES SAY HOLDS FOR EVERY INSTANCE OF IT, whatever shape its definitions have: plain, a guard, a
+# function, mixed, or written in a list. Each row reads one body through every shape beside its plain twin, in which
+# the guard or function is its own body. A desk d holds the pens p0 and p1. What a scope has are the marks of every
+# instance it reaches, sorted; a content that refuses reads "refused".
+{
+  aspects,
+  genAlgebra,
+  genIdentity,
+  genMerge,
+  mkSchemaEval,
+  ...
+}:
+let
+  inherit (aspects) guard pred;
+  inherit (genMerge)
+    mkDefault
+    mkForce
+    mkIf
+    mkOption
+    types
+    ;
+  inherit (builtins) attrNames attrValues concatMap;
+  doorOver = import ../fixtures/closure-door.nix {
+    inherit aspects;
+    T = genAlgebra.term genIdentity.hashIdentity;
+  };
+  src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+  entity = key: parent: n: {
+    inherit key parent;
+    identity = src n;
+    marked = false;
+    bindings = { };
+  };
+  containment = builtins.mapAttrs (n: f: f n) {
+    d = entity "desk" null;
+    p0 = entity "pen" "d";
+    p1 = entity "pen" "d";
+  };
+  chain =
+    n:
+    let
+      e = containment.${n};
+    in
+    (if e.parent == null then { } else chain e.parent) // { ${e.key} = e.identity; };
+  sort = builtins.sort builtins.lessThan;
+  tried =
+    v:
+    let
+      r = builtins.tryEval (builtins.deepSeq v v);
+    in
+    if r.success then r.value else "refused";
+  classMarks =
+    c:
+    if c == null then
+      [ ]
+    else
+      (genMerge.evalModuleTree { } [
+        {
+          options.marks = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+          };
+        }
+        c
+      ]).config.marks;
+  marksAt =
+    k: e:
+    classMarks (e.${k} or null)
+    ++ concatMap (x: if builtins.isAttrs x && !(x.__guard or false) then marksAt k x else [ ]) (
+      e.includes or [ ]
+    );
+  # `defs.<aspect>`: a list, one for each module that defines it; a function of `desk` or `pen` is handed to the door.
+  treeOf =
+    {
+      defs,
+      modules ? [ ],
+      keys ? { },
+      schema ? { },
+    }:
+    let
+      sites = builtins.listToAttrs (
+        concatMap (
+          a:
+          builtins.genList (i: {
+            name = "${a}/${toString i}";
+            value = builtins.elemAt defs.${a} i;
+          }) (builtins.length defs.${a})
+        ) (attrNames defs)
+      );
+      isClosure =
+        f:
+        builtins.isFunction f
+        && builtins.any (k: builtins.functionArgs f ? ${k}) [
+          "desk"
+          "pen"
+        ];
+      functions = builtins.listToAttrs (
+        concatMap (
+          name:
+          if isClosure sites.${name} then
+            [
+              {
+                inherit name;
+                value = sites.${name};
+              }
+            ]
+          else
+            [ ]
+        ) (attrNames sites)
+      );
+      door = doorOver functions;
+      cnf = {
+        nodeKinds = [
+          "desk"
+          "pen"
+        ];
+        inherit (door) ref;
+        aspectModules = modules;
+        keySemantics = {
+          T.category = "class";
+          U.category = "class";
+        }
+        // keys;
+      };
+      written = builtins.genList (i: {
+        config.aspects = builtins.listToAttrs (
+          concatMap (
+            a:
+            let
+              name = "${a}/${toString i}";
+            in
+            if sites ? ${name} then
+              [
+                {
+                  name = a;
+                  value = door.nodes.${name} or sites.${name};
+                }
+              ]
+            else
+              [ ]
+          ) (attrNames defs)
+        );
+      }) 3;
+      values =
+        if schema == { } then
+          (mkSchemaEval (cnf // { modules = written; })).config.aspects
+        else
+          (
+            let
+              s = aspects.mkAspectSchema cnf;
+            in
+            genMerge.evalModuleTree { } (
+              [
+                (s.mkAspectModule { })
+                { options.schema = s.schemaOption; }
+                { schema.aspect = schema; }
+              ]
+              ++ written
+            )
+          ).config.aspects;
+      relation =
+        aspects.instancesFor cnf values
+          {
+            inherit containment;
+            suppliers = builtins.listToAttrs (
+              map (n: {
+                name = src n;
+                value.${containment.${n}.key} = n;
+              }) (attrNames containment)
+            );
+            cuts = { };
+          }
+          (
+            builtins.mapAttrs (n: _: {
+              members = [ "x" ];
+              sources = chain n;
+            }) containment
+          );
+    in
+    {
+      inherit cnf values relation;
+      facts = aspects.graphFacts cnf values;
+    };
+  rowAt = n: p: (treeOf p).relation.byNode.${n};
+  entriesAt = n: p: map (v: v.entry) (attrValues (rowAt n p).vertices);
+  # the marks of class `k` at scope `n`, over every instance there
+  has = has' "T";
+  has' =
+    k: n: p:
+    tried (sort (concatMap (marksAt k) (entriesAt n p)));
+  twin' = k: p: tried (sort (marksAt k (treeOf p).values.x));
+  the =
+    k: p:
+    let
+      es = entriesAt "d" p;
+    in
+    (builtins.head es).${k} or (genMerge.mkMerge [ ]);
+
+  m = x: { T.marks = [ x ]; };
+  on = guard (pred.has "desk");
+  off = guard (pred.eq [ "desk" ] "another");
+  perDesk = body: { desk, ... }: body;
+  perPen = body: { pen, ... }: body;
+  named = f: { name, ... }: { config = mkIf (name == "x") f; };
+  class = {
+    T.marks = [ "am" ];
+  };
+  routes = body: {
+    guard = [ (on body) ];
+    function = [ (perDesk body) ];
+    beside = [
+      (m "p")
+      (on body)
+    ];
+    two = [
+      (on body)
+      (perDesk (m "q"))
+    ];
+  };
+  twins = body: rec {
+    guard = [ body ];
+    function = guard;
+    beside = [
+      (m "p")
+      body
+    ];
+    two = [
+      body
+      (m "q")
+    ];
+  };
+  # every route and every twin of one body under `p`, a class read
+  through = k: p: body: {
+    got = builtins.mapAttrs (_: x: has' k "d" (p // { defs.x = x; })) (routes body);
+    twin = builtins.mapAttrs (_: x: twin' k (p // { defs.x = x; })) (twins body);
+  };
+  row = k: p: body: expected: {
+    expr = through k p body;
+    expected = {
+      got = expected;
+      twin = expected;
+    };
+  };
+  alike = v: {
+    guard = v;
+    function = v;
+    beside = sort (v ++ [ "p" ]);
+    two = sort (v ++ [ "q" ]);
+  };
+  split = p: defs: {
+    desk = has "d" (p // { defs.x = defs; });
+    pen = has "p0" (p // { defs.x = defs; });
+  };
+  reads = { config, ... }: { T.marks = [ "am ${config.description}" ]; };
+in
+{
+  flake.tests.modules-on-every-route = {
+    # ── the one fold ──
+    test-a-class = row "T" { modules = [ class ]; } (m "b") (alike [
+      "am"
+      "b"
+    ]);
+    test-a-list = row "T" { modules = [ (named { includes = [ (m "child") ]; }) ]; } (m "b") (alike [
+      "b"
+      "child"
+    ]);
+    test-a-child-is-an-aspect-too =
+      row "T" { modules = [ class ]; }
+        {
+          includes = [ (m "c") ];
+        }
+        {
+          guard = [
+            "am"
+            "am"
+            "c"
+          ];
+          function = [
+            "am"
+            "am"
+            "c"
+          ];
+          beside = [
+            "am"
+            "am"
+            "c"
+            "p"
+          ];
+          two = [
+            "am"
+            "am"
+            "c"
+            "q"
+          ];
+        };
+    test-a-module-asks-what-the-instance-says = {
+      expr = {
+        said = (through "T" { modules = [ reads ]; } { description = "B"; }).got;
+        where =
+          (through "T" {
+            modules = [
+              ({ config, ... }: { T.marks = mkIf (config.description == "B") [ "am" ]; })
+            ];
+          } { description = "C"; }).got;
+      };
+      expected = {
+        said = alike [ "am B" ];
+        where = alike [ ];
+      };
+    };
+    test-a-module-that-forces =
+      row "T" { modules = [ { T = mkForce { marks = [ "amF" ]; }; } ]; } (m "b")
+        {
+          guard = [ "amF" ];
+          function = [ "amF" ];
+          beside = [ "amF" ];
+          two = [ "amF" ];
+        };
+    test-a-module-s-default =
+      row "T" { modules = [ { T = mkDefault { marks = [ "amD" ]; }; } ]; } (m "b")
+        (alike [
+          "b"
+        ]);
+    test-an-option-with-its-setting = row "T" {
+      modules = [
+        (
+          { config, ... }:
+          {
+            options.level = mkOption {
+              type = types.int;
+              default = 1;
+              apply = x: x * 10;
+            };
+            config.T.marks = [ "level ${toString config.level}" ];
+          }
+        )
+      ];
+    } { level = 2; } (alike [ "level 20" ]);
+    # a typed channel keeps the form its reader merges at its option
+    test-a-channel = {
+      expr =
+        let
+          option = mkOption {
+            type = types.listOf types.str;
+            default = [ "none" ];
+          };
+          at =
+            module: defs:
+            (genMerge.evalModuleTree { } [
+              { options.chan = option; }
+              {
+                chan = the "chan" {
+                  modules = [ module ];
+                  keys.chan = {
+                    category = "channel";
+                    inherit option;
+                  };
+                  defs.x = defs;
+                };
+              }
+            ]).config.chan;
+        in
+        {
+          both = at { chan = [ "am" ]; } [ (on { chan = [ "b" ]; }) ];
+          forced = at { chan = mkForce [ "am" ]; } [
+            (on { chan = [ "b" ]; })
+            (m "p")
+          ];
+          lost = at { chan = mkDefault [ "am" ]; } [ (on { chan = [ "b" ]; }) ];
+          alone = at class [ (on { chan = [ "b" ]; }) ];
+          unsaid = at class [ (on (m "b")) ];
+        };
+      expected = {
+        both = [
+          "am"
+          "b"
+        ];
+        forced = [ "am" ];
+        lost = [ "b" ];
+        alone = [ "b" ];
+        unsaid = [ "none" ];
+      };
+    };
+    # ── whether the aspect is there ──
+    # A guard decides it, and with no definition that holds there is nothing for a module to write into. An off guard
+    # beside a plain definition takes nothing away.
+    test-off = {
+      expr = {
+        alone = has "d" {
+          modules = [ class ];
+          defs.x = [ (off (m "b")) ];
+        };
+        both = has "d" {
+          modules = [ class ];
+          defs.x = [
+            (off (m "b"))
+            (off (m "c"))
+          ];
+        };
+        beside = has "d" {
+          modules = [ class ];
+          defs.x = [
+            (m "p")
+            (off (m "b"))
+          ];
+        };
+      };
+      expected = {
+        alone = [ ];
+        both = [ ];
+        beside = [
+          "am"
+          "p"
+        ];
+      };
+    };
+    # ── one that is written in a list ──
+    test-written-in-a-list = {
+      expr = has "d" {
+        modules = [ class ];
+        defs.x = [ { includes = [ (on (m "b")) ]; } ];
+      };
+      expected = [
+        "am"
+        "b"
+      ];
+    };
+    # ── an aspect that stands at a desk and, for some definitions, at its pens ──
+    # The modules are in the part held at the desk. At a pen all of it is held, and they are there once as well.
+    test-once-where-the-aspect-stands = {
+      expr = {
+        plain = split { modules = [ class ]; } [
+          (m "p")
+          (perPen (m "u"))
+        ];
+        function = split { modules = [ class ]; } [
+          (perDesk (m "p"))
+          (perPen (m "u"))
+        ];
+        each = split { modules = [ class ]; } [ (perPen (m "u")) ];
+      };
+      expected = {
+        plain = {
+          desk = [
+            "am"
+            "p"
+            "u"
+            "u"
+          ];
+          pen = [
+            "am"
+            "p"
+            "u"
+          ];
+        };
+        function = {
+          desk = [
+            "am"
+            "p"
+            "u"
+            "u"
+          ];
+          pen = [
+            "am"
+            "p"
+            "u"
+          ];
+        };
+        each = {
+          desk = [
+            "am"
+            "am"
+            "u"
+            "u"
+          ];
+          pen = [
+            "am"
+            "u"
+          ];
+        };
+      };
+    };
+    # What the pens' definition says would change what the module writes at the desk: refused there, where it is read.
+    # Said alike, or not asked for, it is served. Another class of the same aspect is served beside a refused one.
+    test-what-a-definition-below-would-change = {
+      expr =
+        let
+          u = body: [
+            (m "p")
+            (perPen (m "u" // body))
+          ];
+          when = { config, ... }: { T.marks = mkIf (config.description == "B") [ "am" ]; };
+          other = { config, ... }: {
+            T.marks = [ "am" ];
+            U.marks = [ "of ${config.description}" ];
+          };
+          p = {
+            modules = [ other ];
+            defs.x = u { description = "B"; };
+          };
+        in
+        {
+          value = split { modules = [ reads ]; } (u {
+            description = "B";
+          });
+          condition = split { modules = [ when ]; } (u {
+            description = "B";
+          });
+          sameCondition = split { modules = [ when ]; } (u {
+            description = "C";
+          });
+          sameValue = split { modules = [ reads ]; } [
+            (m "p" // { description = "B"; })
+            (perPen (m "u" // { description = "B"; }))
+          ];
+          inAFunction =
+            split
+              {
+                modules = [
+                  ({ config, ... }: { T = { ... }: { marks = [ "am ${config.description}" ]; }; })
+                ];
+              }
+              (u {
+                description = "B";
+              });
+          option = has "d" {
+            modules = [
+              (
+                { config, ... }:
+                {
+                  options.level = mkOption {
+                    type = types.int;
+                    default = 1;
+                  };
+                  config.T.marks = [ "level ${toString config.level}" ];
+                }
+              )
+            ];
+            defs.x = u { level = 2; };
+          };
+          notAsked = split { modules = [ reads ]; } (u { });
+          otherClass = {
+            T = has' "T" "d" p;
+            U = has' "U" "d" p;
+          };
+          whetherThereIsContent = has' "U" "d" {
+            modules = [ ({ config, ... }: { U.marks = mkIf (config.T != null) [ "am" ]; }) ];
+            defs.x = [
+              { U.marks = [ "p" ]; }
+              (perPen (m "u"))
+            ];
+          };
+        };
+      expected =
+        let
+          served = more: {
+            desk = sort (
+              more
+              ++ [
+                "p"
+                "u"
+                "u"
+              ]
+            );
+            pen = sort (
+              more
+              ++ [
+                "p"
+                "u"
+              ]
+            );
+          };
+        in
+        {
+          value = {
+            desk = "refused";
+            pen = [
+              "am B"
+              "p"
+              "u"
+            ];
+          };
+          condition = {
+            desk = "refused";
+            pen = [
+              "am"
+              "p"
+              "u"
+            ];
+          };
+          sameCondition = served [ ];
+          sameValue = served [ "am B" ];
+          inAFunction = {
+            desk = "refused";
+            pen = [
+              "am B"
+              "p"
+              "u"
+            ];
+          };
+          option = "refused";
+          notAsked = served [ "am Aspect x" ];
+          otherClass = {
+            T = [
+              "am"
+              "p"
+              "u"
+              "u"
+            ];
+            U = "refused";
+          };
+          whetherThereIsContent = "refused";
+        };
+    };
+    # The module's priority ranks against the pens' definition as the desk's own does.
+    test-a-module-that-forces-outranks-what-stands-below = {
+      expr =
+        let
+          r = rowAt "d" {
+            modules = [ { T = mkForce { marks = [ "amF" ]; }; } ];
+            defs.x = [
+              (m "p")
+              (perPen (m "u"))
+            ];
+          };
+        in
+        map (i: concatMap (marksAt "T") [ r.vertices.${i}.entry ]) (attrNames (r.outranked.T or { }));
+      expected = [
+        [ "u" ]
+        [ "u" ]
+      ];
+    };
+    # Several functions of the pen and nothing held at the desk: refused by name there, as before; each pen is served.
+    test-nothing-held-and-two-functions-below = {
+      expr = split { modules = [ class ]; } [
+        (perPen (m "u"))
+        (perPen (m "v"))
+      ];
+      expected = {
+        desk = "refused";
+        pen = [
+          "am"
+          "u"
+          "v"
+        ];
+      };
+    };
+    # ── a function at a class key is a part of its aspect, at any depth ──
+    test-a-class-function-is-no-aspect = {
+      expr =
+        let
+          c = {
+            writtenAtClassKey = "T";
+            fn = { desk, ... }: { marks = [ "of ${desk}" ]; };
+          };
+          at =
+            body:
+            has "d" {
+              modules = [ class ];
+              defs.x = [ (perDesk body) ];
+            };
+        in
+        {
+          one = at { includes = [ c ]; };
+          deep = at { includes = [ { includes = [ c ]; } ]; };
+        };
+      expected = {
+        one = [
+          "am"
+          "of d"
+        ];
+        deep = [
+          "am"
+          "am"
+          "of d"
+        ];
+      };
+    };
+    test-a-function-in-a-function-s-list = {
+      expr = has "p0" {
+        modules = [ class ];
+        defs.x = [ (perDesk { includes = [ (perPen (m "u")) ]; }) ];
+      };
+      expected = [
+        "am"
+        "am"
+        "u"
+      ];
+    };
+    # ── places ──
+    # Two children written in two guards of one list are two; one with a name keeps its id, and one placed before its place.
+    test-places = {
+      expr =
+        let
+          p = modules: {
+            inherit modules;
+            defs.x = [
+              {
+                includes = [
+                  (on { includes = [ (m "a") ]; })
+                  (on { includes = [ (m "b") ]; })
+                ];
+              }
+            ];
+          };
+          targets =
+            modules: defs:
+            let
+              t = treeOf {
+                inherit modules;
+                defs.x = defs;
+              };
+              v = t.relation.vertices;
+            in
+            map (s: s.target) (
+              concatMap (aspects.includeSitesOfInstance t.cnf t.values t.relation) (
+                builtins.filter (i: builtins.elem i (t.relation.reaches.d.x or [ ])) (attrNames v)
+              )
+            );
+          nameful = [
+            (perDesk {
+              includes = [
+                {
+                  name = "n";
+                  T.marks = [ "n" ];
+                }
+              ];
+            })
+          ];
+          listed = [
+            { includes = [ (m "a") ]; }
+            (on { includes = [ (m "b") ]; })
+          ];
+          under = builtins.match "aspect-instance:[0-9a-f]{64}/includes/[0-9]+";
+        in
+        {
+          both = has "d" (p [ class ]);
+          name = targets [ class ] nameful == targets [ ] nameful;
+          before =
+            builtins.filter (t: under t == null) (targets [ class ] listed)
+            == builtins.filter (t: under t == null) (targets [ ] listed);
+          fired = map (t: under t != null) (targets [ class ] listed);
+        };
+      expected = {
+        both = [
+          "a"
+          "am"
+          "am"
+          "am"
+          "am"
+          "b"
+        ];
+        name = true;
+        before = true;
+        fired = [
+          false
+          true
+        ];
+      };
+    };
+    # A module that writes no list leaves the references where they are written.
+    test-static-references = {
+      expr =
+        let
+          edges =
+            modules:
+            (treeOf {
+              inherit modules;
+              defs = {
+                x = [ (on { includes = [ "q" ]; }) ];
+                q = [ (m "q") ];
+              };
+            }).facts.includesOf.x;
+        in
+        {
+          none = edges [ ];
+          class = edges [ ({ name, ... }: { T.marks = [ "am" ]; }) ];
+          list = edges [ (named { includes = [ "q" ]; }) ];
+        };
+      expected = {
+        none = [ "q" ];
+        class = [ "q" ];
+        list = [ ];
+      };
+    };
+    # ── where a module comes from ──
+    test-facet-and-schema = {
+      expr =
+        let
+          at = p: has "d" (p // { defs.x = [ (on (m "b")) ]; });
+        in
+        {
+          facet = at {
+            keys.F = {
+              category = "facet";
+              module = class;
+            };
+          };
+          schema = at { schema.config.T.marks = [ "am" ]; };
+          emptySchema = at { schema.options.extra = mkOption { default = 1; }; };
+        };
+      expected = {
+        facet = [
+          "am"
+          "b"
+        ];
+        schema = [
+          "am"
+          "b"
+        ];
+        emptySchema = [ "b" ];
+      };
+    };
+    # ── what is left as it was ──
+    # Where no module can write anything, the firing keeps its own law.
+    test-nothing-to-write = {
+      expr =
+        let
+          speaks =
+            modules:
+            (treeOf {
+              inherit modules;
+              defs.x = [ (on (m "b")) ];
+            }).values.x.__keys.vocab.modules.active or false;
+        in
+        {
+          none = speaks [ ];
+          options = speaks [ { options.extra = mkOption { default = 1; }; } ];
+          class = speaks [ class ];
+        };
+      expected = {
+        none = false;
+        options = false;
+        class = true;
+      };
+    };
+    # A module that throws in one class is not read for another.
+    test-unread-stays-unread = {
+      expr = has "d" {
+        modules = [
+          {
+            T.marks = [ "am" ];
+            U.marks = throw "unread";
+          }
+        ];
+        defs.x = [
+          (on (m "b"))
+          (perPen (m "u" // { description = throw "unread"; }))
+        ];
+      };
+      expected = [
+        "am"
+        "b"
+        "u"
+        "u"
+      ];
+    };
+    # A function of the module arguments beside a guard is a child of the aspect, with the modules in both, and it reads
+    # its own keys: what it gives today.
+    test-a-module-function-beside-a-guard = {
+      expr = has "d" {
+        modules = [ class ];
+        defs.x = [
+          ({ config, ... }: { T.marks = [ "f ${builtins.substring 0 6 config.description}" ]; })
+          (on { description = "B"; })
+        ];
+      };
+      expected = [
+        "am"
+        "am"
+        "f Aspect"
+      ];
+    };
+  };
+}

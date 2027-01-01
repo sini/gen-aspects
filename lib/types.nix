@@ -529,7 +529,10 @@ let
         rebuild =
           p:
           let
-            c = extendCnf cnf p.modules;
+            # `withModules`, written out: this is asked at each redeclaration
+            c = extendCnf cnf p.modules // {
+              __modules = moduleFolds.of (extendCnf cnf p.modules);
+            };
           in
           rebuild (if p.modules ? keySemantics then keyLawsOf c else keyLaws) c;
       } self;
@@ -697,6 +700,19 @@ let
       }
     );
 
+  # The texts of the aspect type's refusals of a functor, apart from the type: they read its position alone.
+  functorClosureRefusal =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an attrset whose `__functor` yields a context "
+    + "closure reached an aspect position. A submodule reads an attrset definition as config, so nothing would be "
+    + "delivered, and gen-rules' lowering does not lower a functor at an aspect position. Write it as a lambda "
+    + "closure (`{ thimble, ... }: { ... }`), or have the framework lower its own form first.";
+  functorModuleRefusal =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a functor-form module function (an attrset with "
+    + "`__functor`, as `setFunctionArgs` builds) reached an aspect position. A submodule reads an attrset "
+    + "definition as config, never as a module, so its `__functor` key would be kept as an aspect attribute and "
+    + "nothing would be delivered. Write it as a lambda: `{ config, ... }: { ... }`.";
   # Palmer's flat type. One type, dispatch in merge, no recursive type construction.
   # A union (above) over its two nesting members: the plain aspect submodule, and the element that
   # coerces a function definition among several to `{ includes = [ f ]; }`.
@@ -768,18 +784,6 @@ let
           in
           builtins.isAttrs a && builtins.all builtins.isBool (builtins.attrValues a)
         );
-      functorClosureRefusal =
-        loc:
-        "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an attrset whose `__functor` yields a context "
-        + "closure reached an aspect position. A submodule reads an attrset definition as config, so nothing would be "
-        + "delivered, and gen-rules' lowering does not lower a functor at an aspect position. Write it as a lambda "
-        + "closure (`{ thimble, ... }: { ... }`), or have the framework lower its own form first.";
-      functorModuleRefusal =
-        loc:
-        "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a functor-form module function (an attrset with "
-        + "`__functor`, as `setFunctionArgs` builds) reached an aspect position. A submodule reads an attrset "
-        + "definition as config, never as a module, so its `__functor` key would be kept as an aspect attribute and "
-        + "nothing would be delivered. Write it as a lambda: `{ config, ... }: { ... }`.";
       # Every definition at a guard-bearing multi-def key becomes a FRAGMENT — nothing rejected,
       # nothing shredded (spec §2 Arm B, table). `__guard = true` here is a literal Boolean, not
       # the unresolved gen-merge marker witness 1 produces, so `walk.nix`'s `isGuardLeaf` already
@@ -1198,8 +1202,10 @@ let
             file = (builtins.head defs).file or "<unknown>";
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
-            inherit (guardVocab) classKeys declared;
+            inherit (guardVocab) classKeys;
             inherit keyLaws;
+            # the vocabulary of the position, with the type's account of its modules
+            vocab = guardVocab;
             # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
             ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
@@ -1852,7 +1858,7 @@ let
       "str"
     else if k == "key" || k == "id_hash" then
       "written"
-    else if kind == "module" || builtins.elem k (meta.declared or [ ]) then
+    else if kind == "module" || builtins.elem k (meta.vocab.declared or meta.declared or [ ]) then
       "module"
     else
       "nested";
@@ -1881,7 +1887,27 @@ let
     else
       v;
 
-  withLaws = make: cnf: make (keyLawsOf cnf) cnf;
+  withLaws = make: cnf: make (keyLawsOf cnf) (withModules cnf { });
+  # THE MODULES A GUARDED ASPECT MOUNTS, told once per construction (lib/module-fold.nix `of`): the type states them beside
+  # its `cnf`, so that the facet, schema and aspect modules all count, and a guard record carries the account with the vocabulary it
+  # was checked under.
+  withModules =
+    cnf: overrides:
+    extendCnf cnf overrides
+    // {
+      __modules = moduleFolds.of (extendCnf cnf overrides);
+    };
+  moduleFolds = import ./module-fold.nix {
+    inherit
+      prelude
+      merge
+      kindOf
+      hasClassContent
+      keyLawsOf
+      aspectSubmoduleAt
+      ;
+    structural = nativeStructuralKeys;
+  };
   keyLawsOf =
     cnf:
     builtins.mapAttrs (
@@ -1904,16 +1930,22 @@ let
   # under to its firing (as `__checkedUnder`, P3). `declared` is the position's option names where an aspect
   # type checked the guard (extension options included), else null and `keyCategory` decides. `nesting`
   # is the position's (`aspectType`): non-null, the body's own keys already sit below an undeclared one.
-  keyVocab = cnf: declared: {
-    declared =
-      if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
-    nesting = null;
-    inherit (cnf) closedKeys recursiveClosed freeformKeys;
-    classKeys = builtins.attrNames (
-      prelude.filterAttrs (_: e: builtins.isAttrs e && (e.category or null) == "class") cnf.keySemantics
-    );
-    extensible = cnf.schemaDefs != null;
-  };
+  keyVocab =
+    {
+      __modules ? null,
+      ...
+    }@cnf:
+    declared: {
+      declared =
+        if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
+      nesting = null;
+      inherit (cnf) closedKeys recursiveClosed freeformKeys;
+      classKeys = builtins.attrNames (
+        prelude.filterAttrs (_: e: builtins.isAttrs e && (e.category or null) == "class") cnf.keySemantics
+      );
+      # the aspect type's own account of its modules (lib/module-fold.nix `of`)
+      modules = __modules;
+    };
   closedGateRefusal =
     at: k:
     "gen-aspects: ${at}: undeclared aspect key '${k}' (closed-key gate on; declare it in keySemantics or list it in freeformKeys)";
@@ -1930,7 +1962,7 @@ let
         builtins.length loc - builtins.length anchor - 1
       );
       remedy =
-        if vocab.extensible then
+        if vocab.modules != null && vocab.modules.extensible then
           "Declare the key — a keySemantics class/channel/facet, or a schema extension "
           + "`schema.aspect.options.<key>` — or correct its spelling."
         else
@@ -2694,6 +2726,7 @@ in
   keyCategory = cnfDoor prelude "gen-aspects.keyCategory" keyCategory;
   # The schema has already checked the construction and extends only its own fields.
   schemaRoot = aspectsRoot;
+  inherit withModules;
   inherit keyLawsOf;
   # Not entry points, and the reason is structural rather than per-name: `canTake` carries no
   # configuration at all, `aspectId` takes an origin path, `hasClassContent`'s is a class value, and
@@ -2712,6 +2745,7 @@ in
     oneAt
     mintAspectId
     ;
+  inherit moduleFolds;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.

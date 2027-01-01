@@ -14,6 +14,7 @@
   oneAt,
   orEmpty,
   mintAspectId,
+  moduleFolds,
 }:
 let
   tm = T.term;
@@ -67,6 +68,10 @@ let
       ;
     leaf = merge.types.anything.merge;
   };
+
+  # A body that is no attribute set, or that is an aspect of its own, is handed on as it is.
+  foldable =
+    d: builtins.isAttrs d.value && !(d.value ? _type) && !(d.value ? id_hash && d.value ? key);
 
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
   # and `instanceOf` reads its core from it directly.
@@ -157,7 +162,7 @@ let
                 # definition. Each survivor keeps its fragment's defining file (`meta.files`). The key set
                 # is strict and each key's value a thunk, but reading one class key has been measured to force
                 # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
-                contentLaw (g.meta or { }) loc (
+                (args.law or contentLaw) (g.meta or { }) loc (
                   prelude.reverseList (
                     map (x: {
                       file = if x.file != null then x.file else g.meta.file or "<unknown>";
@@ -178,7 +183,7 @@ let
                 ) kept;
               in
               {
-                value = contentLaw (g.meta or { }) loc (
+                value = (args.law or contentLaw) (g.meta or { }) loc (
                   prelude.reverseList (
                     map (x: {
                       file = if x.file != null then x.file else g.meta.file or "<unknown>";
@@ -225,11 +230,101 @@ let
           throw "gen-aspects.guard: applyGuard: a context closure was handed where a guard record belongs. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the aspect through the framework's surface, or write it as a guard term (`guard (pred.has <coordinate>) <body>`)."
         else
           throw "gen-aspects.guard: applyGuard: not a guard record";
-      applyGuardScoped = applyGuardIn false;
-      applyGuardWithCore = args: g: (applyGuardScoped args g).value;
+      # THE ONE PLACE WHERE WHAT FIRED MEETS THE ASPECT'S MODULES, for a record whose modules may write something: it carries
+      # the type's own account of them (lib/module-fold.nix `of`). The definitions that survived admission are
+      # folded by the aspect's own submodule, which mounts the modules, in the order they were written and with their
+      # files and priorities; that fold stands for the position's law. With no survivor there is no aspect: the value is
+      # null. A function written at a class key is a part of its aspect and carries no such account.
+      foldedIn =
+        ranked: args: g:
+        let
+          at' = g.meta.loc or [ "<guard>" ];
+          foldOf =
+            loc:
+            moduleFolds.fold {
+              modules = moduleFolds.accountOf g;
+              vocab = moduleFolds.vocabOf g;
+              meta = g.meta or { };
+              beside = g.__beside or [ ];
+              inherit loc;
+            };
+          # stands for `contentLaw`, which takes the last definition first
+          law =
+            meta: loc: defs:
+            let
+              said = contentLaw meta loc defs;
+            in
+            if builtins.all foldable defs then
+              foldOf loc (prelude.reverseList defs) // { inherit said; }
+            else
+              {
+                entry = said;
+                inherit said;
+              };
+          one =
+            value:
+            law (g.meta or { }) at' [
+              {
+                file = g.meta.file or "<unknown>";
+                inherit value;
+              }
+            ];
+          spoken = args // {
+            inherit law;
+            # what a function at a class key fired to is no aspect, at any depth
+            markLifted = "deep";
+          };
+          carrier = g ? fragments;
+          fired = if carrier then applyGuardIn ranked spoken g else fireAt spoken at' g;
+          foldedOf = x: if carrier then x.value else one x.value;
+          whole = foldedOf fired;
+        in
+        if fired.value == null then
+          fired
+        else
+          fired
+          // {
+            value = whole.entry;
+            # what the definitions say without the modules
+            inherit (whole) said;
+            ${if fired ? project then "project" else null} =
+              state:
+              let
+                x = fired.project state;
+              in
+              x // { value = (foldedOf x).entry; };
+            ${if fired ? ranks && whole ? rankOf then "ranks" else null} =
+              k:
+              if k != null then
+                whole.rankOf k
+              else if fired.ranks null == null then
+                null
+              else
+                whole.lifted;
+          };
+      # Each public firing asks the record once, and one with no such module pays nothing for the other.
+      plainly = applyGuardIn false;
+      withModules = foldedIn false;
+      applyGuardScoped =
+        args: g: (if moduleFolds.accountOf g == null then plainly else withModules) args g;
+      applyGuardWithCore =
+        args: g:
+        (
+          (
+            if
+              (g.meta.vocab.modules.active or g.__keys.vocab.modules.active or false) && !(g ? writtenAtClassKey)
+            then
+              withModules
+            else
+              plainly
+          )
+            args
+            g
+        ).value;
     in
     {
       applyGuardScopedCore = applyGuardIn true;
+      foldGuardScopedCore = foldedIn true;
       inherit
         pred
         guard
@@ -259,6 +354,10 @@ in
 {
   inherit pred guard guardVocabOf;
   mkGuardVocab = cnfDoor prelude "gen-aspects.mkGuardVocab" (
-    cnf: removeAttrs (guardVocabOf cnf) [ "applyGuardScopedCore" ]
+    cnf:
+    removeAttrs (guardVocabOf cnf) [
+      "applyGuardScopedCore"
+      "foldGuardScopedCore"
+    ]
   );
 }

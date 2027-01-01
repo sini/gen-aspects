@@ -8,6 +8,7 @@
   genSchema,
   aspectType,
   schemaRoot,
+  withModules,
   keyLawsOf,
   mkIsModuleFn,
   aspectPath,
@@ -196,7 +197,7 @@ in
           description = "Aspects";
           default = { };
           # aspectsRoot (re-rooting container) → nested aspect identity is container-relative (A-IDENT 2b).
-          type = aspectsRoot (extendCnf cnf { inherit providerPrefix; });
+          type = aspectsRoot (withModules cnf { inherit providerPrefix; });
         }
       );
 
@@ -241,7 +242,7 @@ in
                 default = { };
                 # aspectsRoot (re-rooting container) → nested aspect identity is container-relative (A-IDENT 2b).
                 type = aspectsRoot (
-                  extendCnf cnf {
+                  withModules cnf {
                     inherit providerPrefix;
                     # Lazily inject schema-declared option modules into every instance.
                     # config.schema.aspect.__defsModule carries the merged module built
@@ -282,7 +283,7 @@ in
               type = t.lazyAttrsOf t.raw;
             };
             # aspectsRoot (re-rooting) → aspect identity is relative to the namespace's aspect root (A-IDENT 2b).
-            freeformType = aspectsRoot (extendCnf cnf ({ providerPrefix = [ name ]; } // defs));
+            freeformType = aspectsRoot (withModules cnf ({ providerPrefix = [ name ]; } // defs));
           }
         );
 
@@ -299,7 +300,8 @@ in
           }
           (
             import ./namespace.nix {
-              inherit merge aspectsRoot extendCnf;
+              inherit merge aspectsRoot;
+              extendCnf = withModules;
               inherit (import ./walk.nix) isGuardLeaf;
               structuralKeys = (import ./cnf.nix).nativeStructuralKeys;
               # `builtins.warn` where the evaluator has it, a trace otherwise, as in facts.nix
