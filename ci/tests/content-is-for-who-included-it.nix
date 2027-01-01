@@ -606,6 +606,79 @@ in
         };
       };
     };
+    # What an occurrence follows and what of it lost its list: ann forces the list of `kit`, and bob does not.
+    test-an-occurrence-that-lost-its-list-follows-nothing = {
+      expr =
+        let
+          r =
+            (relationOf {
+              defs = [
+                {
+                  who = everybody [ "kit" ];
+                  kit = { host, ... }: lists [ "plain" ];
+                  plain = mark "plain";
+                }
+                { kit = { user, ... }: lists (if user == "ann" then mkForce [ ] else [ ]); }
+              ];
+            }).byNode.h;
+          occ = r.occurrences;
+          kitsOf =
+            who:
+            map (key: occ.${key}.follows) (
+              builtins.filter (key: r.vertices.${occ.${key}.instance}.formals == { host = src "h"; }) (
+                occ.${who}.leads.kit
+              )
+            );
+        in
+        builtins.listToAttrs (
+          map (who: {
+            name = nameOf.${r.vertices.${who}.formals.user};
+            value = kitsOf who;
+          }) occ."".leads.who
+        );
+      expected = {
+        ann = [ { } ];
+        bob = [ null ];
+      };
+    };
+    # A function in the list of the plain `base` is asked for by the host, and each occurrence leads to what that gave for
+    # whom it stands. `kit`, which both users include, leads to it, so it does not stand for both at once.
+    test-an-occurrence-leads-to-its-functions-in-plain-lists = {
+      expr =
+        let
+          r =
+            (relationOf {
+              members = [
+                "who"
+                "base"
+              ];
+              defs = [
+                {
+                  who = everybody [ "kit" ];
+                  kit = { host, ... }: lists [ "base" ];
+                  base = lists [ (guard (pred.has "user") (mark "label")) ];
+                }
+              ];
+            }).byNode.h;
+          occ = r.occurrences;
+          users =
+            keys:
+            builtins.sort builtins.lessThan (
+              map (key: nameOf.${r.vertices.${occ.${key}.instance}.formals.user}) keys
+            );
+          leads = key: builtins.concatLists (builtins.attrValues occ.${key}.leads);
+        in
+        builtins.listToAttrs (
+          map (who: {
+            name = nameOf.${r.vertices.${who}.formals.user};
+            value = users (builtins.concatMap leads (leads who));
+          }) occ."".leads.who
+        );
+      expected = {
+        ann = [ "ann" ];
+        bob = [ "bob" ];
+      };
+    };
     # For whom an occurrence stands is told by ids: no name of a user is read.
     test-no-value-is-read = {
       expr = listing {

@@ -2445,6 +2445,8 @@ let
           defsOf
           declinedOf
           canOpen
+          closureOf
+          rdoor
           ;
       };
       inherit (occurrence)
@@ -3044,11 +3046,7 @@ let
                     [ ]
                   else
                     builtins.filter (r: !(st.handled.${n} ? ${r.name})) (
-                      map (ownRequest n) (
-                        builtins.concatMap (id: builtins.concatMap (r: closureOf.${r}.placed or [ ]) st.seen.${id}.plain) (
-                          ownAt st n
-                        )
-                      )
+                      map (ownRequest n) (builtins.concatMap (id: occurrence.writtenBelow st.seen.${id}) (ownAt st n))
                     );
                 asked = prelude.genAttrs nodeNames (n: builtins.listToAttrs (wantedAt n));
                 msAt = n: builtins.concatMap (r: r.mints) (builtins.attrValues asked.${n});

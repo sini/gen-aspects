@@ -1406,6 +1406,63 @@ in
       );
     };
 
+  # A function in a plain aspect's list that the scope asks for itself is there for everybody. Ann includes that plain
+  # aspect, too: what the function leads to for her alone is not known, and no other answer is given for it.
+  flake.testsError.an-occurrence-asks-no-function-of-the-scope =
+    let
+      inherit (aspects) guard pred;
+      id = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      entity = parent: key: n: {
+        inherit parent key;
+        identity = id n;
+        marked = false;
+        bindings = { };
+      };
+      row =
+        (aspects.instancesFor { }
+          (mkSchemaEval {
+            modules = [
+              {
+                config.aspects = {
+                  who = guard (pred.has "user") { includes = [ "base" ]; };
+                  base.includes = [ (guard (pred.has "host") { includes = [ "label" ]; }) ];
+                  label = guard (pred.has "user") { description = "label"; };
+                };
+              }
+            ];
+          }).config.aspects
+          {
+            suppliers = {
+              ${id "h"}.host = "h";
+              ${id "ann"}.user = "ann";
+            };
+            containment = {
+              h = entity null "host" "h";
+              ann = entity "h" "user" "ann";
+            };
+            cuts = { };
+          }
+          {
+            h = {
+              members = [
+                "who"
+                "base"
+              ];
+              sources.host = id "h";
+            };
+          }
+        ).byNode.h.occurrences;
+    in
+    {
+      test-what-it-leads-to-for-one = {
+        expr = builtins.attrValues row.${builtins.head row."".leads.who}.leads;
+        expectedError = {
+          type = "ThrownError";
+          msg = exactly "gen-aspects.instancesFor (`byNode.h.occurrences`): aspect `who` is included for some of the entities of scope 'h' alone, and it leads to `base/includes/[\"a:2\",\"aspects\",\"base\",\"includes\",0]`, a function in a plain aspect's list. The scope asks for that function itself, so it is there for everybody, and what it leads to for those alone is not known. Give the function a name and include it by that.";
+        };
+      };
+    };
+
   # The instance relation's doors (lib/instance.nix `instancesFor`; den-hoag-0cmbt spec §2.6, the C1
   # revision gate's C-B, and R-10). Each is a catchable throw naming `instancesFor`, and the node.
   flake.testsError.instance-relation-doors =

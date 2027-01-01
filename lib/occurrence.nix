@@ -37,6 +37,8 @@
   defsOf,
   declinedOf,
   canOpen,
+  closureOf,
+  rdoor,
 }:
 let
   ids = map (m: m.id);
@@ -209,6 +211,8 @@ let
       GT.derivedReads cnf (if cnf.nodeKinds == null then suppliedNames.names else { }) (guardValue a)
   ) (prelude.filterAttrs (_: mintable) core.walkNodeData);
   mattersAt = n: x: x ? guard || builtins.any (k: !(sc.${n}.sources ? ${k})) (readsAt.${x} or [ "" ]);
+  # The functions written in the lists of the plain aspects that an instance leads to.
+  writtenBelow = v: builtins.concatMap (r: closureOf.${r}.placed or [ ]) v.plain;
   # One look-ahead for both walks. `qs` are arrivals `{ m; … }` that stand for somebody; `keyOf` names what is asked
   # about (the instance, or the instance and the set of its visit). It is asked once such a one has a second
   # occurrence: from the first on through what it leads to, up to the first aspect that can read a name the scope
@@ -336,7 +340,10 @@ let
           in
           {
             inherit holder;
-            ends = !(v.clear or true) || builtins.any (mattersAt n) (v.params ++ v.statics);
+            ends =
+              !(v.clear or true)
+              || builtins.any (mattersAt n) (v.params ++ v.statics)
+              || builtins.any (x: mattersAt n x.key) (writtenBelow v);
             next = map (m: { inherit m; }) (
               listed (holder.direct ++ builtins.concatMap (r: r.value.mints) holder.exits)
             );
@@ -481,11 +488,11 @@ let
     );
 
   # ── the occurrences of a scope, unjoined ──
-  # `<key> = { instance; leads.<aspect> = [ key ]; parts.<place> = [ key ]; stopped.<place> = [ target ]; }`, and under
+  # `<key> = { instance; leads.<aspect> = [ key ]; parts.<place> = [ key ]; follows.<place> = [ target ]; }`, and under
   # `""` what the scope asked for itself. An occurrence that stands for nobody the scope does not hold has its
-  # instance's id for a key. `parts`: the functions written in the body, by where they stand in it. `stopped`: what every
-  # way of the occurrence cut at a place. Ids and keys alone. `st`: the finished walk before `joined`; `instead`: under
-  # which instance a part is listed.
+  # instance's id for a key. `parts`: the functions written in the body, by where they stand in it. `follows`: the
+  # targets that the occurrence follows at each place, `null` where it follows all of them, and `{ }` where its list was
+  # lost. Ids and keys alone. `st`: the finished walk before `joined`; `instead`: under which instance a part is listed.
   occurrencesOf =
     n: st: instead:
     let
@@ -516,7 +523,35 @@ let
           builtins.groupBy (m: m.aspect) ms
         );
       instance = id: instead.${id}.id or id;
-      stops = if cutting then cut.stoppedBy n st else { };
+      followed = if cutting then cut.followedBy n st else { };
+      # What the scope asked for itself.
+      own = builtins.concatMap (r: r.mints) (
+        builtins.filter (r: r.meet.sources == sc.${n}.sources) (builtins.attrValues st.handled.${n})
+      );
+      ownOf = builtins.groupBy (m: m.aspect) own;
+      # The scope asks for a function written in a plain aspect's list itself (`withOwn`). An occurrence leads to what
+      # that gave for whom it stands. What stands for everybody and leads on was not walked for this one alone, so it is
+      # refused, where a yes could name what is somebody else's.
+      writtenFor =
+        of: v: meet:
+        by (x: {
+          name = x.key;
+          value =
+            let
+              isFor =
+                m:
+                builtins.all (k: (meet.sources.${k} or m.formals.${k}) == m.formals.${k}) (
+                  builtins.attrNames m.formals
+                );
+              ms = builtins.filter isFor (ownOf.${x.key} or [ ]);
+              isForAll =
+                m: removeAttrs meet.open (builtins.attrNames m.formals) != { } && leadsOn st.seen.${m.id};
+            in
+            if builtins.any isForAll ms then
+              throw "${rdoor} (`byNode.${n}.occurrences`): aspect `${v.aspect}` is included for some of the entities of scope '${n}' alone, and it leads to `${x.key}`, a function in a plain aspect's list. The scope asks for that function itself, so it is there for everybody, and what it leads to for those alone is not known. Give the function a name and include it by that."
+            else
+              unique (builtins.concatMap (keysTo of) ms);
+        }) (writtenBelow v);
       placeIn =
         holder: m:
         let
@@ -542,30 +577,26 @@ let
       empty = {
         leads = { };
         parts = { };
-        stopped = { };
       };
     in
     builtins.mapAttrs (key: k: {
       instance = instance (idIn st n key);
-      leads = leads key k.children;
+      leads = writtenFor key st.seen.${idIn st n key} k.meet // leads key k.children;
       parts = partsIn key (inner.${key} or [ ]);
-      stopped = stops.${key} or { };
+      follows = followed.${key} or null;
     }) rows
     // by (m: {
       name = "${m.id}/barred";
       value = empty // {
         instance = instance m.id;
+        follows = { };
       };
     }) (builtins.filter (m: m ? barred) occ.split)
     // {
       "" = empty // {
         instance = null;
-        stopped = stops."" or { };
-        leads = leads "" (
-          builtins.concatMap (r: r.mints) (
-            builtins.filter (r: r.meet.sources == sc.${n}.sources) (builtins.attrValues st.handled.${n})
-          )
-        );
+        follows = followed."" or null;
+        leads = leads "" own;
       };
     };
 in
@@ -594,5 +625,6 @@ in
     several
     standing
     standingAt
+    writtenBelow
     ;
 }
