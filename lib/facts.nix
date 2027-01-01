@@ -536,7 +536,7 @@ rec {
           if isIncludeContent (includesDoor id i) elem then
             { kind = "content"; }
           else
-            local (includesDoor id i) elem // (if withSupplied then { given = elem; } else { })
+            local (includesDoor id i) elem // (if withSupplied != false then { given = elem; } else { })
         else if builtins.isString elem then
           # A bare string is unconditionally a REFERENCE (den-hoag-2zjg1 rulings B / TERM "i") —
           # content is never string-shaped — so it has no `isIncludeContent` escape hatch. It
@@ -791,7 +791,7 @@ rec {
               (s.target or (s.ref or null))
             ];
           in
-          if cutKeys == [ ] then
+          if cutKeys == [ ] && withSupplied == true then
             r // { inherit sites; }
           else
             # Read by a walk that follows this include, never by one that a cut stops here.
@@ -802,7 +802,12 @@ rec {
                   builtins.attrNames r.given != builtins.attrNames registered
                   || map shape sites != map shape localSites.${r.target}
                 then
-                  editedRefusal id at r.target "a visible edit in a tree with a declared cut key"
+                  editedRefusal id at r.target (
+                    if cutKeys == [ ] then
+                      "a visible edit in a tree whose scopes cut"
+                    else
+                      "a visible edit in a tree with a declared cut key"
+                  )
                 else if cutsOf r.target r.given != cutsOf r.target registered then
                   editedRefusal id at r.target "an edit of its cuts"
                 else
@@ -2033,14 +2038,13 @@ rec {
     name: body:
     let
       public = cnfDoor prelude name (body false);
-      internal = cnfDoor prelude name (body true);
     in
     public
     // {
       __functor =
         _: cnf:
-        if builtins.isAttrs cnf && (cnf.__suppliedSites or false) == true then
-          internal (removeAttrs cnf [ "__suppliedSites" ])
+        if builtins.isAttrs cnf && cnf ? __suppliedSites then
+          cnfDoor prelude name (body cnf.__suppliedSites) (removeAttrs cnf [ "__suppliedSites" ])
         else
           public cnf;
     };

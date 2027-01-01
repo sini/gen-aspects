@@ -182,6 +182,26 @@ in
           ];
       expected = builtins.genList (_: row [ ] { }) 3;
     };
+    test-a-copy-that-its-scope-cuts-is-not-compared = {
+      expr =
+        map
+          (
+            change:
+            alone {
+              members = [ "box" ];
+              inherit change;
+              cuts.main = [ "role" ];
+            }
+          )
+          [
+            "visible"
+            "poison"
+          ];
+      expected = [
+        (row [ ] { })
+        (row [ ] { })
+      ];
+    };
     test-class-only-edit-with-cut-stays-registered = {
       expr = alone {
         members = [ "box" ];

@@ -8,6 +8,8 @@ let
     {
       members,
       cut ? false,
+      # what scopes cut, which needs no cut key
+      cuts ? { },
       withPeer ? false,
       includeSites ? false,
       change ? "nested",
@@ -114,7 +116,7 @@ let
               ${source "peer"}.host = "peer";
             };
             containment = { };
-            cuts = { };
+            inherit cuts;
           }
           (
             { main = rowOf "main" members; } // (if withPeer then { peer = rowOf "peer" [ "role" ]; } else { })
