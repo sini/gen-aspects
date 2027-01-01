@@ -83,6 +83,52 @@ let
   };
 in
 {
+  flake.testsError.edited-copies =
+    let
+      inherit (import ./fixtures/edited-copies.nix { inherit aspects mkSchemaEval; }) run;
+      remedy = lib.escapeRegex ''Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include `a.fresh`.'';
+      clash =
+        members: change: field:
+        thrown (run { inherit members change; }).main (
+          "^gen-aspects[.]instancesFor: receiver 'main' reaches 'role' at '.*' and '.*' with different ${field}[.] "
+          + remedy
+          + "$"
+        );
+      refusal = change: cut: refusalFrom "box" change cut;
+      refusalFrom =
+        member: change: cut: detail:
+        thrown
+          (run {
+            members = [ member ];
+            inherit change cut;
+          }).main
+          ("^gen-aspects[.]includes .*: aspect 'role' includes ${detail}[.] " + remedy + "$");
+    in
+    {
+      test-visible-edit-after-written-role = clash [ "role" "wrap" ] "visible" "includes";
+      test-visible-edit-with-reversed-members = clash [ "wrap" "role" ] "visible" "includes";
+      test-added-key-does-not-read-its-value = clash [ "pair" ] "keys" "keys";
+      test-losing-list-is-read =
+        thrown
+          (run {
+            members = [ "pair" ];
+            change = "poison";
+          }).main
+          (exactly "losing list");
+      test-inline-in-supplied-list =
+        refusal "inline" false
+          "an inline aspect or function in its supplied includes list";
+      test-function-in-supplied-list =
+        refusal "function" false
+          "a function in its supplied includes list";
+      test-cut-edit-with-cut-key = refusal "cuts" true "an edit of its cuts";
+      test-list-edit-below-a-cut-of-another-aspect =
+        refusalFrom "passes" "visible" true
+          "a visible edit in a tree with a declared cut key";
+      test-list-edit-with-cut-key =
+        refusal "visible" true
+          "a visible edit in a tree with a declared cut key";
+    };
   flake.testsError.namespace =
     let
       cnf = cnfInternals.cnfDefaults // {

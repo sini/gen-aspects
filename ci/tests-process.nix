@@ -1091,8 +1091,9 @@
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The last
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
-          # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:28328 one-guard:9360 two-guards:17696 beside:11288 beside-nested:11952; do
+          # question which of them stand for whom (`partsAt`). A further 22 for each aspect, and 35 for one with a guard,
+          # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
+          for pin in no-guard:28504 one-guard:9640 two-guards:17976 beside:11568 beside-nested:12232; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

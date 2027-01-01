@@ -187,6 +187,7 @@ in
       "lib/occurrence.nix"
       "lib/path.nix"
       "lib/schema.nix"
+      "lib/supplied-class.nix"
       "lib/types.nix"
       "lib/walk.nix"
       "flake.nix"
