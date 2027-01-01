@@ -857,6 +857,8 @@ rec {
             i: elem:
             if builtins.isFunction elem then
               editedRefusal holder at target "a function in its supplied includes list"
+            else if guardEditedIn elem then
+              editedRefusal holder at target "an edit of a function or a guard in its supplied includes list"
             else if
               builtins.isAttrs elem
               && (
@@ -876,11 +878,75 @@ rec {
           let
             listed = prelude.imap0 unsupported elems;
           in
-          sitesOf (static.recIndex (recordsOf target (given // { includes = listed; }))) false target true
+          sitesOf (copiedIndex target (recordsOf target (given // { includes = listed; }))) false target true
             target
             [
             ]
             listed;
+      # Whether a function or a guard in a copy's list, or in content there, was given fields: it has none to change, so they
+      # would be lost.
+      guardEditedIn =
+        elem:
+        builtins.isAttrs elem
+        && (
+          if isGuardLeaf elem then
+            elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { }
+          else
+            elem ? key
+            && isIncludeContent "" elem
+            && builtins.isList (elem.includes or null)
+            && builtins.any guardEditedIn elem.includes
+        );
+      # The records of a copy's list by where they stand in it, each with the id of the element it is a copy of. That one is
+      # found by the site it was written at: a copy can hold it at another place, twice, or without what stood before it.
+      # Only a named value and what stands in one ask.
+      copiedIndex =
+        target: recs:
+        builtins.listToAttrs (
+          map (r: {
+            name = r.addr;
+            value.id = idOfRec (
+              if r.named || r.encl != null then writtenRecs.${target}.${siteOf r.elem} else r
+            );
+          }) recs
+        );
+      # the site that the type wrote of an element
+      siteOf = elem: elem.meta.sighting.site or elem.key;
+      writtenRecs = builtins.mapAttrs (
+        id: v:
+        builtins.listToAttrs (
+          map (r: {
+            name = siteOf r.elem;
+            value = r;
+          }) (recordsOf id v)
+        )
+      ) walkNodeData;
+      # `writtenElem id elem`: the element of aspect `id` that `elem`, of a copy's list, is a copy of.
+      writtenElem = id: elem: writtenRecs.${id}.${siteOf elem}.elem;
+      # The same element with what it now says as its sighting: a named value is told from another by what was written, and an
+      # edit in the copy's list wrote this one anew.
+      copiedElem =
+        id: elem:
+        if
+          !(elem ? meta.sighting) || (import ./supplied-class.nix).whole classKeys (writtenElem id elem) elem
+        then
+          elem
+        else
+          elem
+          // {
+            meta = elem.meta // {
+              sighting = elem.meta.sighting // {
+                value = builtins.removeAttrs elem [
+                  "id_hash"
+                  "key"
+                  "meta"
+                ];
+              };
+            };
+          };
+      classKeys = builtins.filter (k: (cnf.keySemantics.${k}.category or null) == "class") (
+        builtins.attrNames cnf.keySemantics
+      );
       # An anonymous node's identifier (7gp66 OQ4 (b′): an injective rendering of its declaration key,
       # never the mint). Typed content: the key the type wrote from the inclusion site's declaration
       # address (`types.nix` `unnamedSite`), so one writer. Key-less content (an applied body, a raw
@@ -1978,6 +2044,8 @@ rec {
         walkNodeData
         declarationSites
         suppliedSites
+        writtenElem
+        copiedElem
         lookOf
         localSites
         localTargets
