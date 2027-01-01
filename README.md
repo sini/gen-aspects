@@ -537,7 +537,34 @@ facts = aspects.graphFacts cnf eval.config.aspects;
 - **`isGuardLeaf v`** (top level, beside `graphFacts`) answers whether a node value is a guard leaf — a `__guard` record, the node shape whose content exists only in a context. It is the predicate the walk itself stops at, so a consumer reading `nodeData` asks it here rather than re-deriving the shape test.
 - **`isWrappedElem elem`** (top level, beside `isGuardLeaf`) classifies an aspect element (an `includes` element), a wrapper the aspect type never discharged: it answers true exactly when the element is an attrset whose `_type` is one of `if`, `merge`, `override`, `order` (the records `mkIf`, `mkMerge`, `mkOverride` and `mkOrder` build). `definition` and every other `_type` answer false, as do an attrset with no `_type`, a list and a functor. It forces the element to WHNF and forces its `_type` value, and nothing else, so a wrapper's content is never forced. It is the classification `graphFacts` refuses a wrapper by (`wrapped-include-element`) in a fired body the aspect type never merged, so a consumer classifying aspect elements asks it here rather than re-deriving it. It is that classification only; no generic wrapper or property test is offered.
 - **References resolve by identity, never by the key field alone.** A by-value element that is not inline content, and a bare string, resolve through `gen-prelude`'s `identifierOf` against this tree's nodes: a bare string must name a node by its local key, and a by-value element is the node whose stamp (`id_hash`) and `key` it carries — the key only *locates* the candidate, and the verdict compares the canonical entry, minting nothing. So a member resolves whether written by name or by value (including one whose `name` moved its key off its walk id), and each of these is refused by name, catchably, at `gen-aspects.includes (aspect '<id>', include position <i>)`: a key naming no node (a value from another tree, a key set by hand), a member edited off its canonical entry (`base // { key = "app"; }` keeps base's stamp and so is not `app`), a value carrying no stamp, and a bare string naming nothing. A `keyRef` carrying *this* tree's own origin is checked the same way against the walk and refused when it names no node; a genuinely foreign origin names a node in a fixpoint this library does not hold and is not checkable here. A refusal surfaces in every include relation of that node (`includesOf`, `foreignIncludesOf`, `unresolvedIncludesOf`) and in no other node's. The scope is keyed values: a *key-less* node value (a guard leaf, a wrapped fn) from another tree is still read as content.
-- **★ The one admission that is not a refusal: another tree's value with the same origin and the same key IS the local node.** `id_hash` is minted over origin and key, so such a value carries the local node's stamp and key, and by the identity law it is that node: it resolves to the local id, and `nodeData` serves the LOCAL value — **the foreign value's content is dropped, and nothing says so.** No loud arm exists without either widening aspect identity to content (module functions refuse identity, so most aspects would have none) or giving each tree a distinct origin (every aspect id moves, and every tree at the default origin `[ ]` breaks). To keep two trees' aspects apart, give them distinct `providerPrefix`es — their stamps then differ, and the foreign value is refused by name — or reference the other tree's node with `keyRef`. Pinned by `test-references-resolve-by-identity`'s `otherTreeSameKey` rows.
+- **Equal origin and key resolve to the same address.** Another tree with the same origin and key carries the same
+  stamp, and a by-value inclusion resolves to the local id. `nodeData` still reports the registered local declaration.
+  Give distinct trees distinct `providerPrefix`es to keep their addresses separate, and use `keyRef` for cross-tree
+  references.
+
+#### Edited copies of registered aspects
+
+An inclusion such as `config.aspects.role // { nixos.marks = [ "new" ]; }` supplies a body for the
+registered `role` address. A second name for this value keeps that address. A member, string or
+`keyRef` uses the registered body. Each receiver walks its written static includes in preorder,
+then takes new addresses from each firing round in order. The first body at an address supplies its
+classes and its children. A later arrival compares its keys and resolved include positions with the
+first body. The comparison reads the losing list without opening its children's lists or class values.
+
+A visible difference refuses with both places: other keys, or a list of other targets. So a copy that only takes
+includes away is refused beside its source too. What differs in class values alone is not seen, and the first body
+counts: a class written anew, or one written where the source leaves that declared class empty. Neither is an edit
+inside a losing copy with the same include targets. A new inline aspect or function in a supplied copy's list needs its
+own declaration.
+
+A function at a class key, which gen-rules moves into the list, is part of its class. A copy that keeps both has both.
+One that writes that class anew and keeps the list, or writes the list anew and keeps the class, is refused by name
+when the class is asked (gen-delivery). `role.includes ++ [ … ]` keeps it.
+
+In a tree with a declared cut key, a visible edit and an edit of the copy's own cuts are refused where an include of the
+copy is followed, and a class-only edit uses the registered body. A copy that a cut stops is not compared.
+Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then
+include `config.aspects.fresh`.
 
 #### A node's children as one include
 
@@ -656,7 +683,11 @@ aspects = gen-aspects.lib;
 
   **Three demands.** A membership question reads `byNode.<node>` and checks what that receiver reaches.
   Its row holds `vertices`, `instantiates`, classified `sites`, `reaches`, `nestedAt`, `declined`,
-  `undecided`, `openParts` and `outranked`. Supplier and containment checks still apply to the relation.
+  `undecided`, `openParts`, `outranked` and `supplied`. The last view maps addresses whose winning body
+  was supplied by value to `{ holder; pos; sites; }`. The holder is a selected static address or fired instance id.
+  The position is the list of include indices from that holder's selected entry to the supplied value.
+  The sites classify its children. A local reference there carries its address with no supplied body or list.
+  Supplier and containment checks still apply to the relation.
   A row rejects sources that name an aspect of the tree or an instance that the receiver reaches.
   Reading the whole `vertices` map also checks sources that name instances reached only by peers.
   Fleet fields such as `reaches`, `nestedAt` and `vertices` walk all receivers, even when followed

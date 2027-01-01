@@ -345,7 +345,10 @@ let
           in
           {
             inherit holder;
-            ends = !(v.clear or true) || builtins.any (mattersAt n) (v.params ++ v.statics);
+            ends =
+              !(v.clear or true)
+              || (!cutting && v.plain != [ ])
+              || builtins.any (mattersAt n) (v.params ++ v.statics);
             next = map (m: { inherit m; }) (
               listed (holder.direct ++ builtins.concatMap (r: r.value.mints) holder.exits)
             );
