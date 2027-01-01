@@ -791,8 +791,9 @@ rec {
             r // { inherit sites; }
           else
             # Read by a walk that follows this include, never by one that a cut stops here.
-            removeAttrs r [ "given" ]
+            r
             // {
+              inherit sites;
               edited =
                 if
                   builtins.attrNames r.given != builtins.attrNames registered
