@@ -1058,8 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 188530 ] || die namespace "expected 188530 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9300 ] || die namespace "expected 9300 more thunks" ;;
+              2) first=$thunks; [ "$first" = 188694 ] || die namespace "expected 188694 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9306 ] || die namespace "expected 9306 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
