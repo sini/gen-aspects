@@ -86,6 +86,8 @@ let
       cnfDoor
       types
       ;
+    inherit (types) moduleAccount
+      ;
   };
   instanceModule = import ./instance.nix {
     inherit prelude cnfDoor T;
@@ -96,7 +98,7 @@ let
     inherit (types)
       aspectId
       labelEntry
-      aspectType
+      moduleAccount
       hasClassContent
       ;
   };
