@@ -534,9 +534,9 @@ A function at a class key, which gen-rules moves into the list, is part of its c
 One that writes that class anew or takes it away and keeps the list, or writes the list anew and keeps the class, is refused by name
 when the class is asked (gen-delivery). `role.includes ++ [ … ]` keeps it.
 
-Where something can be cut, by a declared cut key or by `cuts` of any scope in the call, a visible edit and an edit of
-the copy's own cuts are refused where an include of the copy is followed, and a class-only edit uses the registered
-body. A copy that a cut stops is not compared.
+Where something can be cut, by a declared cut key or by `cuts` of any scope in the call, the cuts are decided from the
+registered lists. So a visible edit and an edit of the copy's own cuts are refused there, where an include of the copy is
+followed. A copy that a cut stops is not compared.
 
 A function or a guard has no fields to change. Included by value after an edit it is refused by name. Kept under a second
 name, `aspects.b = config.aspects.f // { … };`, it is `f` as declared, and the edit is not seen: write `b` as a function
