@@ -333,8 +333,12 @@ let
       # The same record by the position's own law, with its definitions as written kept beside (`written`): what an
       # aspect's modules are held against, where its parts stand below a part of its own (`foldedIn`, `beside`).
       writtenIn =
-        args: g:
+        given: g:
         let
+          # a function at a class key is no aspect in any list
+          args = given // {
+            markLifted = "deep";
+          };
           carrier = g ? fragments;
           loc = g.meta.loc or [ "<guard>" ];
           file = g.meta.file or "<unknown>";

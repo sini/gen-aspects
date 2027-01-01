@@ -229,8 +229,7 @@ let
               inherit context sources scope;
               ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
               # its list keeps the functions written at a class key apart (lib/class-functions.nix)
-              ${if value ? __silent then "markLifted" else null} = "deep";
-              ${if carrier && !(value ? __silent) then "markLifted" else null} = true;
+              ${if carrier then "markLifted" else null} = true;
               ${if shared != null then "instance" else null} = {
                 takes = received;
                 alike = shared formals sources;
@@ -1029,8 +1028,10 @@ let
                   includes = [ ];
                 };
               }
+            else if as ? keeps then
+              thinnedBy as m
             else
-              thinnedBy as m;
+              m;
           tuple = {
             context = builtins.intersectAttrs i.formals t.context;
             sources = builtins.intersectAttrs i.formals t.sources;
@@ -1071,14 +1072,11 @@ let
         };
       thinnedBy =
         as: m:
-        if as ? keeps then
-          m
-          // {
-            thin = as;
-            entry = thinned as m.entry;
-          }
-        else
-          m;
+        m
+        // {
+          thin = as;
+          entry = thinned as m.entry;
+        };
       # A part that loses elements of its list, all but the functions written at a class key or such a function whose
       # key is forced, has the others beside it, as one more instance that is nothing else. They were applied with it,
       # and what stands in them is the same part as in the whole one (`partsOf`). A function that the whole one answered
@@ -1536,7 +1534,8 @@ let
           buildAs =
             as: id: value: t:
             let
-              i = thinnedBy as (mintAt scope id t.context t.sources value);
+              m = mintAt scope id t.context t.sources value;
+              i = if as ? keeps then thinnedBy as m else m;
             in
             vertexOf holder.aspect i (handedOn i t) (core.partSites holder.aspect i.entry) true {
               inherit t value loc;
