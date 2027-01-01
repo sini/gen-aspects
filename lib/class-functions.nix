@@ -156,6 +156,40 @@ rec {
         k: isForced (least (map (d: if d.value ? ${k} then priorityOf d.value.${k} else null) defs))
       ) ds
     );
+  # The same with the lists of the definitions apart, for a fold that other definitions join (lib/module-fold.nix): of each
+  # definition its list, null where it has none that is a list of its own; `lifted`, all such elements; `rank`, the
+  # priority of the strongest list; `alone`, whether such elements are all there is.
+  apart =
+    defs:
+    let
+      values = map (v: v.includes or null) defs;
+      written = builtins.filter (v: v != null) values;
+      lifted = builtins.concatMap liftedIn written;
+      rank = least (map rankOf written);
+      forced = k: isForced (least (map (d: if d ? ${k} then priorityOf d.${k} else null) defs));
+      at = ranked forced (map (value: { inherit value; }) written);
+      pick =
+        i: vs:
+        if vs == [ ] then
+          [ ]
+        else if builtins.head vs == null then
+          [ null ] ++ pick i (builtins.tail vs)
+        else
+          [ (builtins.elemAt at i).value ] ++ pick (i + 1) (builtins.tail vs);
+    in
+    {
+      inherit lifted rank;
+      alone = lifted != [ ] && rank == null;
+      at =
+        if lifted == [ ] then
+          values
+        else if rank == null then
+          map (v: if v == null || liftedIn v != [ ] then null else v) values
+        else
+          pick 0 values;
+    };
+  # whether a value of `includes` holds an element of the definition's own
+  ranksAList = v: v != null && rankOf v != null && v != [ ];
   # The list as it is served. Where nothing is lifted it is the plain merge.
   listOf =
     defs: at: type: ds:

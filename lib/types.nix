@@ -529,7 +529,15 @@ let
         rebuild =
           p:
           let
-            c = extendCnf cnf p.modules;
+            # `withModules`, written out: this is asked at each redeclaration
+            c =
+              cnf
+              // (
+                p.modules
+                // {
+                  __modules = moduleAccount.of (extendCnf cnf p.modules);
+                }
+              );
           in
           rebuild (if p.modules ? keySemantics then keyLawsOf c else keyLaws) c;
       } self;
@@ -572,11 +580,6 @@ let
   # nobody else wrote into it. A module that writes a nested key under a condition writes it there again, so a
   # switched-off one is refused as undefined, in gen-merge's words, or the tree would have no end. A live one is an
   # aspect, until its name recurs on the way down: that module writes itself without end, and is refused by name.
-  offRepeatRefusal =
-    loc:
-    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an aspect module writes the nested key "
-    + "`${prelude.last loc}' again inside an aspect of that name that nobody else wrote into, so the tree has no end. "
-    + "Give the module a condition that is false there.";
   # Whether gen-merge's discharge (`dischargeIn`) leaves anything of a definition. It repeats that rule for `if` and
   # `merge` alone; whatever it does not decide, a condition that is no Boolean included, survives, so gen-merge reads
   # the list as written and refuses it in its own words. `ci/tests/nested-aspect-switched-off.nix` holds the two together.
@@ -768,18 +771,6 @@ let
           in
           builtins.isAttrs a && builtins.all builtins.isBool (builtins.attrValues a)
         );
-      functorClosureRefusal =
-        loc:
-        "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: an attrset whose `__functor` yields a context "
-        + "closure reached an aspect position. A submodule reads an attrset definition as config, so nothing would be "
-        + "delivered, and gen-rules' lowering does not lower a functor at an aspect position. Write it as a lambda "
-        + "closure (`{ thimble, ... }: { ... }`), or have the framework lower its own form first.";
-      functorModuleRefusal =
-        loc:
-        "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a functor-form module function (an attrset with "
-        + "`__functor`, as `setFunctionArgs` builds) reached an aspect position. A submodule reads an attrset "
-        + "definition as config, never as a module, so its `__functor` key would be kept as an aspect attribute and "
-        + "nothing would be delivered. Write it as a lambda: `{ config, ... }: { ... }`.";
       # Every definition at a guard-bearing multi-def key becomes a FRAGMENT — nothing rejected,
       # nothing shredded (spec §2 Arm B, table). `__guard = true` here is a literal Boolean, not
       # the unresolved gen-merge marker witness 1 produces, so `walk.nix`'s `isGuardLeaf` already
@@ -970,11 +961,11 @@ let
                 if gated && builtins.isFunction x && !(namespaceAt run) then
                   recursiveRefused run
                 else if isFunctorModuleDef { value = x; } then
-                  refused (functorModuleRefusal (root ++ run))
+                  refused ((import ./type-refusals.nix { inherit prelude; }).functorModuleRefusal (root ++ run))
                 else if isFunctorClosureDef { value = x; } then
-                  refused (functorClosureRefusal (root ++ run))
+                  refused ((import ./type-refusals.nix { inherit prelude; }).functorClosureRefusal (root ++ run))
                 else if isClosureDef { value = x; } then
-                  refused (bareClosureRefusal (root ++ run))
+                  refused ((import ./type-refusals.nix { inherit prelude; }).bareClosureRefusal cnf (root ++ run))
                 else
                   # a module function is a position (`posVal`)
                   { }
@@ -1198,8 +1189,10 @@ let
             file = (builtins.head defs).file or "<unknown>";
             # the position's declared class keys, first-order: the carrier's content law folds a class
             # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
-            inherit (guardVocab) classKeys declared;
+            inherit (guardVocab) classKeys;
             inherit keyLaws;
+            # the vocabulary of the position, with the type's account of its modules
+            vocab = guardVocab;
             # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
             ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
@@ -1319,36 +1312,6 @@ let
             fs = [ ];
           }
           defs;
-      # Design Section 3: a context closure handed to gen-aspects is refused by name, naming the gen-rules
-      # door and the remedy (ADR-0025). gen-aspects holds terms only. The last sentences state when a
-      # closure inside an aspect-position module function's result is lowered: only where the framework
-      # mounts gen-rules' registration table in the aspect submodule (S1 arm (a), den-hoag-lwbb1). The
-      # text names the mount by gen-aspects' own vocabulary, never by a gen-rules parameter.
-      bareClosureRefusal =
-        loc:
-        let
-          key = if builtins.length loc >= 2 then prelude.last loc else null;
-          undeclaredKeyHint =
-            if
-              key != null
-              && !(cnf.keySemantics ? ${key})
-              && key != "includes"
-              && builtins.substring 0 1 key != "["
-            then
-              " If `${key}` is an undeclared class key holding a module function, declare `${key}` in the aspect schema (`cnf.keySemantics.${key}.category = \"class\"`)."
-            else
-              "";
-        in
-        "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a context closure reached a gen-aspects-typed "
-        + "position. gen-aspects holds first-order guards only; a closure crosses the gen-rules door. Declare the "
-        + "aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, "
-        + "or write it as a guard term (`guard (pred.has <coordinate>) <body>`). If the closure sits in the result "
-        + "of a module function written at an aspect position (`{ config, ... }: { includes = [ ({ thimble, ... }: …) ]; }`), "
-        + "the lowering reaches it only where the framework mounts gen-rules' registration table inside the aspect "
-        + "submodule (`cnf.aspectModules`); "
-        + "without that mount the closure arrives here unlowered. A closure that reads none of the module function's "
-        + "arguments can also be written beside the function instead of inside it."
-        + undeclaredKeyHint;
       # The plain plane's reading of `refusalShapeOf` (top of file): an encoding whose keys this aspect
       # type DECLARES is not recognised, because a declared key is the author's and the value is that
       # author's aspect. The declared set is read only once a shape matched, inline, so an aspect pays
@@ -1362,8 +1325,6 @@ let
           r
         else
           null;
-      refusalRefusal =
-        loc: r: "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: " + refusalReachedText r;
       dispatch =
         loc: defs:
         if nesting ? off && isSwitchedOff (builtins.head defs).value then
@@ -1376,17 +1337,17 @@ let
             builtins.genList (i: builtins.elemAt loc (nesting.off - 1 + i)) (builtins.length loc - nesting.off)
           )
         then
-          { value = throw (offRepeatRefusal loc); }
+          { value = throw ((import ./type-refusals.nix { inherit prelude; }).offRepeatRefusal loc); }
         else if builtins.any isFunctorModuleDef defs then
-          { value = throw (functorModuleRefusal loc); }
+          { value = throw ((import ./type-refusals.nix { inherit prelude; }).functorModuleRefusal loc); }
         else if builtins.any isFunctorClosureDef defs then
-          { value = throw (functorClosureRefusal loc); }
+          { value = throw ((import ./type-refusals.nix { inherit prelude; }).functorClosureRefusal loc); }
         else if builtins.any isClosureDef defs then
-          { value = throw (bareClosureRefusal loc); }
+          { value = throw ((import ./type-refusals.nix { inherit prelude; }).bareClosureRefusal cnf loc); }
         else if builtins.any (d: refusalOf d.value != null) defs then
           {
             value = throw (
-              refusalRefusal loc (
+              (import ./type-refusals.nix { inherit prelude; }).refusalRefusal refusalReachedText loc (
                 refusalOf (builtins.head (builtins.filter (d: refusalOf d.value != null) defs)).value
               )
             );
@@ -1472,8 +1433,10 @@ let
       # catchably (ADR-0025 item 1). `null` passes: it is this library's representation of absence.
       orphanLeaf =
         loc: v:
-        if nesting == null || !nesting.deep || v == null then v else throw (orphanLeafRefusal loc v);
-      orphanLeafRefusal = loc: v: orphanLeafText (keyVocab cnf null) nesting.anchor loc v;
+        if nesting == null || !nesting.deep || v == null then
+          v
+        else
+          throw (orphanLeafText (keyVocab cnf null) nesting.anchor loc v);
     in
     mkUnion "aspect" keyLaws cnf {
       inherit alternatives dispatch;
@@ -1852,7 +1815,7 @@ let
       "str"
     else if k == "key" || k == "id_hash" then
       "written"
-    else if kind == "module" || builtins.elem k (meta.declared or [ ]) then
+    else if kind == "module" || builtins.elem k (meta.vocab.declared or meta.declared or [ ]) then
       "module"
     else
       "nested";
@@ -1881,7 +1844,39 @@ let
     else
       v;
 
-  withLaws = make: cnf: make (keyLawsOf cnf) cnf;
+  withLaws = make: cnf: make (keyLawsOf cnf) (withModules cnf { });
+  # THE MODULES A GUARDED ASPECT MOUNTS, told once per construction (lib/module-account.nix): the type states them beside
+  # its `cnf`, so that the facet, schema and aspect modules all count, and a guard record carries the account with the vocabulary it
+  # was checked under.
+  # `overrides` and the account join the construction in one step, so that it is copied once. With no module at all there is
+  # nothing to tell, and nothing is loaded to say so.
+  withModules =
+    cnf: overrides:
+    cnf
+    // (
+      overrides
+      // {
+        __modules =
+          if
+            (overrides.aspectModules or cnf.aspectModules) == [ ]
+            && (overrides.schemaDefs or cnf.schemaDefs) == null
+            && !(builtins.any (e: builtins.isAttrs e && e ? module) (builtins.attrValues cnf.keySemantics))
+          then
+            null
+          else
+            moduleAccount.of (extendCnf cnf overrides);
+      }
+    );
+  moduleAccount = import ./module-account.nix {
+    inherit
+      prelude
+      kindOf
+      hasClassContent
+      keyLawsOf
+      aspectSubmoduleAt
+      ;
+    structural = nativeStructuralKeys;
+  };
   keyLawsOf =
     cnf:
     builtins.mapAttrs (
@@ -1904,16 +1899,22 @@ let
   # under to its firing (as `__checkedUnder`, P3). `declared` is the position's option names where an aspect
   # type checked the guard (extension options included), else null and `keyCategory` decides. `nesting`
   # is the position's (`aspectType`): non-null, the body's own keys already sit below an undeclared one.
-  keyVocab = cnf: declared: {
-    declared =
-      if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
-    nesting = null;
-    inherit (cnf) closedKeys recursiveClosed freeformKeys;
-    classKeys = builtins.attrNames (
-      prelude.filterAttrs (_: e: builtins.isAttrs e && (e.category or null) == "class") cnf.keySemantics
-    );
-    extensible = cnf.schemaDefs != null;
-  };
+  keyVocab =
+    {
+      __modules ? null,
+      ...
+    }@cnf:
+    declared: {
+      declared =
+        if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
+      nesting = null;
+      inherit (cnf) closedKeys recursiveClosed freeformKeys;
+      classKeys = builtins.attrNames (
+        prelude.filterAttrs (_: e: builtins.isAttrs e && (e.category or null) == "class") cnf.keySemantics
+      );
+      # the aspect type's own account of its modules (lib/module-account.nix)
+      modules = __modules;
+    };
   closedGateRefusal =
     at: k:
     "gen-aspects: ${at}: undeclared aspect key '${k}' (closed-key gate on; declare it in keySemantics or list it in freeformKeys)";
@@ -1930,7 +1931,7 @@ let
         builtins.length loc - builtins.length anchor - 1
       );
       remedy =
-        if vocab.extensible then
+        if vocab.modules != null && vocab.modules.extensible then
           "Declare the key — a keySemantics class/channel/facet, or a schema extension "
           + "`schema.aspect.options.<key>` — or correct its spelling."
         else
@@ -2693,7 +2694,9 @@ in
   mkIsModuleFn = cnfDoor prelude "gen-aspects.mkIsModuleFn" mkIsModuleFn;
   keyCategory = cnfDoor prelude "gen-aspects.keyCategory" keyCategory;
   # The schema has already checked the construction and extends only its own fields.
-  schemaRoot = aspectsRoot;
+  schemaRoot =
+    laws: cnf: overrides:
+    aspectsRoot laws (withModules cnf overrides);
   inherit keyLawsOf;
   # Not entry points, and the reason is structural rather than per-name: `canTake` carries no
   # configuration at all, `aspectId` takes an origin path, `hasClassContent`'s is a class value, and
@@ -2712,6 +2715,7 @@ in
     oneAt
     mintAspectId
     ;
+  inherit moduleAccount;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.

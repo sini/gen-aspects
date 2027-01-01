@@ -73,7 +73,7 @@
   graphCore,
   aspectId,
   labelEntry,
-  aspectType,
+  moduleAccount,
   hasClassContent,
 }:
 let
@@ -115,7 +115,7 @@ let
   mint =
     shared: cnf: supplied:
     let
-      inherit (guardVocabOf cnf) applyGuardScopedCore;
+      inherit (guardVocabOf cnf) applyGuardScopedCore foldGuardScopedCore;
       labelled = labelEntry cnf;
       # ONE DECLARED SET at the mint. A checked guard is a judgement relative to the declared set it was
       # checked under (`__checkedUnder`), so it is read only under `cnf`'s (`declared`, once per `cnf`).
@@ -197,16 +197,28 @@ let
       refuse "was handed a source for formal(s) `${names notIdentity}` that is not an identity (`<kind>:<sha256>`); hand the identity of the entity or argument binding that supplied it, never its value."
     else
       let
-        fired = applyGuardScopedCore {
-          inherit context sources scope;
-          ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
-          # its list keeps the functions written at a class key apart (lib/class-functions.nix)
-          ${if carrier then "markLifted" else null} = true;
-          ${if shared != null then "instance" else null} = {
-            takes = received;
-            alike = shared formals sources;
-          };
-        } value;
+        # where the aspect's modules may write something, they are in the fold (lib/guard.nix `foldedIn`)
+        fired =
+          (
+            if
+              (value.meta.vocab.modules.active or value.__keys.vocab.modules.active or false)
+              && !(value ? writtenAtClassKey)
+            then
+              foldGuardScopedCore
+            else
+              applyGuardScopedCore
+          )
+            {
+              inherit context sources scope;
+              ${if supplied != null && supplied.over.declared == null then "supplied" else null} = supplied;
+              # its list keeps the functions written at a class key apart (lib/class-functions.nix)
+              ${if carrier then "markLifted" else null} = true;
+              ${if shared != null then "instance" else null} = {
+                takes = received;
+                alike = shared formals sources;
+              };
+            }
+            value;
       in
       {
         id = hashIdentity "aspect-instance" [ "aspect" "formals" ] (l: { inherit aspect formals; }.${l});
@@ -1447,12 +1459,29 @@ let
           id = "${holder.id}/${builtins.concatStringsSep "/" place}";
           inherit (s.part) scope;
           value = s.part.guard // {
-            meta = {
-              inherit loc;
-              file =
-                (core.walkNodeData.${holder.aspect} or (nodeData.${holder.aspect} or (missingTarget holder.aspect)))
-                .meta.file or "<unknown-file>";
-            };
+            meta =
+              let
+                place' = {
+                  inherit loc;
+                  file =
+                    (core.walkNodeData.${holder.aspect} or (nodeData.${holder.aspect} or (missingTarget holder.aspect)))
+                    .meta.file or "<unknown-file>";
+                };
+              in
+              # A part is an aspect of its own, which the modules write into as into any other. Under a property of the list
+              # its guard is checked without a vocabulary, so it takes its holder's.
+              if
+                (holder.fired.value.meta.vocab.modules or holder.fired.value.__keys.vocab.modules or null) != null
+                && (s.part.guard.__keys.vocab.modules or null) == null
+              then
+                place'
+                // {
+                  vocab = moduleAccount.vocabOf holder.fired.value // {
+                    nesting = null;
+                  };
+                }
+              else
+                place';
           };
           # Handed on below the part: what the holder hands on, and what the part took.
           handedOn = i: t: {
@@ -1653,7 +1682,14 @@ let
         mintOne: local: n: s: target:
         if (target.guard or core.walkNodeData.${target} or nodeData.${target}) ? fragments then
           let
-            p = partsAt n s target;
+            p =
+              if
+                (target.guard or core.walkNodeData.${target} or nodeData.${target}).meta.vocab.modules.active
+                  or false
+              then
+                spokenParts n s target
+              else
+                partsAt n s target;
             ms =
               if cutting then
                 cut.agreed (target.key or target) (rivals local target p)
@@ -1661,9 +1697,21 @@ let
                 rivals local target p;
           in
           ms
-          ++ prelude.optional (p.heldByNone && !modulesInert && !(demanded.open s target)) (
-            unheldPart s target ms p.parts
-          )
+          ++ prelude.optional (
+            p.heldByNone
+            && ((target.guard or core.walkNodeData.${target} or nodeData.${target}).meta.vocab.modules.active
+              or false
+            )
+            # Definitions that read nothing but what the scope binds, and hold there for nobody, are switched off: the
+            # aspect is not there, and nothing of the modules is lost.
+            && (
+              p.parts != [ ]
+              || builtins.any (
+                g: builtins.any (k: !(s.context ? ${k})) (GT.derivedReads cnf s.context g)
+              ) defsOf.${target}
+            )
+            && !(demanded.open s target)
+          ) (unheldPart s target ms p.parts)
         else
           let
             value = guardValue target;
@@ -1718,42 +1766,95 @@ let
       # left out because another one holds here. Those that hold at the scope are one instance
       # there. Then, for each entity below it, those that hold for nobody but there are one
       # instance: `{ id; value; t; }`, a definition left out saying nothing in its place.
-      # WHETHER THE ASPECT MODULES CAN SAY ANYTHING AN UNHELD VERTEX ASKS ABOUT, and so whether there is one.
-      # The vertex is the relation's own, never an authored occurrence: no definition holds at the scope,
-      # and it stands only to ask the modules (`unheldPart`). The vertex's question
-      # (`lostAtScope`) reads the modules' evaluation at the class keys and `includes` and nothing else
-      # (`fromModules`; `survives` only where that count is not 0). There, the instances say nothing
-      # (`seen` strips both), so every value is what the modules define on top of the aspect type's
-      # own declarations. A module defines only through its `config`, its `imports`, a shorthand key
-      # or a function's result, and declares through its `options`. So an attrset module with no
-      # `__functor`, whose keys are `key`, `_file` and `options` alone, and which declares neither a
-      # class, nor `includes`, nor `_module`, defines nothing there and changes no declaration that
-      # is read there: derived from the module's own keys, never declared (ADR-0013). Where EVERY
-      # module the question's evaluation mounts at the aspect's root is such, it reads 0 at every key, so
-      # there is nothing to ask and no vertex is minted (`mintsAt`). That set is the aspect modules AND
-      # the aspect type's own root modules (lib/types.nix, the keyed core's `imports`): every
-      # keySemantics facet entry's `module`, by that site's filter, and the schema's definitions module
-      # (`cnf.schemaDefs`), which is a term over the enclosing `config` and is not forced here: where it is
-      # set, the set is not inert. With none of them (no aspect module, no facet module) nothing is asked.
-      # Where one is not inert, the vertex asks all of them together, so an option one declares stays
-      # live for the module that reads it.
-      inertModule =
-        m:
-        builtins.isAttrs m
-        && !(m ? __functor)
-        && builtins.all (k: k == "key" || k == "_file" || k == "options") (builtins.attrNames m)
-        && builtins.isAttrs (m.options or { })
-        && builtins.all (k: !(k == "includes" || k == "_module" || builtins.elem k classKeysHere)) (
-          builtins.attrNames (m.options or { })
-        );
-      facetModulesHere = map (e: e.module) (
-        builtins.filter (e: builtins.isAttrs e && (e.category or null) == "facet" && e ? module) (
-          builtins.attrValues cnf.keySemantics
-        )
-      );
-      modulesInert =
-        (cnf.schemaDefs or null) == null
-        && builtins.all inertModule ((cnf.aspectModules or [ ]) ++ facetModulesHere);
+      # THE MODULES OF AN ASPECT hold for every instance of it, and the firing folds them in (lib/guard.nix). Whether one may
+      # write anything, the type says with the aspect's record, for all the modules it mounts (lib/module-account.nix).
+      # Where none can, nothing below is asked.
+      speaks = v: moduleAccount.accountOf v != null;
+      silent =
+        v:
+        v
+        // {
+          meta = v.meta // {
+            vocab = v.meta.vocab // {
+              modules = null;
+            };
+          };
+        };
+      # THEY SPEAK ONCE, WHERE THE ASPECT STANDS. Where the node holds a part of its own, the modules are in that one, and the
+      # parts for the entities below it are their definitions alone. Where it holds none, each part is the aspect as its
+      # entity has it, modules and all. A part that is not the whole aspect says so in its id, so that one id is one
+      # content. The part held at the node is one of that node's: it knows what the definitions below it say (`__beside`), for
+      # the modules that ask.
+      spokenParts =
+        n: s: a:
+        let
+          p = partsAt n s a;
+          v = guardValue a;
+          id = walkIds.${a} or aspectIdOf.${a};
+          here = sc.${n};
+          atNode = builtins.any (holdsIn here) defsOf.${a};
+          masked = is: "${id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
+          held = q: !(q ? absent) && !(q ? keep) && !(q.t ? levels) && q.t.open or { } == { };
+          below =
+            q:
+            if q ? absent then
+              q // { value = silent q.value; }
+            else if atNode then
+              (
+                let
+                  keep = q.keep or p.all;
+                in
+                q
+                // {
+                  id = masked keep;
+                  value = onlyThese keep (silent v);
+                  inherit keep;
+                  bare = true;
+                }
+              )
+            else if q ? keep then
+              q
+              // {
+                id = "${masked q.keep}/with-modules";
+                bare = false;
+              }
+            else
+              q;
+          # what the parts below the node's own say, at the node itself: for an occurrence there too, since the part is the
+          # node's
+          beside = map below (
+            builtins.filter (q: !(held q)) (if s.open or { } != { } then (partsAt n here a).parts else p.parts)
+          );
+          part =
+            q:
+            (
+              if !(held q) then
+                below q
+              else if beside == [ ] || !(moduleAccount.accountOf v).listens then
+                q
+              else
+                q
+                // {
+                  id = "${id}/beside/${builtins.hashString "sha256" (builtins.toJSON here.sources)}";
+                  own = true;
+                  value = v // {
+                    __beside = map (
+                      b: if b ? absent then { ${b.class} = _: { }; } else (((cellOf b).${a} b).listed b.t.sources).entry
+                    ) beside;
+                  };
+                }
+            )
+            // (if q ? wider then { wider = part q.wider; } else { });
+        in
+        p // { parts = map part p.parts; };
+      cellOf =
+        q:
+        if !(q ? bare) then
+          carriers
+        else if q.bare then
+          bareCarriers
+        else
+          spokenCarriers;
       classKeysHere = builtins.filter (k: cnf.keySemantics.${k}.category == "class") (
         builtins.attrNames cnf.keySemantics
       );
@@ -1816,7 +1917,13 @@ let
               [ ]
           ) v.fragments
         );
-      carriers = builtins.mapAttrs (
+      carriers = builtins.mapAttrs carrierOf core.walkNodeData;
+      # the same of definitions without the modules, and of some of the definitions with them (`spokenParts`)
+      bareCarriers = builtins.mapAttrs (a: v: carrierOf a (silent v)) core.walkNodeData;
+      spokenCarriers = builtins.mapAttrs (
+        a: v: carrierOf a (v // { __partly = true; })
+      ) core.walkNodeData;
+      carrierOf =
         a: v:
         let
           original = walkIds.${a};
@@ -1835,13 +1942,12 @@ let
           entire = variant original v;
           partial = select (
             is:
-            variant "${original}/definitions/${builtins.concatStringsSep "," (map toString is)}" (
+            variant "${original}/definitions/${builtins.concatStringsSep "," (map toString is)}${if v ? __partly then "/with-modules" else ""}" (
               onlyThese is v
             )
           );
         in
-        q: if q ? keep then partial q.keep else entire
-      ) core.walkNodeData;
+        q: if q ? keep then partial q.keep else entire;
       # Of each scope, its descendants by the identity of the entity that each one is.
       entityBelow = builtins.mapAttrs (
         _: s:
@@ -2044,7 +2150,8 @@ let
       # (a function, a path, a float), is asked alone.
       mergedWith =
         a: vs:
-        (aspectType cnf).merge ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
+        ((moduleAccount.accountOf (guardValue a)).typeAt (moduleAccount.vocabOf (guardValue a))).merge
+          ((core.walkNodeData.${a} or nodeData.${a}).meta.loc or [ "<guard-carrier>" ])
           (
             map (value: {
               file = (core.walkNodeData.${a} or nodeData.${a}).meta.file or "<unknown-file>";
@@ -2056,7 +2163,8 @@ let
         inherit priority content;
       };
       # what the instances at the scope say, but for their classes and their lists
-      seen = ms: map (m: removeAttrs m.entry ([ "includes" ] ++ classKeysHere)) ms;
+      seen =
+        ms: map (m: removeAttrs (m.minted.fired.said or m.entry) ([ "includes" ] ++ classKeysHere)) ms;
       # how many of the modules' definitions of `k` stand among themselves, beside what the instances
       # say: `e` is the one evaluation of the scope
       fromModules =
@@ -2273,11 +2381,11 @@ let
             if q ? absent then
               classMint a as q
             # a part of an occurrence is one for all who ask, so it is taken from the shared table
-            else if !(q ? held) && (!local || cutting && cut.isOwn.${a} or false) then
+            else if q ? own || !(q ? held) && (!local || cutting && cut.isOwn.${a} or false) then
               mintPart a as q.id q.value q.t
             else
               let
-                cell = carriers.${a} q;
+                cell = (if q ? bare then cellOf q else carriers).${a} q;
                 instance = (if as ? unlisted then cell.unlisted else cell.listed) q.t.sources;
               in
               instance
@@ -2314,7 +2422,7 @@ let
                 own =
                   is:
                   if (local || q ? held) && !(q ? absent) then
-                    (carriers.${a} q).rank is q.t.sources
+                    ((if q ? bare then cellOf q else carriers).${a} q).rank is q.t.sources
                   else
                     (mintAt { } q.id q.t.context q.t.sources (onlyThese is q.value)).ranks "includes";
                 kept = own (builtins.filter (i: !(builtins.elem i guards)) ps.all);
