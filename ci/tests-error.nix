@@ -3964,7 +3964,14 @@ in
               };
             }
             { config.aspects.c = aspects.guard (aspects.pred.has "user") { description = "B"; }; }
-            { config.aspects.v = aspects.guard (aspects.pred.has "user") { description = "B"; }; }
+            {
+              config.aspects.v = aspects.guard (aspects.pred.has "user") {
+                description = t.concat [
+                  (t.lit "for ")
+                  (t.readCtx "user" [ ])
+                ];
+              };
+            }
             {
               config.aspects.w.includes = [
                 "x"
@@ -4005,23 +4012,23 @@ in
           };
     in
     {
-      # one definition holds at the host, and the module asks for what the user's says (lib/module-fold.nix `agreed`)
-      test-what-the-user-s-definition-would-change =
+      # one definition holds at the host, and the module asks for what each user's says (lib/module-fold.nix `together`)
+      test-what-differs-between-two-users-beside-the-host-s =
         thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.v)
           (
-            exactly "gen-aspects: aspect `v`: a module mounted into every aspect would write something else at `nixos' given what another definition of this aspect says. That definition is a function for an entity below this scope, so it stands in an instance of its own there, and the module writes once, at this scope, without it. Say what the module reads in a definition that holds at this scope, or make an aspect of the function and include that by name."
+            exactly "gen-aspects: aspect `v`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity."
           );
-      # two values of one priority conflict, as they do in a plain aspect; what is refused is the module's reading
-      test-a-conflict-with-the-user-s-definition-is-said-so-too =
+      # two values of one priority conflict, as they do in a plain aspect, and it is said in the same words
+      test-a-conflict-with-the-user-s-definition-is-the-conflict =
         thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.c)
           (
-            exactly "gen-aspects: aspect `c`: a module mounted into every aspect would write something else at `nixos' given what another definition of this aspect says. That definition is a function for an entity below this scope, so it stands in an instance of its own there, and the module writes once, at this scope, without it. Say what the module reads in a definition that holds at this scope, or make an aspect of the function and include that by name."
+            exactly "gen-merge: the option `c.description' has conflicting definitions:\n- In `<unknown-file> (a definition of this aspect)': \"B\"\n- In `<unknown-file> (a definition of this aspect)': \"A\""
           );
-      # one function for two users: the module would write for each of them something else
+      # one function for two users and nothing held at the host
       test-what-differs-between-two-users =
         thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.e)
           (
-            exactly "gen-aspects: aspect `e`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The aspect is a function for those entities, and the module writes into it once for who reads it. Say what the module reads alike for all of them, or list the aspect at each entity."
+            exactly "gen-aspects: aspect `e`: a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity."
           );
       test-the-reach-refuses-by-name = thrown (map (i: r.vertices.${i}.entry.nixos) r.reaches.a.x) (
         exactly "gen-aspects.instancesFor: aspect `x`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead."

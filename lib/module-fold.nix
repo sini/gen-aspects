@@ -154,11 +154,7 @@ let
 
   refusal =
     loc: k:
-    throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module mounted into every aspect would write something else at `${k}' given what another definition of this aspect says. That definition is a function for an entity below this scope, so it stands in an instance of its own there, and the module writes once, at this scope, without it. Say what the module reads in a definition that holds at this scope, or make an aspect of the function and include that by name.";
-
-  eachRefusal =
-    loc: k:
-    throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module mounted into every aspect would write one thing at `${k}' for one entity below this scope and another for the next. The aspect is a function for those entities, and the module writes into it once for who reads it. Say what the module reads alike for all of them, or list the aspect at each entity.";
+    throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module mounted into every aspect would write one thing at `${k}' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity.";
 
   # The elements of a definition's list as the aspect type reads them: an aspect written there mounts the modules as any
   # other. For the definitions of a part whose own modules stand elsewhere.
@@ -190,70 +186,41 @@ let
           }
         ]).config.includes;
 
-  # `m`, each part of it refused where it is read if `o` has something else there. Nothing else is opened.
-  same = {
-    __same = true;
-  };
-  isSame = v: builtins.isAttrs v && v ? __same;
-  # A value of a class or of the list with each leaf handed out for `same`, under its own properties.
-  sameLeaves =
-    v:
-    if v == null then
-      null
-    else if builtins.isList v then
-      map (_: held same) v
-    else if typeOf v == "merge" then
-      v // { contents = map sameLeaves v.contents; }
-    else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
-      v // { content = sameLeaves v.content; }
-    else
-      same;
-  # `others`: the same value as the modules have it with each of the definitions below, one reading for each entity. Each is
-  # held against `m` alone. One that does not evaluate, as where two definitions conflict, has something else there.
+  # `m`, each part of it refused where it is read if one of `others` has something else there. Nothing else is opened.
   agreed =
     refused: m: others:
     let
-      os = map (
-        o:
-        let
-          r = builtins.tryEval o;
-        in
-        if r.success then r.value else refused
-      ) others;
-      left = builtins.filter (o: !(isSame o || isHeld o && isSame o.fired)) os;
-      all = test: builtins.all test left;
+      all = test: builtins.all test others;
     in
-    builtins.seq m (
-      if left == [ ] then
-        m
-      else if builtins.isAttrs m && all builtins.isAttrs then
-        if (m.type or null) == "derivation" && m ? outPath then
-          if all (o: (o.outPath or null) == m.outPath) then m else refused
-        else if all (o: builtins.attrNames m == builtins.attrNames o) then
-          builtins.mapAttrs (k: x: agreed refused x (map (o: o.${k}) left)) m
-        else
-          refused
-      else if builtins.isList m && all builtins.isList then
-        if all (o: builtins.length m == builtins.length o) then
-          prelude.imap0 (i: x: agreed refused x (map (o: builtins.elemAt o i) left)) m
-        else
-          refused
-      else if builtins.isFunction m && all builtins.isFunction then
-        let
-          applied = x: agreed refused (m x) (map (o: o x) left);
-        in
-        if builtins.functionArgs m == { } then
-          applied
-        else
-          {
-            __functor = _: applied;
-            __functionArgs = builtins.functionArgs m;
-          }
-      else if all (o: m == o) then
-        m
+    if others == [ ] then
+      m
+    else if builtins.isAttrs m && all builtins.isAttrs then
+      if (m.type or null) == "derivation" && m ? outPath then
+        if all (o: (o.outPath or null) == m.outPath) then m else refused
+      else if all (o: builtins.attrNames m == builtins.attrNames o) then
+        builtins.mapAttrs (k: x: agreed refused x (map (o: o.${k}) others)) m
       else
         refused
-    );
+    else if builtins.isList m && all builtins.isList then
+      if all (o: builtins.length m == builtins.length o) then
+        prelude.imap0 (i: x: agreed refused x (map (o: builtins.elemAt o i) others)) m
+      else
+        refused
+    else if builtins.isFunction m && all builtins.isFunction then
+      let
+        applied = x: agreed refused (m x) (map (o: o x) others);
+      in
+      if builtins.functionArgs m == { } then
+        applied
+      else
+        {
+          __functor = _: applied;
+          __functionArgs = builtins.functionArgs m;
+        }
+    else if all (o: m == o) then
+      m
+    else
+      refused;
 
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
@@ -272,45 +239,240 @@ let
     ];
   # Whether anybody defines `k`; an option's own default is no definition.
   stated = r: k: r.options.${k}.isDefined && !(r.provenance.${k}.defaulted or false);
-  ranks = priority: v: if priority == 100 then v else merge.mkOverride priority v;
-  # The aspect at its place over `given` and, without the key `k` that is read, over the definitions `others`.
-  readingOf =
+  # A value's definitions at the priority `p` as the strongest there can be, and no others. The functions written at a class
+  # key that the door keeps beside a list (`__lift`) have no priority and stay.
+  raised =
+    p: v:
+    let
+      t = typeOf v;
+    in
+    if t == "merge" && v ? __lift then
+      merge.mkMerge [
+        (if v.__authored then raised p (builtins.head v.contents) else merge.mkMerge [ ])
+        (merge.mkOverride (-1) (builtins.elemAt v.contents 1))
+      ]
+    else if t == "merge" then
+      v // { contents = map (raised p) v.contents; }
+    else if t == "if" then
+      v // { content = raised p v.content; }
+    else if (if t == "override" then v.priority else 100) != p then
+      merge.mkMerge [ ]
+    else
+      merge.mkOverride (-1) (if t == "override" then v.content else v);
+
+  # WHAT THE MODULES WRITE WHERE DEFINITIONS OF THE ASPECT STAND BELOW IT (`below`: for each entity there, those that hold
+  # for it and not here, as written; `given`: those held here). For each entity everything is folded, nixpkgs' own
+  # resolution decides, and what survives of the modules' content is kept. It stands here once for all of them, so where
+  # two have something else the read is refused. Two entities' definitions never meet. What the definitions write is in no
+  # answer but where they are held.
+  #
+  # `null` for a key that it says nothing of; else `{ value; option; rank; stated; }`, the key as the definitions held here
+  # and that content make it.
+  together =
     {
+      modules,
       type,
       kind,
       loc,
+      given,
+      below,
+      # the aspect as `given` and the modules make it
+      plain,
     }:
     let
-      withoutKey =
-        k: d:
+      # the definitions' own files carry a mark, which tells the modules' definitions from them
+      own = " (a definition of this aspect)";
+      marked = map (d: d // { file = d.file + own; });
+      size = builtins.stringLength own;
+      isOwn =
+        f:
+        let
+          n = builtins.stringLength f;
+        in
+        n >= size && builtins.substring (n - size) size f == own;
+      evaluated =
+        defs: merge.evalModuleTree { prefix = loc; } (baseOf type loc ++ map type.nests.entry defs);
+      # A function written at a class key is content of its class, and no element of the list.
+      belowOf = map (
+        d:
         d
         // {
           value = nestedHold kind (
             builtins.mapAttrs (
-              x: y:
-              if x == "includes" then overLists (builtins.filter (e: classFunctions.classOf e == null)) y else y
-            ) (removeAttrs d.value [ k ])
+              k: v:
+              if k == "includes" then overLists (builtins.filter (e: classFunctions.classOf e == null)) v else v
+            ) d.value
           );
+        }
+      );
+      here = evaluated (marked given);
+      # A module that asks for nothing says the same for every entity, and is evaluated once.
+      worlds =
+        if modules.listens then
+          map (ds: if ds == [ ] then here else evaluated (marked (given ++ belowOf ds))) below
+        else
+          map (_: here) below;
+      least = builtins.foldl' classFunctions.strongerOf null;
+      # the priority at which an entity's own definitions write `k`
+      belowAt = k: ds: least (map (classFunctions.rankIn k) ds);
+      survivors =
+        k:
+        let
+          at =
+            i: w:
+            let
+              p = if stated w k then w.options.${k}.highestPrio else null;
+              rank =
+                if modules.listens then p else classFunctions.strongerOf p (belowAt k (builtins.elemAt below i));
+            in
+            {
+              inherit rank;
+              defs =
+                if p == null || rank < p then
+                  [ ]
+                else if p < 1500 then
+                  builtins.filter (d: !(isOwn d.file)) w.options.${k}.definitionsWithLocations
+                else
+                  # beside what is written at its priority stands the option's own default, which nobody wrote
+                  let
+                    inherit (w.provenance.${k}) winners;
+                  in
+                  builtins.concatLists (
+                    prelude.imap0 (
+                      n: d: if isOwn d.file || (builtins.elemAt winners n).file == "<default>" then [ ] else [ d ]
+                    ) w.options.${k}.definitionsWithLocations
+                  );
+            };
+          each = prelude.imap0 at worlds;
+          # The classes of one reader are one contest: what one entity's definitions outrank is there for none.
+          floor = if kind k == "class" then least (map (e: e.rank) each) else null;
+          kept = map (e: if floor != null && floor < e.rank then e // { defs = [ ]; } else e) (
+            map (e: if e.rank == null then e // { rank = 9999; } else e) each
+          );
+          refused = refusal loc k;
+          first = builtins.head kept;
+          content = map (d: removeAttrs d [ "file" ]);
+          said = agreed refused (map (e: if e.defs == [ ] then null else e.rank) [ first ]) (
+            map (e: [ (if e.defs == [ ] then null else e.rank) ]) (builtins.tail kept)
+          );
+          same = agreed refused (content first.defs) (map (e: content e.defs) (builtins.tail kept));
+        in
+        {
+          rank = builtins.head said;
+          defs =
+            if builtins.tail kept == [ ] then
+              first.defs
+            else
+              prelude.imap0 (i: d: d // { inherit (builtins.elemAt first.defs i) file; }) same;
         };
-      leavesOf =
-        d:
-        d
-        // {
-          value = builtins.mapAttrs (
-            x: y: if x == "includes" || kind x == "class" then sameLeaves y else y
-          ) d.value;
+      heldAt = k: least (map (classFunctions.rankIn k) given);
+      settle =
+        k:
+        let
+          modulesOwn = survivors k;
+          held = heldAt k;
+          rank = classFunctions.strongerOf held modulesOwn.rank;
+        in
+        {
+          inherit rank;
+          # whether nothing that is held here stands
+          outranked = held == null || rank < held;
+          defs = if modulesOwn.rank == rank then modulesOwn.defs else [ ];
         };
+      settledAt = prelude.genAttrs keys settle;
+      # An undeclared key is no option, and its definitions are not told apart.
+      keys =
+        builtins.filter
+          (
+            k:
+            modules.writes k
+            && (modules.listens || k == "includes")
+            && (plain.options.${k}._type or null) == "option"
+          )
+          (
+            builtins.attrNames (
+              removeAttrs plain.options [
+                "_module"
+                "key"
+                "id_hash"
+                "meta"
+              ]
+            )
+          );
+      whole = merge.evalModuleTree { prefix = loc; } (
+        baseOf type loc
+        ++ map (
+          d:
+          type.nests.entry (
+            d
+            // {
+              value = builtins.mapAttrs (
+                k: v:
+                if !(settledAt ? ${k}) then
+                  v
+                else if settledAt.${k}.outranked then
+                  merge.mkMerge [ ]
+                else
+                  raised settledAt.${k}.rank v
+              ) d.value;
+            }
+          )
+        ) given
+        ++ [
+          {
+            config = prelude.genAttrs keys (
+              k:
+              let
+                inherit (settledAt.${k}) rank defs;
+              in
+              if rank == null then
+                # what a module says for the definitions held here alone stands for nobody
+                if stated plain k then
+                  merge.mkOverride (-1) (plain.options.${k}.default or null)
+                else
+                  merge.mkMerge [ ]
+              else
+                merge.mkMerge (
+                  map (
+                    d:
+                    merge.mkDefinition {
+                      inherit (d) file;
+                      value = merge.mkOverride (-1) (if d ? priority then merge.mkOrder d.priority d.value else d.value);
+                    }
+                  ) defs
+                )
+            );
+          }
+        ]
+      );
+      undeclared =
+        k:
+        let
+          without = map (d: d // { value = removeAttrs d.value [ k ]; });
+          values = map (ds: (evaluated (marked (given ++ without (belowOf ds)))).config.${k}) below;
+        in
+        agreed (refusal loc k) (builtins.head values) (builtins.tail values);
     in
-    k: given: others:
-    merge.evalModuleTree { prefix = loc; } (
-      baseOf type loc ++ map type.nests.entry (given ++ map (d: leavesOf (withoutKey k d)) others)
-    );
+    k:
+    if settledAt ? ${k} then
+      {
+        value = whole.config.${k};
+        option = whole.options.${k};
+        inherit (settledAt.${k}) rank;
+        stated = settledAt.${k}.rank != null;
+      }
+    else if kind k == "nested" && modules.listens && modules.writes k then
+      {
+        value = undeclared k;
+        rank = null;
+      }
+    else
+      null;
 
   # `{ entry; rankOf; lifted; }`: the aspect as its modules and the definitions `defs` (`{ file; value; }`, as written)
   # make it. `rankOf k` is the priority at which `k` is defined, null where nobody defines it; `lifted` the class key of
   # each element of the list that a function at a class key fired to. `beside`: for each entity below the scope, the
-  # definitions of this aspect that hold there and not here, as written (`{ file; value; }`). The modules see none of
-  # them, and where a module would write something else with them the read is refused.
+  # definitions of this aspect that hold there and not here, as written (`{ file; value; }`; `together`).
   fold =
     {
       modules,
@@ -344,52 +506,41 @@ let
       plain = merge.evalModuleTree { prefix = loc; } (baseOf type loc ++ map type.nests.entry given);
       inherit (plain) options;
 
-      # ── what the definitions below would change ──
-      # The aspect as the modules have it here, and as they would have it with what the definitions below say, all but the
-      # key that is read. Where the two differ in what is read, the read is refused; what is not read is not compared.
-      # The definitions of one entity meet those held here as they were written, so nixpkgs' own resolution decides
-      # between them; those of two entities never meet. Of a class and of the list the modules see whether there is
-      # content, and one that opens it sees this scope's alone.
-      # the entities whose definitions write a key other than `k`, where a module may write `k` at all
-      askedOf =
-        k:
-        if beside == [ ] || !(modules.writes k) then
-          [ ]
-        else
-          builtins.filter (builtins.any (d: removeAttrs d.value [ k ] != { })) beside;
-      reading = readingOf { inherit type kind loc; };
-      withBelow =
-        k:
-        reading k (
-          if k == "includes" || kind k == "class" then
-            map (
-              d:
-              if d.value ? ${k} then
-                d
-                // {
-                  value = d.value // {
-                    ${k} = sameLeaves d.value.${k};
-                  };
-                }
-              else
-                d
-            ) given
-          else
-            given
-        );
+      besides = together {
+        inherit
+          modules
+          type
+          kind
+          loc
+          given
+          plain
+          ;
+        below = beside;
+      };
       at =
-        k:
-        if askedOf k == [ ] then
-          plain.config.${k}
+        if beside == [ ] then
+          k: plain.config.${k}
         else
-          agreed (refusal loc k) plain.config.${k} (map (below: (withBelow k below).config.${k}) (askedOf k));
-
-      rankOf =
+          k:
+          let
+            b = besides k;
+          in
+          if b == null then plain.config.${k} else b.value;
+      rankHere =
         k:
         if (options.${k}._type or null) == "option" && stated plain k then
           options.${k}.highestPrio
         else
           null;
+      rankOf =
+        if beside == [ ] then
+          rankHere
+        else
+          k:
+          let
+            b = besides k;
+          in
+          if b == null then rankHere k else b.rank;
       # Elements of functions at a class key do not lose with a list (lib/class-functions.nix): where a module's list is
       # the stronger one they follow it. One yields where its class key is forced, and leaves an empty element, so that the
       # others keep their places.
@@ -416,30 +567,19 @@ let
           if k != null && classFunctions.isForced (rankOf k) then { } else e
         ) (if lost then l ++ map held lists.loose else l);
       # A key whose option the reader declares, or that is read by importing it, keeps the form the firing publishes
-      # (README, "Consume a typed channel or facet at its option"). What a module sets beside it may not differ for the
-      # definitions below either.
-      option =
-        k:
-        let
-          o = options.${k};
-          others = map (withBelow k) (askedOf k);
-        in
-        if askedOf k == [ ] then
-          o // { stated = stated plain k; }
-        else
-          o
-          // {
-            stated = agreed (refusal loc k) (stated plain k) (map (w: stated w k) others);
-            definitionsWithLocations = agreed (refusal loc k) o.definitionsWithLocations (
-              map (w: w.options.${k}.definitionsWithLocations) others
-            );
-          };
+      # (README, "Consume a typed channel or facet at its option").
       published =
         k:
         let
-          o = option k;
+          b = if beside == [ ] then null else besides k;
+          o =
+            if b == null then
+              options.${k} // { stated = stated plain k; }
+            else
+              b.option // { inherit (b) stated; };
           ds = o.definitionsWithLocations;
-          ranked = v: if o.highestPrio == 100 then v else merge.mkOverride o.highestPrio v;
+          rank = rankOf k;
+          ranked = v: if rank == 100 then v else merge.mkOverride rank v;
         in
         if kind k == "typed" then
           if !o.stated then
@@ -508,9 +648,8 @@ let
       lifted = map (e: if isHeld e then classFunctions.classOf e.fired else null) includes;
     };
   # WHAT THE MODULES WRITE INTO AN ASPECT THAT STANDS FOR SEVERAL ENTITIES AND NOT FOR THE READER ITSELF: once, whoever
-  # it is for. `each`: the definitions of each entity as written. The modules are asked with one entity's definitions
-  # at a time, and where they would write something else for the next the read is refused. What the definitions write is
-  # not in it: they stand in the entities' own instances.
+  # it is for. `each`: the definitions of each entity as written (`together`, with none held here). What the definitions
+  # write is not in it: they stand in the entities' own instances.
   place =
     {
       modules,
@@ -521,31 +660,38 @@ let
     let
       kind = modules.kindAt vocab;
       type = modules.typeAt vocab;
-      reading = readingOf { inherit type kind loc; };
-      # a module that asks for nothing, or does not write `k`, writes the same for all
-      worlds =
-        k:
-        map (reading k [ ]) (
-          if modules.listens && modules.writes k then each else [ (builtins.head each) ]
-        );
-      refused = eachRefusal loc;
-      whole = reading "includes" [ ] (builtins.head each);
-      valueOf =
+      alone = merge.evalModuleTree { prefix = loc; } (baseOf type loc);
+      besides = together {
+        inherit
+          modules
+          type
+          kind
+          loc
+          ;
+        given = [ ];
+        below = each;
+        plain = alone;
+      };
+      at =
         k:
         let
-          ws = worlds k;
+          b = besides k;
         in
-        agreed (refused k) (builtins.head ws).config.${k} (map (w: w.config.${k}) (builtins.tail ws));
+        if b != null then
+          b
+        else
+          {
+            value = alone.config.${k};
+            option = alone.options.${k};
+            stated = stated alone k;
+            rank = if stated alone k then alone.options.${k}.highestPrio else null;
+          };
       publishedOf =
         k:
         let
-          ws = worlds k;
-          w = builtins.head ws;
-          rest = builtins.tail ws;
-          ds = agreed (refused k) (if stated w k then w.options.${k}.definitionsWithLocations else [ ]) (
-            map (w: if stated w k then w.options.${k}.definitionsWithLocations else [ ]) rest
-          );
-          ranked = ranks w.options.${k}.highestPrio;
+          b = at k;
+          ds = if b.stated then b.option.definitionsWithLocations else [ ];
+          ranked = v: if b.rank == 100 then v else merge.mkOverride b.rank v;
         in
         if kind k == "typed" then
           ranked (merge.mkMerge (map (d: merge.mkDefinition { inherit (d) file value; }) ds))
@@ -563,14 +709,14 @@ let
           (
             k: _:
             if k == "includes" then
-              map release (valueOf k)
+              map release (at k).value
             else if kind k == "typed" || kind k == "module" then
               publishedOf k
             else
-              valueOf k
+              (at k).value
           )
           (
-            removeAttrs whole.config [
+            removeAttrs alone.config [
               "_module"
               "key"
               "id_hash"
@@ -579,12 +725,7 @@ let
               "meta"
             ]
           );
-      rankOf =
-        k:
-        let
-          w = builtins.head (worlds k);
-        in
-        if stated w k then w.options.${k}.highestPrio else null;
+      rankOf = k: (at k).rank;
     };
 in
 {
