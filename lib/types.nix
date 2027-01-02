@@ -1468,7 +1468,36 @@ let
           else if builtins.any isGuardRecordDef defs then
             { member = carrierType; }
           else
-            { member = sub; }
+            {
+              # A module function may force the list, and a function at a class key that stands in it is no part of it
+              # (lib/class-functions.nix). So each definition beside one keeps such functions.
+              member =
+                if builtins.any (d: builtins.isFunction d.value) defs then
+                  let
+                    inherit (import ./class-functions.nix { inherit prelude merge; }) keeping;
+                  in
+                  entryCoerced sub (
+                    d:
+                    d
+                    // {
+                      value =
+                        if builtins.isFunction d.value then
+                          { ... }:
+                          {
+                            imports = [
+                              (moduleAccount.applied {
+                                visible = config: config;
+                                returned = keeping;
+                              } d.value)
+                            ];
+                          }
+                        else
+                          keeping d.value;
+                    }
+                  )
+                else
+                  sub;
+            }
         else
           let
             v = (builtins.head defs).value;

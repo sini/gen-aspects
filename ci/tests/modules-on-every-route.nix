@@ -2798,6 +2798,67 @@ in
         ];
       };
     };
+    # Among plain definitions too, where one of them is a module function: whichever of the two forces the list. RED
+    # (gen-aspects 07f08112): [ "i" ] in `functionForces`, which main (c370f812) served right, and in `setForces`.
+    # CONTROL: two sets, where the framework says whether the function is kept (README, `retainsLifts`).
+    test-a-class-function-and-a-forced-list-of-a-plain-aspect = {
+      expr =
+        let
+          z = {
+            # as the door hands it
+            includes = [
+              (
+                on (m "z")
+                // {
+                  writtenAtClassKey = "T";
+                  writtenAlone = true;
+                }
+              )
+            ];
+          };
+          forced = {
+            includes = mkForce [ (m "i") ];
+          };
+          at =
+            defs:
+            sort (
+              map (e: if e ? writtenAtClassKey then "function at ${e.writtenAtClassKey}" else "i")
+                (treeOf { defs.x = defs; }).values.x.includes
+            );
+        in
+        {
+          functionForces = at [
+            z
+            ({ lib, ... }: forced)
+          ];
+          setForces = at [
+            ({ lib, ... }: z)
+            forced
+          ];
+          besideAnother = at [
+            z
+            forced
+            fn
+          ];
+          twoSets = at [
+            z
+            forced
+          ];
+        };
+      expected =
+        let
+          both = [
+            "function at T"
+            "i"
+          ];
+        in
+        {
+          functionForces = both;
+          setForces = both;
+          besideAnother = both;
+          twoSets = [ "i" ];
+        };
+    };
     # gen-rules registers the closures in a function's result in an option that it mounts into every aspect, and looks for
     # them in the carrier as it is declared. Each function stands there by itself, one at a nested key too; one that asks
     # what its aspect says to know them has none there, and takes none from another.
