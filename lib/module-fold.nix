@@ -1291,22 +1291,19 @@ let
           );
     in
     {
-      # The names alone say that there is nothing to judge.
-      entry =
-        if meta ? moduleFunctions && removeAttrs entry vocab.declared != { } then
-          assert builtins.all (stands (prelude.concatStringsSep "." loc) vocab defs plain.config
-            (saidIn vocab meta defs plain)
-            (
-              k:
-              (merge.evalModuleTree { prefix = loc; } (
-                baseOf type loc name
-                ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
-              )).config
-            )
-          ) (builtins.attrNames (removeAttrs entry vocab.declared));
-          entry
-        else
-          entry;
+      inherit entry;
+      # Whether what the functions say stands: true, or the refusal (lib/guard.nix, THE QUESTION). The names alone say that there
+      # is nothing to judge.
+      ${if meta ? moduleFunctions && removeAttrs entry vocab.declared != { } then "judged" else null} =
+        builtins.all
+          (stands (prelude.concatStringsSep "." loc) vocab defs plain.config (saidIn vocab meta defs plain) (
+            k:
+            (merge.evalModuleTree { prefix = loc; } (
+              baseOf type loc name
+              ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
+            )).config
+          ))
+          (builtins.attrNames (removeAttrs entry vocab.declared));
       rankOf = ranksSafely kind rankOf;
       lifted = map (e: classFunctions.classOf (if isHeld e then e.fired else e)) listed;
     };

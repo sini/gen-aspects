@@ -116,9 +116,12 @@ let
       # attribute, so firing it allocates nothing for it.
       applyGuardIn =
         ranked: args: g:
-        # A carrier the walk handed out (lib/walk.nix) is judged where it is fired, which is where it is read:
-        # `__judged` is null or throws (lib/types.nix `judgePlain`).
-        assert !(g ? __judgeOnFire) || g.__judged == null;
+        # THE QUESTION, whether what an aspect says stands, is asked by who reads its content.
+        # A carrier the walk handed out (lib/walk.nix) carries it (`__judged`, null or throws: lib/types.nix `judgePlain`), and
+        # the fold of its module functions says it of them (`judged`: true, or the refusal; lib/module-fold.nix). A firing for one context is read where it is
+        # fired. An instance of the relation is fired also for what it leads to, by who reads any other instance, so it hands
+        # the question on, and the relation asks it in the one place where it gives an entry out (lib/instance.nix `vertices`).
+        assert args ? instance || !(g ? __judgeOnFire) || g.__judged == null;
         if g ? fragments then
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
@@ -184,6 +187,8 @@ let
                   )
                 );
             scope = builtins.foldl' (acc: x: acc // x.r.scope) args.scope kept;
+            # the carrier itself, which carries its question
+            ${if g ? __judgeOnFire && args ? instance then "asks" else null} = g;
             ${if args ? instance then "project" else null} =
               state:
               let
@@ -347,7 +352,10 @@ let
         else
           fired
           // {
-            value = settled whole.entry;
+            value =
+              assert args ? instance || whole.judged or true;
+              settled whole.entry;
+            ${if args ? instance && whole ? judged then "judged" else null} = whole.judged;
             # what the definitions say without the modules
             inherit (whole) said;
             ${if fired ? project then "project" else null} =

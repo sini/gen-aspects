@@ -2285,6 +2285,13 @@ let
             ) here;
           masked = is: "${id}/definitions/${builtins.concatStringsSep "," (map toString is)}";
           held = q: !(q ? absent) && !(q ? keep) && !(q.t ? levels) && q.t.open or { } == { };
+          # Whether what the module functions say stands, asked of the parts that fold them. The other parts leave them out, and
+          # none of the aspect is given out where they are refused (`vertices`).
+          stands = builtins.all (
+            q:
+            (((if atNode then carriers else spokenCarriers).${a} q).listed q.t.sources).minted.fired.judged
+              or true
+          ) (builtins.filter (q: !(q ? absent) && (!atNode || held q)) p.parts);
           below =
             q:
             if q ? absent then
@@ -2374,7 +2381,11 @@ let
             )
             // (if q ? wider then { wider = part q.wider; } else { });
         in
-        p // { parts = map part p.parts; };
+        p
+        // {
+          parts = map part p.parts;
+          ${if v ? meta.moduleFunctions && !(builtins.all held p.parts) then "stands" else null} = stands;
+        };
       cellOf =
         q:
         if !(q ? bare) then
@@ -2915,7 +2926,9 @@ let
                 };
               };
         in
-        if qs == [ ] || builtins.tail qs == [ ] then
+        if ps ? stands then
+          map (m: m // { inherit (ps) stands; }) (rivals local a (removeAttrs ps [ "stands" ]))
+        else if qs == [ ] || builtins.tail qs == [ ] then
           map (q: mint { } q // (if q ? wider then { wider = mint { } q.wider; } else { })) qs
         else
           let
@@ -4463,7 +4476,12 @@ let
           inherit undecided;
           vertices = builtins.mapAttrs (id: m: {
             inherit (m) formals;
-            entry = if m.minted.fired.keyed or false then projected.${id}.entry else m.entry;
+            # The one place where the relation gives an entry out, and so where it is asked whether that stands (lib/guard.nix, THE
+            # QUESTION). Everything above reads lists and names of it for who leads where, without asking.
+            entry =
+              assert m.minted.fired.asks.__judged or null == null;
+              assert (m.minted.fired.judged or true) && m.stands or true;
+              if m.minted.fired.keyed or false then projected.${id}.entry else m.entry;
             scope = if m.minted.fired.keyed or false then projected.${id}.scope else m.scope;
             ${if m.parts != [ ] && servedParts ? ${id} then "parts" else null} = true;
           }) final.seen;

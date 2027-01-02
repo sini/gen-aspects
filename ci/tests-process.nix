@@ -1013,6 +1013,30 @@
             echo "$line"
           done
 
+          # A missing attribute beside a guard (ci/fixtures/process-wrong-aspect.nix): it ends the evaluation of who reads the
+          # aspect, and of nobody else. In a set the type meets it where it looks for lists and functions (lib/types.nix
+          # `positionsOf`), so there it ends the five fields too: a limitation, and a cell that answers is never counted fixed.
+          wrongAspect() { cellsFile=${./fixtures}/process-wrong-aspect.nix evalArm "$1"; }
+          missed() {
+            [ "$rc" -ne 0 ] || die "$1" "expected a missing attribute, got exit 0 and '$val'"
+            grep -q "attribute 'nope' missing" "$TMPDIR/err" \
+              || die "$1" "expected the missing-attribute channel (exit $rc), got: $(grep error "$TMPDIR/err" | head -2)"
+          }
+          for arm in function:misses function:misses-in-a-function function-for-pens:misses set:misses-in-a-function; do
+            wrongAspect "$arm:fields"
+            [ "$rc" -eq 0 ] && [ "$val" = true ] \
+              || die "$arm:fields" "expected exit 0 and the fields as beside a right aspect, got $rc and '$val'"
+          done
+          for arm in function:misses function:misses-in-a-function function-for-pens:misses set:misses; do
+            wrongAspect "$arm:entry"
+            missed "$arm:entry"
+            wrongAspect "$arm:other"
+            [ "$rc" -eq 0 ] && [ "$val" = '[ ]' ] || die "$arm:other" "expected exit 0 and nothing, got $rc and '$val'"
+          done
+          wrongAspect set:misses:fields
+          missed set:misses:fields
+          echo "beside-a-missing-attribute: a function's ends who reads the aspect; a set's ends the five fields too"
+
           # A holder mints once. Each distinct suffix binding mints once more, even with many routes.
           plainPoint() {
             local arm=$1 size=$2 width=$3 targets=$4 prefix count
@@ -1260,10 +1284,11 @@
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`,
-          # and 4 for what a declared option is set to (`option-package`, `option-endless`, and 2 for a package that aborts).
-          [ "$ran" = "441" ] || die runner "expected 441 evaluations, ran $ran"
+          # and 4 for what a declared option is set to (`option-package`, `option-endless`, and 2 for a package that aborts),
+          # and 13 for a missing attribute beside a guard (`process-wrong-aspect.nix`).
+          [ "$ran" = "454" ] || die runner "expected 454 evaluations, ran $ran"
           echo "tests-process: 67 cells, every exit read unpiped, every death on its named channel, every count read" > $out
-        ''
+''
         + ''
           cat "$out"
         ''
