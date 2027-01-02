@@ -189,6 +189,91 @@ in
         edited = null;
       };
     };
+    # A function at a class key of x stands in its list and is part of its class: whoever forces the class takes it away, and
+    # whoever forces the list leaves it. `class` and `list`: what the function says, and x's other include, where ed writes so.
+    test-a-force-reaches-the-class-functions-of-its-class = {
+      expr =
+        let
+          function = aspects.guard (aspects.pred.has "host") (mark "function") // {
+            writtenAtClassKey = "nixos";
+          };
+          under' =
+            extra:
+            builtins.concatMap
+              (
+                e:
+                if builtins.isString e then
+                  [ e ]
+                else if e ? writtenAtClassKey then
+                  marks (vocab.applyGuard { host = "h"; } e)
+                else
+                  [ ]
+              )
+              (evaluate [
+                {
+                  includes = [
+                    "y"
+                    function
+                  ];
+                }
+              ] (x: x) extra).ed.includes;
+          force = genMerge.mkForce;
+          sort = builtins.sort builtins.lessThan;
+          both = property: {
+            class = sort (under' {
+              nixos = property { marks = [ "w" ]; };
+            });
+            list = sort (under' {
+              includes = property [ "z" ];
+            });
+          };
+        in
+        {
+          forced = both force;
+          conditional = both (v: genMerge.mkIf true (force v));
+          off = both (v: genMerge.mkIf false (force v));
+          merged = both (v: genMerge.mkMerge [ (force v) ]);
+          ordinary = both (genMerge.mkOverride 100);
+          stronger-than-ordinary = both (genMerge.mkOverride 99);
+          default = both genMerge.mkDefault;
+        };
+      expected =
+        let
+          forced = {
+            class = [ "y" ];
+            list = [
+              "function"
+              "z"
+            ];
+          };
+          whole = [
+            "function"
+            "y"
+          ];
+        in
+        {
+          inherit forced;
+          conditional = forced;
+          merged = forced;
+          stronger-than-ordinary = forced;
+          off = {
+            class = whole;
+            list = whole;
+          };
+          default = {
+            class = whole;
+            list = whole;
+          };
+          ordinary = {
+            class = whole;
+            list = [
+              "function"
+              "y"
+              "z"
+            ];
+          };
+        };
+    };
     # A class that is broken is refused where it is read, and nothing else of the aspect with it, in both orders of the definitions.
     test-a-broken-class-is-refused-alone = {
       expr =
