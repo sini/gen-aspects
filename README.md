@@ -291,7 +291,7 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   asks: there the definitions stand apart.
 - **A function written at a class key is content of its class**, although it stands in `includes` once it is lowered. It stays
   where another definition forces the list, and a definition that writes only such a function makes no list. It ranks at
-  its class key: who forces that key takes it away. Among plain definitions alone, module functions among them, that holds only where the framework says
+  its class key: who forces that key takes it away. Among plain definitions alone that holds where one of them is a module function, and else only where the framework says
   `retainsLifts = true` at the aspects' path (gen-rules), and there a forced class key does not take the function away.
 - **A condition that nothing decides for one who asks is refused**, also where it is true for another one. One that is false
   for somebody changes nothing for the others.

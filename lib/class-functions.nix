@@ -192,6 +192,32 @@ rec {
           v;
     in
     v: if rankOf v == null then null else authored v;
+  # A definition of a plain aspect whose list keeps such a function whatever another definition's list outranks: the form that
+  # the loader writes where it is told that the type keeps it (gen-rules `retainsLifts`, gen-merge `liftedMerge`).
+  keeping =
+    v:
+    if builtins.isAttrs v && v ? _type then
+      if v._type == "merge" then
+        v // { contents = map keeping v.contents; }
+      else if v._type == "if" || v._type == "override" || v._type == "order" then
+        v // { content = keeping v.content; }
+      else
+        v
+    else if builtins.isAttrs v && v ? includes then
+      v
+      // {
+        includes =
+          let
+            functions = liftedIn v.includes;
+            list = listAlone v.includes;
+          in
+          if functions == [ ] || v.includes ? __lift then
+            v.includes
+          else
+            merge.liftedMerge (list != null) (if list == null then [ ] else list) functions;
+      }
+    else
+      v;
   # The list as it is served. Where nothing is lifted it is the plain merge.
   listOf =
     defs: at: type: ds:
