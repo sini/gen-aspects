@@ -1367,14 +1367,11 @@ let
               # modules (lib/module-fold.nix), so each reads the aspect as one instance has it, guards that fired included.
               ${if split ? functions then "moduleFunctions" else null} =
                 fold.returned.functions or split.functions;
-              # and the guards they returned, by name, null where none of them can return one
-              ${if split ? functions then "returned" else null} =
-                if fold ? returned || vocab.modules.returns then
-                  prelude.genAttrs (builtins.filter (n: n != null) (
-                    map (p: p.f.returnedAs or p.f.guard.__returned.id or null) built
-                  )) (_: null)
-                else
-                  null;
+              # and the guards they returned, by name, where one of them may return one
+              ${if split ? functions && (fold ? returned || vocab.modules.returns) then "returned" else null} =
+                prelude.genAttrs
+                  (builtins.filter (n: n != null) (map (p: p.f.returnedAs or p.f.guard.__returned.id or null) built))
+                  (_: null);
               # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
               ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
               # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)

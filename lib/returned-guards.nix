@@ -20,6 +20,8 @@ let
 
   # ── the form of a result ──
   # The key under which a result is told, and the one of a guard within it.
+  # A tag begins with the number of its function among all functions of the aspect, which `standing` gives and the fold counts
+  # again: whatever newly makes a carrier of definitions must go through `standing`, or a tag names another function.
   tagOf = tag: i: "${tag}.${toString i}";
   # `way`: the steps to it, a number into `mkMerge`, null into the content of another property
   idOf = tag: way: "${tag}:${builtins.concatStringsSep "." (map toString way)}";
