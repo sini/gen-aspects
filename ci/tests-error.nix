@@ -83,6 +83,61 @@ let
   };
 in
 {
+  flake.testsError.an-aspect-that-does-not-open =
+    let
+      inherit
+        (import ./fixtures/unopened-keys.nix {
+          inherit aspects genMerge mkSchemaEval;
+        })
+        boom
+        fleet
+        onHost
+        m
+        us
+        ;
+      mine = exactly "MINE";
+      f = body: { lib, ... }: body;
+      # h1 comes to `ed` by `include`; h2, which does not, is served in the same tree
+      h1 =
+        ed: include:
+        let
+          o = fleet (us include // { defs = [ { inherit ed; } ]; });
+        in
+        if o.answers.h2 == [ "other" ] then
+          o.reached "h1"
+        else
+          throw "h2, which does not use the aspect, is refused";
+      imports = f { imports = [ boom ]; };
+      graph =
+        let
+          o = fleet { defs = [ { ed = imports; } ]; };
+        in
+        aspects.graphFacts o.cnf o.values;
+      projected =
+        let
+          o = fleet { defs = [ { ed = imports; } ]; };
+        in
+        aspects.projectionFacts o.cnf o.values;
+      guardReturned = exactly "gen-aspects: aspect `ed`: a module function of this aspect returns a guard. A function of the module arguments is a definition that always holds, so it can't be one that a guard decides. Write the guard as a definition of its own, `guard <condition> { … }`, or write a context function, `{ host, ... }: { … }`.";
+    in
+    {
+      # who uses it gets its own error, in each way
+      test-by-name = thrown (h1 imports (_: "ed")) mine;
+      test-by-value = thrown (h1 imports (a: a.ed)) mine;
+      test-by-reference = thrown (h1 imports (_: aspects.keyRef { path = "ed"; })) mine;
+      test-by-a-name-below = thrown (h1 imports (_: "ed/good")) mine;
+      test-a-throw = thrown (h1 boom (_: "ed")) mine;
+      test-a-function-that-returns-a-guard = thrown (h1 (f (onHost (m "g"))) (_: "ed")) guardReturned;
+      # each fact of the whole graph, and what stands for the aspect in what is known
+      test-the-nodes = thrown graph.nodes mine;
+      test-the-parents = thrown graph.parentOf mine;
+      test-the-dead = thrown graph.deadNested mine;
+      test-because = thrown (builtins.head graph.partial.because).target mine;
+      test-its-class = thrown graph.partial.known.nodeData.ed.T mine;
+      test-its-includes = thrown projected.includeSitesOf.ed mine;
+      # the facts that delivery reads hold no list of all nodes
+      test-the-nodes-of-a-projection = thrown projected.nodes mine;
+    };
   flake.testsError.a-key-that-does-not-open =
     let
       inherit

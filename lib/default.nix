@@ -64,7 +64,7 @@ let
       ;
     inherit (identity) hashIdentity;
     declaredOptions = cnf: (types.aspectSubmodule cnf).getSubOptions [ ];
-    inherit (types) plainOptions;
+    inherit (types) plainOptions mintAspectId;
     mergedList =
       loc: value:
       merge.mergeDefs loc (merge.types.listOf merge.types.raw) [
@@ -204,7 +204,7 @@ in
   flatten = import ./flatten.nix walker.walk; # a plain function of the aspects
   # `graphFacts cnf aspects` →
   # `{ nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
-  #   nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; }` —
+  #   nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; partial; }` —
   # THE aspect graph's facts as plain data. The node set, the edge relations and the node values,
   # published so a framework assembles the graph from them instead of parsing `flatten`'s key for
   # parenthood (ADR-0012: the flat registry is a projection, never a source). The id and the parent

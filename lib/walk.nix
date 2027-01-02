@@ -308,7 +308,7 @@ let
       #                  | { path = [ seg … ]; edge = { kind = "unknown"; target = <the key's own error>; }; } … ],
       # parent before children. An edge entry is a position, never a node.
       walk = collectEntries plain null (_: false) [ ] [ ];
-      # `walkSkipping plain whole mayFail skip aspects`: the same walk, never reading a key `skip` names inside an
+      # `walkSkipping unopened plain whole mayFail skip aspects`: the same walk, never reading a key `skip` names inside an
       # aspect. `graphCore` skips `includes`, a list and so never a nested aspect, and every declared
       # key (class, channel, facet). A declared key's value is content and never a nested aspect, so
       # skipping it has two effects. First, an unreached aspect's
@@ -319,17 +319,30 @@ let
       #
       # The tree is walked as it is. Only where that is refused is it walked again, and a key that does not open is an
       # edge of kind `unknown`. With `whole`, the keys `mayFail` names alone are let be, and any other refuses.
+      #
+      # An aspect that does not open itself (a module of it throws, so its keys are not known) is a node by its name alone:
+      # `unopened name error` is its value, and an edge of kind `unknown` at its own place (`itself`) gives the same error.
+      # What ends the evaluation is no error that is seen here.
       walkSkipping =
-        plain: whole: mayFail: skip: aspects:
+        unopened: plain: whole: mayFail: skip: written:
         let
-          walked = collectEntries plain null skip [ ] [ ] aspects;
+          walked = collectEntries plain null skip [ ] [ ] written;
+          names = builtins.partition (k: opens written.${k}) (builtins.attrNames written);
+          aspects = removeAttrs written names.wrong;
+          closed = builtins.concatMap (k: [
+            {
+              path = [ k ];
+              value = unopened k (builtins.seq (isGuardLeaf written.${k}) null);
+            }
+            (unknownAt [ k ] written.${k} // { itself = true; })
+          ]) names.wrong;
         in
         if (builtins.tryEval (builtins.seq walked null)).success then
           walked
         else if whole then
-          collectEntries plain mayFail skip [ ] [ ] aspects
+          closed ++ collectEntries plain mayFail skip [ ] [ ] aspects
         else
-          collectKnown plain mayFail skip aspects;
+          closed ++ collectKnown plain mayFail skip aspects;
       # `walkWhole skip aspects`: the same walk, which a key that does not open refuses.
       walkWhole = skip: collectEntries plain null skip [ ] [ ];
       # `faultIn plain mayFail skip own elem`: the first key that does not open of one value that stands at no place of the tree, an include element;

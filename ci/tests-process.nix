@@ -1117,6 +1117,14 @@
           w=$(warned); [ "$w" = 1 ] || die unopened-said "expected one warning, counted $w"
           strictly unopenedAt unopened-said
           [ "$rc" != 0 ] || die unopened-said "abort-on-warn did not reach the cell, so it proves nothing above"
+          unopenedAt unopened-aspect-served
+          [ "$rc" = 0 ] && [ "$val" = '[ "other" ]' ] || die unopened-aspect-served "exit $rc, value '$val', $(cat "$TMPDIR/err")"
+          w=$(warned); [ "$w" = 0 ] || die unopened-aspect-served "expected no warning, counted $w"
+          strictly unopenedAt unopened-aspect-served
+          [ "$rc" = 0 ] || die unopened-aspect-served "under abort-on-warn: exit $rc"
+          unopenedAt unopened-aspect-said
+          [ "$rc" = 0 ] && [ "$val" = 2 ] || die unopened-aspect-said "exit $rc, value '$val'"
+          w=$(warned); [ "$w" = 1 ] || die unopened-aspect-said "expected one warning, counted $w"
           echo "unopened: who does not use the aspect is served with no warning, also under abort-on-warn; graphFacts warns once"
 
           # LIMIT. Of two faults of one aspect the second may be one that nothing catches. Alone the first is refused to who
@@ -1253,8 +1261,8 @@
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`,
           # and 4 for what a declared option is set to (`option-package`, `option-endless`, and 2 for a package that aborts).
-          [ "$ran" = "438" ] || die runner "expected 438 evaluations, ran $ran"
-          echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          [ "$ran" = "441" ] || die runner "expected 441 evaluations, ran $ran"
+          echo "tests-process: 67 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

@@ -149,6 +149,16 @@ let
           in
           aspects.graphFacts f.cnf f.values
         ).nodes;
+    # the same of an aspect that does not open itself: who does not use it, and the explicit read
+    unopened-aspect-served = (fleet { defs = [ { ed = boom; } ]; }).answers.h2;
+    unopened-aspect-said =
+      builtins.length
+        (
+          let
+            f = fleet { defs = [ { ed = boom; } ]; };
+          in
+          aspects.graphFacts f.cnf f.values
+        ).partial.known.nodes;
     unopened-then-abort =
       (fleet {
         bad.aaa = boom;

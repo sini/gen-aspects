@@ -398,7 +398,7 @@ in
         beside = served;
         inTheBody = {
           h1 = "refused";
-          h2 = "refused";
+          h2 = [ "other" ];
         };
       };
     };

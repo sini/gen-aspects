@@ -19,7 +19,10 @@ let
     guard
     m
     mended
+    onHost
     pred
+    us
+    ways
     ;
   served = {
     h2 = [ "other" ];
@@ -36,53 +39,6 @@ let
     };
   everyBreak = f: builtins.mapAttrs (_: bad: (fleet (f // { inherit bad; })).answers) breaks;
   alike = v: builtins.mapAttrs (_: _: v) breaks;
-  us = include: {
-    beside = a: {
-      us = m "us" // {
-        includes = [ (include a) ];
-      };
-    };
-  };
-  onHost = guard (pred.has "host");
-  # `ed` comes to h1 in each way there is
-  ways = {
-    listed.at.h1 = [ "ed" ];
-    byName = us (_: "ed");
-    byRef = us (_: aspects.keyRef { path = "ed"; });
-    byValue = us (a: a.ed);
-    byAnother = {
-      beside = _: {
-        us = m "us" // {
-          includes = [ "mid" ];
-        };
-        mid = m "mid" // {
-          includes = [ "ed" ];
-        };
-      };
-    };
-    edited = us (a: a.ed // m "new");
-    copied = us (a: bare a.ed);
-    renamed = us (a: m "in" // { includes = [ (bare a.ed // { name = "another"; }) ]; });
-    inContent = us (_: m "in" // { includes = [ "ed" ]; });
-    asAlias = {
-      beside = a: {
-        us = m "us" // {
-          alias = a.ed;
-        };
-      };
-      at.h1 = [ "us/alias" ];
-    };
-    ownerOfTheAlias.beside = a: {
-      us = m "us" // {
-        alias = a.ed;
-      };
-    };
-    guarded.beside = _: { us = onHost (m "us" // { includes = [ "ed" ]; }); };
-    guardInPlace = us (_: onHost { includes = [ "ed" ]; });
-    byModuleFunction.beside = _: {
-      us = { lib, ... }: m "us" // { includes = [ "ed" ]; };
-    };
-  };
   # a tree whose one fault is in `deep/mid`, or below it
   deep =
     mid: include:

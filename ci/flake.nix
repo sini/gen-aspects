@@ -145,6 +145,7 @@
           walker = null;
           declaredOptions = null;
           plainOptions = null;
+          mintAspectId = null;
         };
         # The type module, for the one refusal no published route reaches: `unnamedSite` over a seed
         # handed no declaration address (`siteRefusal`). Every include member states `nests.declAt`,

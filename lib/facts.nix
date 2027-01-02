@@ -53,6 +53,7 @@
   hashIdentity,
   declaredOptions,
   plainOptions,
+  mintAspectId,
   # A list of references whose value a function's result wrote under a priority or a condition: the
   # list the module system makes of it (`cutsOf`).
   mergedList,
@@ -225,7 +226,7 @@ rec {
 
   # `graphFacts cnf aspects` →
   #   { nodes; parentOf; includeSitesOf; includesOf; foreignIncludesOf; unresolvedIncludesOf;
-  #     nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; }
+  #     nodeIdOf; nodeData; deliversOf; deadNested; treeEdgesOf; partial; }
   #
   # `nodes` is the membership predicate's answer as a list of ids; the rest are attrsets keyed by
   # that same id, so `attrNames` over any of them IS the node set — totality, asserted in
@@ -271,7 +272,22 @@ rec {
       # A key that does not open is unknown. Of a declared option that is its reader's affair alone, the identity aside.
       # Under the closed-key gate no other key may fail: its refusal may say that its NAME is none.
       mayFail = _: k: k != "key" && k != "id_hash" && declared ? ${k};
-      walked = walkSkipping plain cnf.closedKeys mayFail skipped aspects;
+      # What stands for an aspect that does not open: its name and identity are its place's, and whatever else an aspect has
+      # gives its error.
+      unopened =
+        name: error:
+        builtins.mapAttrs (_: _: error) (declared // cnf.keySemantics)
+        // {
+          inherit name;
+          key = render [ name ];
+          id_hash = mintAspectId origin { meta.loc = [ name ]; };
+          meta = {
+            loc = [ name ];
+            aspect-chain = [ ];
+          };
+          includes = includesDefault;
+        };
+      walked = walkSkipping unopened plain cnf.closedKeys mayFail skipped aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       byEdge = builtins.partition (e: e ? edge) walked;
       entries = byEdge.wrong;
@@ -283,7 +299,7 @@ rec {
         map (e: {
           name = render e.path;
           value = e.edge.target;
-        }) edgeEntries
+        }) (builtins.filter (e: !(e ? itself)) edgeEntries)
       );
       # THE TREE EDGES (identity design §2, Q3 and Q5): `{ at; kind; target; }`, `at` the position's
       # rendered id (no node), `target` the node id it names. Keyed by the node HOLDING the position
@@ -295,11 +311,14 @@ rec {
         inherit (e.edge) kind;
         target = idOf e.edge.target;
       };
-      edgesByHolder = builtins.groupBy (e: idOf (prelude.init e.path)) edgeEntries;
+      # an aspect that does not open holds its own
+      holderOf = e: idOf (if e ? itself then e.path else prelude.init e.path);
+      edgesByHolder = builtins.groupBy holderOf edgeEntries;
       treeEdgesOf = builtins.mapAttrs (id: _: map treeEdgeOf (edgesByHolder.${id} or [ ])) nodeData;
 
       unknownEdges = builtins.filter (e: e.edge.kind == "unknown") edgeEntries;
-      unknownIds = map (e: idOf e.path) unknownEdges;
+      unknownIds = map (e: idOf e.path) (builtins.filter (e: !(e ? itself)) unknownEdges);
+      unopenedEdges = builtins.filter (e: e ? itself) unknownEdges;
       unknownAt = builtins.listToAttrs (
         map (e: {
           name = render e.path;
@@ -310,10 +329,10 @@ rec {
       # a misspelt class, so the aspect's include sites, which every way to it reads, carry that key's own error.
       # Who does not come by the aspect never reads them.
       # A declared option is its reader's alone, unless a nested aspect stands there (`within`).
-      mayBeNode = e: e ? within || !(declared ? ${prelude.last e.path});
+      mayBeNode = e: e ? within || e ? itself || !(declared ? ${prelude.last e.path});
       faultAt = builtins.listToAttrs (
         map (e: {
-          name = idOf (prelude.init e.path);
+          name = holderOf e;
           value = e.edge.target;
         }) (builtins.filter mayBeNode unknownEdges)
       );
@@ -388,7 +407,7 @@ rec {
         };
         registry = {
           # a key that did not open resolves by its name, unopened, and gives its own error to who opens it
-          entries = if unknownEdges == [ ] then localNodes else localNodes // unknownAt;
+          entries = if unknownEdges == [ ] then localNodes else unknownAt // localNodes;
           inherit isCanonical;
         };
       };
@@ -1427,6 +1446,14 @@ rec {
             !(isGuardLeaf elem)
         );
       listOr = v: if builtins.isList v then v else [ ];
+      # In a tree with a fault a list may hold the broken aspect by its value, and then it does not open, as its type reads
+      # each element. It is refused to who reads that list (`includesOfValue`), and holds no content that others could share.
+      listIn =
+        v:
+        if faulty && !(builtins.tryEval (builtins.seq (v.includes or null) true)).success then
+          [ ]
+        else
+          listOr (v.includes or includesDefault);
 
       # ── NAMED CONTENT: one node per CLASS of sightings (identity design §2; Q5 "yes") ────────────
       #
@@ -1516,17 +1543,12 @@ rec {
                 else
                   recsFromWith namedOf structural host r (if named then r else encl) (if named then [ ] else r.rel) (
                     if named then ancestors ++ [ r ] else ancestors
-                  ) q (listOr (elem.includes or includesDefault))
+                  ) q (listIn elem)
               )
           ) elems
         );
       # Only the explicit class id needs the fleet. A presence test needs this declaration's own records.
-      recordsOf =
-        id: v:
-        if isGuardLeaf v then
-          [ ]
-        else
-          recsFrom id null null [ ] [ ] [ ] (listOr (v.includes or includesDefault));
+      recordsOf = id: v: if isGuardLeaf v then [ ] else recsFrom id null null [ ] [ ] [ ] (listIn v);
       allRecs = builtins.concatMap (id: recordsOf id walkNodeData.${id}) walkNodes;
       localSites = builtins.mapAttrs (
         id: v:
@@ -2238,9 +2260,28 @@ rec {
     {
       inherit inspected;
       # What delivery and the instance relation read: `inspected`, with the demand of who uses an aspect.
-      facts = if faulty then inspected // { includeSitesOf = forWhoUses includeSitesOf; } else inspected;
+      # The list of all nodes is no demand of theirs, and beside an aspect that did not open there is none.
+      facts =
+        if !faulty then
+          inspected
+        else
+          inspected
+          // {
+            includeSitesOf = forWhoUses includeSitesOf;
+          }
+          // (
+            if unopenedEdges == [ ] then
+              { }
+            else
+              builtins.mapAttrs (_: _: (builtins.head unopenedEdges).edge.target) {
+                nodes = null;
+                deadNested = null;
+              }
+          );
       inherit
         unknownIds
+        unopenedEdges
+        treeEdgeOf
         walkNodeData
         declarationSites
         suppliedSites
@@ -2306,15 +2347,33 @@ rec {
     } can't be evaluated, so it is unknown whether a nested aspect stands there. The graph goes on without it, and "
     + "`treeEdgesOf` of its owner lists it as `unknown`. Reading the key gives its own error.";
 
+  # An aspect that did not open may hold any nested aspect and include any other, so there is no answer about the whole
+  # graph: each fact is refused with the aspect's own error. What is known without it stands under `partial.known`, where
+  # an absence proves nothing, and `partial.because` is the edge of each such aspect.
+  unopenedWarning =
+    ids:
+    "gen-aspects: ${
+      prelude.concatStringsSep ", " (map (id: "`${id}`") ids)
+    } can't be evaluated, so what it holds and includes is unknown. The facts of this graph are refused with its error; "
+    + "`partial.known` has what is known without it, and `partial.because` names it.";
+
   # The explicit read of the whole graph says it. Delivery says nothing: who uses the aspect is refused, and for who does
   # not there is nothing to say.
   graphFacts = cnfDoor prelude "gen-aspects.graphFacts" (
     cnf: aspects:
     let
       core = graphCore false cnf aspects;
-      facts = sayDeadNested warn cnf core.inspected;
+      known = sayDeadNested warn cnf core.inspected;
+      because = map core.treeEdgeOf core.unopenedEdges;
+      partial = { inherit known because; };
+      said = if core.unknownIds == [ ] then known else warn (unknownWarning core.unknownIds) known;
     in
-    if core.unknownIds == [ ] then facts else warn (unknownWarning core.unknownIds) facts
+    if because == [ ] then
+      said // { inherit partial; }
+    else
+      warn (unopenedWarning (map (e: e.at) because)) (
+        builtins.mapAttrs (_: _: (builtins.head because).target) said // { inherit partial; }
+      )
   );
 
   # `sameCopy a b`: are two sightings of one named value the same, by the comparison its classes
