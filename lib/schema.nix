@@ -22,14 +22,23 @@ let
   inherit (import ./cnf.nix) extendCnf cnfKeys;
   # The two options doors' specs (den-hoag-7gp66 P2 L5: `args:` doors move to `prelude.door`, shape
   # unchanged, contract published), bound once here rather than per `mkAspectSchema cnf`.
-  providerPrefixDoor =
-    door:
-    prelude.door {
-      name = "gen-aspects.mkAspectSchema.${door}";
-      optional = [ "providerPrefix" ];
-    };
-  aspectOptionDoor = providerPrefixDoor "mkAspectOption";
-  aspectModuleDoor = providerPrefixDoor "mkAspectModule";
+  aspectOptionDoor = prelude.door {
+    name = "gen-aspects.mkAspectSchema.mkAspectOption";
+    optional = [ "providerPrefix" ];
+  };
+  aspectModuleDoor = prelude.door {
+    name = "gen-aspects.mkAspectSchema.mkAspectModule";
+    optional = [ "providerPrefix" ];
+  };
+  # A source's declared origin (ADR-0034) is written at the schema or at a door. Asked only of a
+  # schema that has one: a door that omits it takes the schema's, a door that repeats it agrees,
+  # and any other value, `[ ]` included, is refused.
+  agreedPrefix =
+    door: written: opts:
+    if (opts.providerPrefix or written) == written then
+      written
+    else
+      throw "gen-aspects: ${door}: `providerPrefix` is written twice and the two differ: ${builtins.toJSON written} at `mkAspectSchema`, ${builtins.toJSON opts.providerPrefix} at this call. Declare it once, or give `mkAspectSchema` none and write each source's own prefix at its call: `${door} { providerPrefix = …; }`.";
   # The entry reservation rides on a functor's record (den-hoag-r05lc), which only a gen-merge
   # publishing it in `moduleSyntax.functorRecord` reads; any other would drop it silently. Bound
   # once, as gen-schema binds its own pairing test.
@@ -187,8 +196,14 @@ in
       mkAspectOption = aspectOptionDoor (
         opts:
         let
-          providerPrefix = opts.providerPrefix or [ ];
+          providerPrefix =
+            if cnf.providerPrefix == [ ] then
+              opts.providerPrefix or [ ]
+            else
+              agreedPrefix "mkAspectOption" cnf.providerPrefix opts;
         in
+        # the refusal is the call's, before any aspect is read
+        assert cnf.providerPrefix == [ ] || providerPrefix != null;
         merge.mkOption {
           description = "Aspects";
           default = { };
@@ -205,8 +220,13 @@ in
       mkAspectModule = aspectModuleDoor (
         opts:
         let
-          providerPrefix = opts.providerPrefix or [ ];
+          providerPrefix =
+            if cnf.providerPrefix == [ ] then
+              opts.providerPrefix or [ ]
+            else
+              agreedPrefix "mkAspectModule" cnf.providerPrefix opts;
         in
+        assert cnf.providerPrefix == [ ] || providerPrefix != null;
         # keyed by its construction (the cnf and `providerPrefix`; `schemaDefs` is the one term
         # `schemaDefsOf` states), so one construction imported twice is one module
         # the reference key rides the record only (`__keyEq.key`), so a module that applies this
