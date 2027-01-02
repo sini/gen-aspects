@@ -33,7 +33,14 @@ let
         list
         ;
     };
-  at = under: i: edge "%+${under}/${toString i}" under i;
+  at =
+    under: i:
+    { kids, ... }@list:
+    {
+      key = "%+${under}/${toString i}";
+      x = builtins.elemAt kids i;
+      inherit under i list;
+    };
   behindOf = under: i: "%>${under}/${toString i}";
   later = i: { kids, ... }: i + 1 < builtins.length kids;
   # The next edge in the nearest list above with one left: `up` is an edge with a later sibling.

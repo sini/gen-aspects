@@ -559,7 +559,9 @@ its source's list in any arrangement: moved, left out, repeated, or changed them
 `map (e: e // { nixos.marks = [ "new" ]; }) role.includes`. A value with a `name` that the copy changed is another value
 than the one its source has. A new inline aspect or function there, or in the list of an element there, needs its own
 declaration. What the list of another aspect holds is written already, so it can stand there. An edit of a function or a
-guard in the list is refused, unless it only adds an empty field.
+guard in the list is refused, unless it only adds an empty field. The same holds for `aspects.b = config.aspects.a // { … }`
+where `a` is a guard or a function, or has one beside plain definitions: write what `b` adds as a definition beside it,
+`aspects.b = mkMerge [ config.aspects.a { … } ]`.
 
 A function at a class key, which gen-rules moves into the list, is part of its class. A copy that keeps both has both.
 One that writes that class anew or takes it away and keeps the list, or writes the list anew and keeps the class, is refused by name

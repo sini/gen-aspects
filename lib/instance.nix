@@ -878,7 +878,27 @@ let
       # A guard record or carrier: the shapes `instanceOf` mints.
       mintable = v: (v.__guard or false) == true;
       termGuard = v: (v.__guard or false) == true && v ? condition;
-      walkIds = builtins.mapAttrs (_: types.aspectId origin) core.walkNodeData;
+      walkIds = builtins.mapAttrs (
+        a: v:
+        if (v.__guard or false) == true && builtins.intersectAttrs guardFields v != { } then
+          types.aspectId origin (declaredGuard a v)
+        else
+          types.aspectId origin v
+      ) core.walkNodeData;
+      inherit (core) guardFields;
+      # A guard, or a function, that `aspects.b = config.aspects.a // { … };` gives fields: none of them is delivered,
+      # whether it holds or not.
+      declaredGuard =
+        a: v:
+        if core.guardSays v == [ ] then
+          v
+        else
+          throw (
+            "${rdoor}: aspect '${a}' is an edit of a guard or a function, and its ${
+              prelude.concatStringsSep ", " (map (k: "`${k}`") (core.guardSays v))
+            } would be lost. "
+            + "Write what it adds as a definition beside the guard, for example `aspects.fresh = mkMerge [ config.aspects.role { nixos.marks = [ \"new\" ]; } ];`, or declare the changed aspect by itself."
+          );
       aspectIdOf = builtins.mapAttrs (_: types.aspectId origin) nodeData;
 
       # what the site of an include by value says of the copy
@@ -2063,6 +2083,12 @@ let
             # written out, as every aspect without a module takes it
             if admits s value then
               [ (mintOne target s) ]
+            else if
+              builtins.intersectAttrs guardFields value != { }
+              && !(target ? guard)
+              && declaredGuard target value == null
+            then
+              [ ]
             else
               builtins.concatMap (
                 t:
@@ -2081,10 +2107,17 @@ let
               entities = map (m: m.fired.t) (forWhom mintOne target value sc.${n});
               build = as: mintPart a (as // (if target ? guard then { placed = true; } else { }));
             } (forWhom mintOne target value s);
+      # A declared guard that does not hold is asked for its fields too: its id, which asks where it holds, is read by nobody.
       forWhom =
         mintOne: target: value: s:
         if admits s value then
           [ (mintOne target s) ]
+        else if
+          builtins.intersectAttrs guardFields value != { }
+          && !(target ? guard)
+          && declaredGuard target value == null
+        then
+          [ ]
         else
           builtins.concatMap (
             t:

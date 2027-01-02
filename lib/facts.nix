@@ -834,6 +834,20 @@ rec {
           "${includesDoor holder at}: aspect '${target}' includes ${why}. "
           + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
         );
+      # The fields that an edit put on a guard or a function, which has none, and that say something. An empty one, as
+      # `e // { includes = e.includes or [ ]; }` writes it, says nothing.
+      guardFields = cnf.keySemantics // {
+        includes = null;
+      };
+      guardSays =
+        elem:
+        let
+          put = builtins.intersectAttrs guardFields elem;
+        in
+        if elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { } then
+          builtins.filter (k: put.${k} != { } && put.${k} != [ ]) (builtins.attrNames put)
+        else
+          [ ];
       suppliedSites =
         holder: at: target: given:
         let
@@ -850,13 +864,6 @@ rec {
           # A reference has nothing to say, and its list is not read.
           inline = "an inline aspect or function in its supplied includes list";
           written = elem: ownerOf target elem != null;
-          # An empty field on a function or a guard, as `e // { includes = e.includes or [ ]; }` writes it, says nothing.
-          saysMore =
-            elem:
-            (elem.includes or [ ]) != [ ]
-            || builtins.any (v: v != { } && v != [ ]) (
-              builtins.attrValues (builtins.intersectAttrs cnf.keySemantics elem)
-            );
           refused =
             at: elem:
             if builtins.isFunction elem then
@@ -864,7 +871,7 @@ rec {
             else if !(builtins.isAttrs elem) then
               null
             else if isGuardLeaf elem then
-              if (elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { }) && saysMore elem then
+              if guardSays elem != [ ] then
                 "an edit of a function or a guard in its supplied includes list"
               else if (if elem ? key then isIncludeContent at elem else !declaredGuard elem) && !written elem then
                 inline
@@ -2093,6 +2100,8 @@ rec {
         walkNodeData
         declarationSites
         suppliedSites
+        guardSays
+        guardFields
         writtenElem
         copiedElem
         lookOf
