@@ -2258,7 +2258,12 @@ let
     }@cnf:
     declared: {
       declared =
-        if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
+        if declared != null then
+          declared
+        else
+          nativeStructuralKeys
+          ++ builtins.attrNames cnf.keySemantics
+          ++ (if __modules != null then __modules.declaredOptions cnf else [ ]);
       nesting = null;
       inherit (cnf) closedKeys recursiveClosed freeformKeys;
       classKeys = builtins.attrNames (

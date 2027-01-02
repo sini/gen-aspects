@@ -88,8 +88,11 @@ let
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
   # and `instanceOf` reads its core from it directly.
   guardVocabOf =
-    cnf:
+    cnf0:
     let
+      cnf = cnf0 // {
+        __modules = cnf0.__modules or moduleAccount;
+      };
       at = loc: "aspect `${prelude.concatStringsSep "." loc}`";
       checked = loc: GT.checkGuardIn null loc cnf (at loc);
       fireAt =

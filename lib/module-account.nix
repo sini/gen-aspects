@@ -187,6 +187,19 @@ let
   # The options of an aspect that are plain: its `own` and those that the aspect modules of `cnf` and its facets' modules
   # declare, read from the modules as they stand. A module may declare one of its own again. Where one does not say
   # without its arguments what it declares, none of theirs is known.
+  declaredOptions =
+    cnf:
+    let
+      modules = modulesOf cnf;
+      declared = builtins.tryEval (
+        let
+          all = builtins.concatMap spread modules;
+          options = builtins.zipAttrsWith (_: os: os) (map (m: m.options or { }) all);
+        in
+        builtins.seq options (builtins.attrNames options)
+      );
+    in
+    if modules != [ ] && declared.success then declared.value else [ ];
   plainOptions =
     own: cnf:
     let
@@ -299,6 +312,7 @@ in
     guardReturned
     hasClassContent
     plainOptions
+    declaredOptions
     ;
   # The account a record carries, null where none of its modules can write anything. A function written at a class key is
   # a part of its aspect, so no module is for it.
