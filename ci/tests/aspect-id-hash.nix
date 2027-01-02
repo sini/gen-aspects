@@ -87,7 +87,7 @@ let
       ];
     }).config.aspects.g;
 
-  # providerPrefix feeds the option's origin: bypass mkSchemaEval (which hardcodes providerPrefix = []).
+  # providerPrefix feeds the option's origin: written here at the door, over a schema that has none.
   mkEvalPP =
     providerPrefix: modules:
     let

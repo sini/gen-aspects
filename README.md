@@ -449,6 +449,19 @@ kind refuses by name; that guard sees only the gen-merge gen-aspects is built wi
 evaluated by another, older gen-merge in the same evaluation never reads the record, and an imported
 formal lands there silently.
 
+**Where `providerPrefix` is written.** It is a source's declared origin, and either place declares it:
+`mkAspectSchema { providerPrefix = [ "them" ]; }`, or the call,
+`mkAspectOption { providerPrefix = [ "them" ]; }` and `mkAspectModule { providerPrefix = [ "them" ]; }`.
+A call that omits it takes the schema's, and a call that repeats it is accepted. Where the schema's is
+non-empty, a call that writes anything else, `[ ]` included, is refused by name: declare it once, or,
+to build several sources from one vocabulary, give `mkAspectSchema` none and write each source's own
+prefix at its call. Write a prefix computed from `name` or `config` in one place only: written in both,
+even equal, the two are compared while the option is being declared, where the evaluator may refuse to
+read them (Nix and Determinate Nix do). `graphFacts`, `projectionFacts`, `childrenOf`, `childBundle` and `instancesFor` read
+`cnf.providerPrefix`, so the cnf they are handed has to state the prefix the tree was built under,
+whether that was written only at the call, or at the schema and the reader's cnf is written apart from
+it. A namespace's origin is its name, whatever the schema's prefix.
+
 ## Importing guards from independent trees
 
 When two trees declare guards at the same address, importing both without an origin can make their guards indistinguishable. Give each independent tree its own prefix at declaration time, for example `(aspects.mkAspectSchema cnf).mkAspectOption { providerPrefix = [ "north" ]; }`. A prefix on the receiving graph alone cannot tell the sources apart. Sharing a nonempty `providerPrefix` asserts one source. If two independent trees reuse that prefix at the same guard address, the first guard wins.

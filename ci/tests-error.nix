@@ -3485,6 +3485,29 @@ in
     // rows "guard-below-an-undeclared-key" { } {
       deep = aspects.guard (aspects.pred.has "host") { typo = "v"; };
     } orphanText;
+  # lib/schema.nix: a prefix written at the schema and a different one at a door is refused by name,
+  # at the call (`thrown` forces the door's result to WHNF and beyond; the cells in
+  # `tests/schema-prefix.nix` force it to WHNF alone).
+  flake.testsError.schema-prefix =
+    let
+      schema = aspects.mkAspectSchema { providerPrefix = [ "x" ]; };
+      text =
+        door: given:
+        "gen-aspects: ${door}: `providerPrefix` is written twice and the two differ: [\"x\"] at `mkAspectSchema`, ${given} at this call. Declare it once, or give `mkAspectSchema` none and write each source's own prefix at its call: `${door} { providerPrefix = …; }`.";
+      at = door: prefix: given: {
+        expr = builtins.seq (schema.${door} { providerPrefix = prefix; }) null;
+        expectedError = {
+          type = "ThrownError";
+          msg = exactly (text door given);
+        };
+      };
+    in
+    {
+      test-option-door-other = at "mkAspectOption" [ "y" ] "[\"y\"]";
+      test-option-door-empty = at "mkAspectOption" [ ] "[]";
+      test-module-door-other = at "mkAspectModule" [ "y" ] "[\"y\"]";
+      test-module-door-empty = at "mkAspectModule" [ ] "[]";
+    };
   # lib/children.nix: an absent parent is refused by name, never read as a childless one, and a claimed
   # origin or coordinate the parent was not built at is refused by name.
   flake.testsError.children-refusal = {

@@ -247,17 +247,18 @@ Tests: `instance-relation.*` in `ci/tests/instances.nix`; `instance-relation-doo
 
 **Schema bridge** — `lib/schema.nix`
 
-| Export                         | Signature                                                                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mkAspectSchema`               | `cnf -> schemaRecord`                                                                                                                                        |
-| `schemaRecord.schemaOption`    | option built from `genSchema.mkSchemaOption`                                                                                                                 |
-| `schemaRecord.mkAspectOption`  | `{ providerPrefix ? [] } -> option`                                                                                                                          |
-| `schemaRecord.mkAspectModule`  | `{ providerPrefix ? [] } -> module` — declares `options.aspects` and injects `config.schema.aspect.__defsModule` into `aspectModules`                        |
-| `schemaRecord.mkNamespace`     | `{ name, from ? [ ], fields ? { } } -> module` — shared fields written at `namespace.<name>`, flat publication at `config.<name>`.                           |
-| `schemaRecord.mkNamespaceType` | `config -> optionType` — positional (den-hoag-7gp66 P2 L5): the enclosing evaluation's config, whose `schema.aspect` extensions the namespace's aspects read |
-| `schemaRecord.keyCategory`     | `key -> category` — `keyCategory` already closed over this schema's `cnf`                                                                                    |
-| `schemaRecord.identity`        | `{ aspectKey, aspectPath, isMeaningfulName, pathKey }`                                                                                                       |
-| re-exports                     | `aspectType`, `aspectPath`, `pathKey`, `aspectKey`, `isMeaningfulName`, `canTake`, `mkIsModuleFn`                                                            |
+| Export                         | Signature                                                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mkAspectSchema`               | `cnf -> schemaRecord`                                                                                                                                                                      |
+| `schemaRecord.schemaOption`    | option built from `genSchema.mkSchemaOption`                                                                                                                                               |
+| `schemaRecord.mkAspectOption`  | `{ providerPrefix ? cnf.providerPrefix } -> option`                                                                                                                                        |
+| `schemaRecord.mkAspectModule`  | `{ providerPrefix ? cnf.providerPrefix } -> module` — declares `options.aspects` and injects `config.schema.aspect.__defsModule` into `aspectModules`                                      |
+| (the two doors above)          | Where `cnf.providerPrefix` is non-empty, a `providerPrefix` that differs from it, `[ ]` included, is refused by name at the call (`lib/schema.nix:agreedPrefix`). Cells: `schema-prefix.*` |
+| `schemaRecord.mkNamespace`     | `{ name, from ? [ ], fields ? { } } -> module` — shared fields written at `namespace.<name>`, flat publication at `config.<name>`.                                                         |
+| `schemaRecord.mkNamespaceType` | `config -> optionType` — positional (den-hoag-7gp66 P2 L5): the enclosing evaluation's config, whose `schema.aspect` extensions the namespace's aspects read                               |
+| `schemaRecord.keyCategory`     | `key -> category` — `keyCategory` already closed over this schema's `cnf`                                                                                                                  |
+| `schemaRecord.identity`        | `{ aspectKey, aspectPath, isMeaningfulName, pathKey }`                                                                                                                                     |
+| re-exports                     | `aspectType`, `aspectPath`, `pathKey`, `aspectKey`, `isMeaningfulName`, `canTake`, `mkIsModuleFn`                                                                                          |
 
 **A construction formal on the kind entry refuses by name** (`lib/schema.nix`, bindings `formalNamed`
 in `mkType` and `formalCollections` in `mkAspectSchema`; `den-hoag-q17cc`): a top-level key of a
