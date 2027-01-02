@@ -113,7 +113,20 @@ let
           # The description of an aspect is text, never a nested aspect, so it is read by nobody here: two definitions
           # that give it two values refuse who reads it, not the graph.
           builtins.filter (k: !(skip k)) (
-            builtins.attrNames (if isTypedAspect aspect then removeAttrs aspect [ "description" ] else aspect)
+            builtins.attrNames (
+              if
+                isTypedAspect aspect
+                && (
+                  let
+                    r = builtins.tryEval (builtins.isAttrs (aspect.description or null));
+                  in
+                  !(r.success && r.value)
+                )
+              then
+                removeAttrs aspect [ "description" ]
+              else
+                aspect
+            )
           );
 
       collectEntries =

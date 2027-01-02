@@ -4287,4 +4287,54 @@ in
           ).deep.description
           "g.sub.includes.0.deep needs user from different suppliers";
     };
+
+  # THE TRADE, chosen (den-hoag-z86nb). The graph opens a `description` that is a set, so it asks each one whether it
+  # is. One that recurses without end stops the graph although nobody reads it: `tryEval` does not catch it. nixpkgs
+  # serves the plain twin while nobody reads the two values. The other way, a node that stands under `description`
+  # vanished without a word.
+  flake.testsError.what-the-graph-opens =
+    let
+      cnf.keySemantics.nixos.category = "class";
+      two = [
+        (
+          { config, ... }:
+          {
+            description = "x-${config.sub.description}";
+            nixos = { };
+          }
+        )
+        ({ config, ... }: { sub.description = "y-${config.description}"; })
+      ];
+    in
+    {
+      test-two-functions-that-build-a-description-from-each-other-recurse = {
+        expr =
+          (aspects.graphFacts cnf
+            (mkSchemaEval (cnf // { modules = map (d: { aspects.ed = d; }) two; })).config.aspects
+          ).nodes;
+        # the message alone: the class of this error differs between evaluator builds
+        expectedError.msg = "infinite recursion encountered";
+      };
+      test-nixpkgs-serves-the-plain-twin-while-nobody-reads-it = {
+        expr =
+          (lib.evalModules {
+            modules = [
+              {
+                options.a = lib.mkOption { type = lib.types.str; };
+                options.b = lib.mkOption { type = lib.types.str; };
+                options.marks = lib.mkOption { type = lib.types.listOf lib.types.str; };
+              }
+              (
+                { config, ... }:
+                {
+                  a = "x-${config.b}";
+                  marks = [ "served" ];
+                }
+              )
+              ({ config, ... }: { b = "y-${config.a}"; })
+            ];
+          }).config.marks;
+        expected = [ "served" ];
+      };
+    };
 }

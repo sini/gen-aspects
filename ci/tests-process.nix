@@ -1058,7 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 182943 ] || die namespace "expected 182943 thunks" ;;
+              # The walk asks each typed aspect whether its `description` is a set: a node may stand there.
+              2) first=$thunks; [ "$first" = 185919 ] || die namespace "expected 185919 thunks" ;;
               4) step=$((thunks - first)); [ "$step" = 9120 ] || die namespace "expected 9120 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
@@ -1094,7 +1095,9 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:27392 one-guard:9352 two-guards:17680 beside:11160 beside-nested:11832; do
+          # `no-guard` includes the walk's question whether a typed node's `description` is a set, for the aspect and for
+          # its `ns`. main 45bed848 pins 28288.
+          for pin in no-guard:27936 one-guard:9352 two-guards:17680 beside:11160 beside-nested:11832; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
