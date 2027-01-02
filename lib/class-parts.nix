@@ -23,7 +23,9 @@ let
     else
       [ v ];
   # The module `m` under the condition `c`. What a module says beside its config cannot stand under one, as in nixpkgs,
-  # so over that alone it is decided, and a module that is switched off is not searched for its imports.
+  # so over that alone it is decided, and a module that is switched off is not searched for its imports. Beside an
+  # explicit `config`, `meta` is one more definition of it and goes under the condition with it, and a key that is no
+  # module key stays where it is, for the module system to refuse.
   under =
     c: m:
     if builtins.isFunction m || m ? __functor then
@@ -35,10 +37,26 @@ let
     else if m ? _type then
       merge.mkIf c m
     else if builtins.isAttrs m && !(besideConfig m) then
-      if m ? _file || m ? config then
+      if m ? config then
+        removeAttrs m [
+          "config"
+          "meta"
+        ]
+        // {
+          config = merge.mkIf c (
+            if m ? meta then
+              merge.mkMerge [
+                m.config
+                { inherit (m) meta; }
+              ]
+            else
+              m.config
+          );
+        }
+      else if m ? _file then
         {
-          ${if m ? _file then "_file" else null} = m._file;
-          config = merge.mkIf c (m.config or (removeAttrs m [ "_file" ]));
+          inherit (m) _file;
+          config = merge.mkIf c (removeAttrs m [ "_file" ]);
         }
       else
         merge.mkIf c m
@@ -48,6 +66,7 @@ let
       { }
     else
       throw "‘mkIf’ called with a non-Boolean condition";
+  # The keys that are structure wherever they stand. `meta` is none: beside settings it is a setting.
   besideConfig =
     m:
     m ? imports
@@ -56,7 +75,6 @@ let
     || m ? _class
     || m ? disabledModules
     || m ? freeformType
-    || m ? meta
     || m ? require;
   # A part that is null beside one that is not is refused, as the class option refuses it.
   importsOf =
