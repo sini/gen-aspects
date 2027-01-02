@@ -28,7 +28,7 @@ let
   isBundle = n: builtins.match "@/includes/.*" n != null;
 
   # The origin is STAMPED: `mkAspectModule { providerPrefix }` writes it into every node's `id_hash`.
-  # (`mkSchemaEval { providerPrefix }` does not: its tree is stamped at the root origin.)
+  # (`mkSchemaEval { providerPrefix }` writes it at the schema instead, which the door inherits.)
   treeAt =
     prefix: mods:
     (genMerge.evalModuleTree { } (
