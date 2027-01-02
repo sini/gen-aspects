@@ -166,18 +166,18 @@ in
     };
     # an option whose type may hold a set is a position, as an undeclared key is
     test-an-option-that-may-hold-a-set-is-one = {
-      expr = {
-        raw = (holds genMerge.types.raw).nodes;
-        nullOrRaw = (holds (genMerge.types.nullOr genMerge.types.raw)).nodes;
-        # a type that borrows the name of a text and takes sets
-        borrowed =
-          (holds (
-            genMerge.types.str
-            // {
-              check = _: true;
-            }
-          )).nodes;
-      };
+      expr =
+        let
+          # a type that borrows the name of a text
+          borrowed = check: (holds (genMerge.types.str // { inherit check; })).nodes;
+        in
+        {
+          raw = (holds genMerge.types.raw).nodes;
+          nullOrRaw = (holds (genMerge.types.nullOr genMerge.types.raw)).nodes;
+          takesAnySet = borrowed (_: true);
+          takesASetThatIsNoGuard = borrowed (v: !(v ? __guard));
+          takesAGuard = borrowed (v: builtins.isString v || v ? __guard);
+        };
       expected =
         let
           v = [
@@ -188,7 +188,9 @@ in
         {
           raw = v;
           nullOrRaw = v;
-          borrowed = v;
+          takesAnySet = v;
+          takesASetThatIsNoGuard = v;
+          takesAGuard = v;
         };
     };
     # In a set that the type did not stamp, `description` is a key like any other.
