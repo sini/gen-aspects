@@ -1079,7 +1079,7 @@ let
         let
           v = walk.seen.${id};
         in
-        builtins.any isCopy (v.plainSites or [ ]) || builtins.any (a: bears.${a} or false) (v.plain or [ ]);
+        holdsCopy (v.sites or [ ]) || builtins.any (a: bears.${a} or false) (v.plain or [ ]);
     in
     # a scope that neither cuts nor lists what does followed all below its members
     rootsOf.${n} == null && builtins.any (m: bears.${m} or false) sc.${n}.members
@@ -1099,6 +1099,8 @@ let
           ) (builtins.attrNames walk.reached.${n})
     );
   isCopy = x: x ? given;
+  # the same of a list as it is classified, which builds nothing
+  holdsCopy = builtins.any (s: if s.kind == "content" then holdsCopy s.sites else s ? given);
   # One fact per declaration, shared by every scope, and read only where nothing below the declaration is cut.
   bears = builtins.mapAttrs (
     a: _:

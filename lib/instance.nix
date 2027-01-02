@@ -369,6 +369,26 @@ let
               operator = _: [ ];
             }
           );
+      # What a holder leads to, each `{ m; pos; }` by where it stands in the holder's list, as it is written.
+      asWritten = xs: map (x: x.m) (builtins.sort (a: b: beforePos a.pos b.pos) xs);
+      # A holder's children where functions are written in its list: `own`, those of the aspects that it includes, and
+      # `placed`, the instances of these functions, each with its place. Null where it holds none.
+      childrenIn =
+        final: openAt: n:
+        let
+          inner = builtins.groupBy (h: h.holder) (final.inner.${n} or [ ]);
+        in
+        id: k:
+        if !(inner ? ${id}) then
+          null
+        else
+          let
+            stands = m: !(openAt.${n} ? ${id}) || m.aspect != final.seen.${id}.aspect;
+          in
+          {
+            own = builtins.filter stands k.children;
+            placed = builtins.filter (x: stands x.m) (builtins.concatMap (h: h.made) inner.${id});
+          };
       beforePos =
         a: b:
         if b == [ ] then
@@ -3430,18 +3450,16 @@ let
                         from = h: map (x: x.m) h.made;
                         inPlace =
                           h:
-                          map (x: x.m) (
-                            builtins.sort (a: b: beforePos a.pos b.pos) (
-                              h.ordered
-                              ++ builtins.concatMap (
-                                e:
-                                map (m: {
-                                  inherit m;
-                                  inherit (e) pos;
-                                }) (pending.${e.name}.mints or [ ])
-                              ) h.exits
-                              ++ builtins.concatMap (p: p.made) (parts.${h.name} or [ ])
-                            )
+                          asWritten (
+                            h.ordered
+                            ++ builtins.concatMap (
+                              e:
+                              map (m: {
+                                inherit m;
+                                inherit (e) pos;
+                              }) (pending.${e.name}.mints or [ ])
+                            ) h.exits
+                            ++ builtins.concatMap (p: p.made) (parts.${h.name} or [ ])
                           );
                         main = set (map (h: h.name) holders);
                         # `holders` stand in the order of their ids, and what is written first is asked for first
@@ -4061,6 +4079,7 @@ let
                       kids = followed x.key (if x ? given then localsWith true x.sites else writtenLocals.${x.key});
                       holder = x.key;
                       inherit (list) root;
+                      top = list.top or x.pos;
                       inherit up;
                     };
               } lists;
@@ -4068,23 +4087,57 @@ let
             in
             {
               seen = if new == [ ] then seen else joined seen (builtins.length new) (builtins.listToAttrs new);
-              # by holder, the functions it leads to
-              asked = builtins.mapAttrs (_: es: inOrder (map (e: e.x.key) es)) (
-                builtins.groupBy (e: e.list.root) (builtins.filter (e: e ? x && paramOf e) met)
-              );
+              # by holder, the edges to the functions it leads to
+              asked = builtins.groupBy (e: e.list.root) (builtins.filter (e: e ? x && paramOf e) met);
             };
           paramAt = { value, ... }: paramOf value;
           paramOf = { x, ... }: isParam x;
+          keysOf = es: inOrder (map (e: e.x.key) es);
+          childrenOf = childrenIn walk (owedIn walk.inner) n;
           # A holder's instances in the order of its functions, and behind them what stands for none of those.
           idsOf =
-            asked: rest: ms:
+            keys: rest: ms:
             let
               by = builtins.groupBy (m: m.aspect) ms;
             in
             map (m: m.id) (
-              builtins.concatMap (a: by.${a} or [ ]) asked
-              ++ (if rest then builtins.concatLists (builtins.attrValues (removeAttrs by asked)) else [ ])
+              builtins.concatMap (a: by.${a} or [ ]) keys
+              ++ (if rest then builtins.concatLists (builtins.attrValues (removeAttrs by keys)) else [ ])
             );
+          # The same where functions are written in the holder's list: each at its place.
+          idsBeside =
+            es: both:
+            let
+              by = builtins.groupBy (m: m.aspect) both.own;
+              first = builtins.listToAttrs (
+                map (e: {
+                  name = e.x.key;
+                  value = e.list.top or e.x.pos;
+                }) es
+              );
+            in
+            map (m: m.id) (
+              asWritten (
+                builtins.concatLists (
+                  prelude.imap0 (
+                    i: key:
+                    map (m: {
+                      inherit m;
+                      pos = first.${key} ++ [ i ];
+                    }) (by.${key} or [ ])
+                  ) (keysOf es)
+                )
+                ++ both.placed
+              )
+              ++ builtins.concatLists (builtins.attrValues (removeAttrs by (builtins.attrNames first)))
+            );
+          below =
+            id: es:
+            let
+              k = walk.kids.${n}.${id} or { children = [ ]; };
+              both = childrenOf id k;
+            in
+            if both == null then idsOf (keysOf es) true k.children else idsBeside es both;
           rounds =
             seen: done: next:
             if next == [ ] then
@@ -4102,11 +4155,7 @@ let
               in
               rounds round.seen reached (
                 builtins.filter (key: !(decidedIn reached { inherit key; })) (
-                  inOrder (
-                    builtins.concatMap (
-                      id: idsOf (round.asked.${id} or [ ]) true (walk.kids.${n}.${id}.children or [ ])
-                    ) next
-                  )
+                  inOrder (builtins.concatMap (id: below id (round.asked.${id} or [ ])) next)
                 )
               );
           start =
@@ -4125,7 +4174,9 @@ let
                 }
               ];
         in
-        copiesOf (rounds start.seen [ ] (inOrder (idsOf (start.asked."" or [ ]) false walk.edges.${n})));
+        copiesOf (
+          rounds start.seen [ ] (inOrder (idsOf (keysOf (start.asked."" or [ ])) false walk.edges.${n}))
+        );
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
@@ -4198,17 +4249,14 @@ let
           childrenAt = builtins.mapAttrs (
             n: ks:
             let
-              inner = builtins.groupBy (h: h.holder) (final.inner.${n} or [ ]);
+              childrenOf = childrenIn final openAt n;
             in
             builtins.mapAttrs (
               id: k:
-              if !(inner ? ${id}) then
-                k.children
-              else
-                let
-                  all = k.children ++ builtins.concatMap (h: map (x: x.m) h.made) inner.${id};
-                in
-                if openAt.${n} ? ${id} then builtins.filter (x: x.aspect != final.seen.${id}.aspect) all else all
+              let
+                both = childrenOf id k;
+              in
+              if both == null then k.children else both.own ++ map (x: x.m) both.placed
             ) ks
           ) final.kids;
           nestedAt =
