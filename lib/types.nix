@@ -1463,41 +1463,44 @@ let
             );
           }
         else if builtins.length defs != 1 then
-          if builtins.all (d: !(builtins.isAttrs d.value) && !(builtins.isFunction d.value)) defs then
+          # Sets alone are asked nothing more: no function is among them.
+          if builtins.all ({ value, ... }: builtins.isAttrs value) defs then
+            if builtins.any isGuardRecordDef defs then { member = carrierType; } else { member = sub; }
+          else if builtins.all (d: !(builtins.isAttrs d.value) && !(builtins.isFunction d.value)) defs then
             { value = orphanLeaf loc (merge.mergeDefaultOption loc defs); }
           else if builtins.any isGuardRecordDef defs then
             { member = carrierType; }
           else
+          # A module function may force the list, and a function at a class key that stands in it is no part of it
+          # (lib/class-functions.nix). So each definition beside one keeps such functions.
+          if builtins.any (d: builtins.isFunction d.value) defs then
             {
-              # A module function may force the list, and a function at a class key that stands in it is no part of it
-              # (lib/class-functions.nix). So each definition beside one keeps such functions.
               member =
-                if builtins.any (d: builtins.isFunction d.value) defs then
-                  let
-                    inherit (import ./class-functions.nix { inherit prelude merge; }) keeping;
-                  in
-                  entryCoerced sub (
-                    d:
-                    d
-                    // {
-                      value =
-                        if builtins.isFunction d.value then
-                          { ... }:
-                          {
-                            imports = [
-                              (moduleAccount.applied {
-                                visible = config: config;
-                                returned = keeping;
-                              } d.value)
-                            ];
-                          }
-                        else
-                          keeping d.value;
-                    }
-                  )
-                else
-                  sub;
+                let
+                  inherit (import ./class-functions.nix { inherit prelude merge; }) keeping;
+                in
+                entryCoerced sub (
+                  d:
+                  d
+                  // {
+                    value =
+                      if builtins.isFunction d.value then
+                        { ... }:
+                        {
+                          imports = [
+                            (moduleAccount.applied {
+                              visible = config: config;
+                              returned = keeping;
+                            } d.value)
+                          ];
+                        }
+                      else
+                        keeping d.value;
+                  }
+                );
             }
+          else
+            { member = sub; }
         else
           let
             v = (builtins.head defs).value;
