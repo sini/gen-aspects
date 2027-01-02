@@ -255,6 +255,9 @@ in
   # internal: a consumer asks whether a key is RECOGNISED, and nothing outside this library needs the
   # value each key falls back to.
   inherit (cnfModule) cnfKeys;
+  # `plainOptions cnf`: the names of the declared options of an aspect whose type can't contain an aspect
+  # (lib/plain-options.nix), which `graphFacts` never opens. Who searches an authored aspect passes over the same.
+  plainOptions = cnfDoor prelude "gen-aspects.plainOptions" types.plainOptions;
   mkIncludeElement = cnfDoor prelude "gen-aspects.mkIncludeElement" (
     cnf: (import ./element.nix).make cnf.elementSemantics
   );

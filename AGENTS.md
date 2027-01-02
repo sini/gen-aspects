@@ -207,10 +207,11 @@ Tests: `instance-relation.*` in `ci/tests/instances.nix`; `instance-relation-doo
 
 **Key classification** — `lib/types.nix`
 
-| Export           | Signature                                                                     |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `keyCategory`    | `cnf -> key -> "structural" \| "class" \| "channel" \| "facet" \| null`       |
-| `structuralKeys` | `[string]` — the six native structural option names (a value, not a function) |
+| Export           | Signature                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `keyCategory`    | `cnf -> key -> "structural" \| "class" \| "channel" \| "facet" \| null`                                                             |
+| `structuralKeys` | `[string]` — the six native structural option names (a value, not a function)                                                       |
+| `plainOptions`   | `cnf -> [string]` — the declared options whose type can't contain an aspect, never opened by `graphFacts` (`lib/plain-options.nix`) |
 
 **Include elements** — `lib/element.nix`
 
@@ -489,7 +490,7 @@ nix eval --json .#lib --apply 'l: {
 Current output (verbatim):
 
 ```json
-{"canTake":["atLeast","upTo"],"guardVocab":["applyGuard","applyGuardScoped","applyGuardWith","fires","guard","pred","vocab"],"pred":["all","always","any","class","eq","has","not","tagEq"],"schema":["aspectKey","aspectPath","aspectType","canTake","identity","isMeaningfulName","keyCategory","mkAspectModule","mkAspectOption","mkIsModuleFn","mkNamespace","mkNamespaceType","pathKey","schemaOption"],"schemaIdentity":["aspectKey","aspectPath","isMeaningfulName","pathKey"],"structuralKeys":["name","description","key","id_hash","meta","includes"],"top":["applyGuard","aspectId","aspectKey","aspectOrFn","aspectPath","aspectSubmodule","aspectType","aspectsRoot","aspectsType","canTake","childBundle","childrenOf","classContentsOf","classModuleAt","cnfKeys","flatten","graphFacts","guard","guardKey","hasClassContent","includeSitesOfInstance","instanceOf","instancesFor","isGuardLeaf","isMeaningfulName","isWrappedElem","keyCategory","keyRef","mkAspectSchema","mkGuardVocab","mkIncludeElement","mkIsModuleFn","parsePath","pathKey","pred","projectionFacts","sameCopy","structuralKeys"],"vocab":["always","whenAll","whenAny","whenClass","whenEq","whenTagEq"]}
+{"canTake":["atLeast","upTo"],"guardVocab":["applyGuard","applyGuardScoped","applyGuardWith","fires","guard","pred","vocab"],"pred":["all","always","any","class","eq","has","not","tagEq"],"schema":["aspectKey","aspectPath","aspectType","canTake","identity","isMeaningfulName","keyCategory","mkAspectModule","mkAspectOption","mkIsModuleFn","mkNamespace","mkNamespaceType","pathKey","schemaOption"],"schemaIdentity":["aspectKey","aspectPath","isMeaningfulName","pathKey"],"structuralKeys":["name","description","key","id_hash","meta","includes"],"top":["applyGuard","aspectId","aspectKey","aspectOrFn","aspectPath","aspectSubmodule","aspectType","aspectsRoot","aspectsType","canTake","childBundle","childrenOf","classContentsOf","classModuleAt","cnfKeys","flatten","graphFacts","guard","guardKey","hasClassContent","includeSitesOfInstance","instanceOf","instancesFor","isGuardLeaf","isMeaningfulName","isWrappedElem","keyCategory","keyRef","mkAspectSchema","mkGuardVocab","mkIncludeElement","mkIsModuleFn","parsePath","pathKey","plainOptions","pred","projectionFacts","sameCopy","structuralKeys"],"vocab":["always","whenAll","whenAny","whenClass","whenEq","whenTagEq"]}
 ```
 
 **Checks.** Test-runner invocation (from the repo root; CI runs the same command from the
