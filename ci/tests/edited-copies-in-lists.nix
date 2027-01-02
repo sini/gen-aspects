@@ -184,6 +184,109 @@ in
         written-below-a-key = false;
       };
     };
+    # So it is beside a guard, where a plain definition is held until the guard is fired.
+    test-a-number-of-a-taken-aspect-beside-a-guard = {
+      expr =
+        let
+          inherit (args.genMerge) mkForce mkMerge;
+          kid =
+            put:
+            let
+              t = f.tree {
+                a = [
+                  (
+                    m "a"
+                    // {
+                      size = 3;
+                      part = m "t";
+                    }
+                  )
+                ];
+                b = a: [
+                  (on (m "G"))
+                  (put a)
+                ];
+              };
+            in
+            f.caught [
+              t.said
+              (builtins.concatMap (v: if v.entry ? foo then [ v.entry.foo.size ] else [ ]) t.instances)
+            ];
+        in
+        {
+          taken = kid (a: m "b" // { foo = a.a; });
+          forced = kid (a: m "b" // { foo = mkForce a.a; });
+          below-a-copy = kid (a: a.y // { foo = a.a; });
+          written-below-a-key = kid (
+            a:
+            m "b"
+            // {
+              foo = a.a.part // {
+                size = 3;
+              };
+            }
+          );
+          # the other definition is taken away, so the aspect stands alone again
+          forced-over-another = kid (
+            a:
+            mkMerge [
+              (m "b")
+              { foo = m "k"; }
+              { foo = mkForce a.a; }
+            ]
+          );
+          # two definitions at one key are merged as a new aspect there
+          written-twice = kid (
+            a:
+            mkMerge [
+              { foo = a.a; }
+              { foo = m "k"; }
+            ]
+          );
+          written-plain = kid (
+            _:
+            m "b"
+            // {
+              foo = m "k" // {
+                size = 3;
+              };
+            }
+          );
+        };
+      expected = {
+        taken = [
+          [
+            "G"
+            "b"
+          ]
+          [ 3 ]
+        ];
+        forced = [
+          [
+            "G"
+            "b"
+          ]
+          [ 3 ]
+        ];
+        forced-over-another = [
+          [
+            "G"
+            "b"
+          ]
+          [ 3 ]
+        ];
+        below-a-copy = [
+          [
+            "G"
+            "y"
+          ]
+          [ 3 ]
+        ];
+        written-below-a-key = "refused";
+        written-twice = "refused";
+        written-plain = "refused";
+      };
+    };
     # An aspect of another tree, whose own options are not known here. In the tree where they are missing the same value is an
     # orphan leaf.
     test-what-another-tree-declares = {

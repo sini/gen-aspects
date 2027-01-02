@@ -1096,7 +1096,30 @@ let
               else if x == null || (nesting == null && builtins.length run == 1) then
                 x
               else
-                refused (orphanLeafText guardVocab anchor (root ++ run) x);
+                let
+                  # What the definitions beside the guards come to at the position above. An aspect that stands there by itself
+                  # and was declared at the top is carried as it is with no guard beside it. Where another definition that
+                  # no priority takes away writes there too, the two are merged as a new aspect.
+                  survivors = contents: valuesOf (at run) (merge.mkMerge contents);
+                  above =
+                    builtins.foldl'
+                      (
+                        vs: k:
+                        survivors (builtins.concatMap (v: if builtins.isAttrs v && v ? ${k} then [ v.${k} ] else [ ]) vs)
+                      )
+                      (survivors (builtins.concatMap (d: if isGuardRecordDef d then [ ] else [ d.value ]) defs))
+                      (prelude.init run);
+                  owner = builtins.head above;
+                in
+                if
+                  builtins.length above == 1
+                  && isTypedAspect owner
+                  && isFirstLevel owner
+                  && owner ? ${prelude.last run}
+                then
+                  x
+                else
+                  refused (orphanLeafText guardVocab anchor (root ++ run) x);
             remainderAt =
               gated: run: v:
               prelude.mapAttrs (
