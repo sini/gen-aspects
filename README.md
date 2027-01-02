@@ -455,8 +455,8 @@ A call that omits it takes the schema's, and a call that repeats it is accepted.
 non-empty, a call that writes anything else, `[ ]` included, is refused by name: declare it once, or,
 to build several sources from one vocabulary, give `mkAspectSchema` none and write each source's own
 prefix at its call. Write a prefix computed from `name` or `config` in one place only: written in both,
-even equal, the two are compared while the option is being declared, where the evaluator may refuse to
-read them (Nix and Determinate Nix do). `graphFacts`, `projectionFacts`, `childrenOf`, `childBundle` and `instancesFor` read
+even equal, the two are compared while the option is being declared, where reading them is refused.
+`graphFacts`, `projectionFacts`, `childrenOf`, `childBundle` and `instancesFor` read
 `cnf.providerPrefix`, so the cnf they are handed has to state the prefix the tree was built under,
 whether that was written only at the call, or at the schema and the reader's cnf is written apart from
 it. A namespace's origin is its name, whatever the schema's prefix.
