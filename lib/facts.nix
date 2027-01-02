@@ -319,6 +319,12 @@ rec {
       unknownEdges = builtins.filter (e: e.edge.kind == "unknown") edgeEntries;
       unknownIds = map (e: idOf e.path) (builtins.filter (e: !(e ? itself)) unknownEdges);
       unopenedEdges = builtins.filter (e: e ? itself) unknownEdges;
+      unopenedAt = builtins.listToAttrs (
+        map (e: {
+          name = idOf e.path;
+          value = e.edge.target;
+        }) unopenedEdges
+      );
       unknownAt = builtins.listToAttrs (
         map (e: {
           name = render e.path;
@@ -2299,6 +2305,10 @@ rec {
               builtins.mapAttrs (_: _: (builtins.head unopenedEdges).edge.target) {
                 nodes = null;
                 deadNested = null;
+              }
+              # what an aspect that did not open includes is unknown, and an empty list would say that it includes nothing
+              // builtins.mapAttrs (_: builtins.mapAttrs (id: v: unopenedAt.${id} or v)) {
+                inherit includesOf foreignIncludesOf unresolvedIncludesOf;
               }
           );
       inherit

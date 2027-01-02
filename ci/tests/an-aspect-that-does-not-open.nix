@@ -166,6 +166,46 @@ in
         odd = ed;
       };
     };
+    # What it includes is unknown too, to who reads the relations that delivery reads; of the others they say what is so.
+    test-what-it-includes-is-refused-and-not-empty = {
+      expr = builtins.mapAttrs (
+        _: defs:
+        let
+          inherit
+            (fleet {
+              inherit defs;
+              beside = _: { mid.includes = [ "ed" ]; };
+            })
+            facts
+            ;
+          of = id: {
+            includes = caught facts.includesOf.${id};
+            foreign = caught facts.foreignIncludesOf.${id};
+            unresolved = caught facts.unresolvedIncludesOf.${id};
+          };
+        in
+        {
+          ed = of "ed";
+          mid = of "mid";
+        }
+      ) (faults // { inherit odd; });
+      expected =
+        let
+          v = {
+            ed = {
+              includes = "refused";
+              foreign = "refused";
+              unresolved = "refused";
+            };
+            mid = {
+              includes = [ "ed" ];
+              foreign = [ ];
+              unresolved = [ ];
+            };
+          };
+        in
+        alike v // { odd = v; };
+    };
     test-a-graph-that-opens-has-the-same-facts-under-partial = {
       expr =
         let
