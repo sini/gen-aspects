@@ -415,7 +415,7 @@ let
     };
   # What each module function of an aspect said, whole, one `{ says; }` for a set of definitions: it is applied once more, to the
   # arguments it has in the evaluated aspect `plain`. So it is paid by who asks (`stands`), not by every aspect with a
-  # function.
+  # function. Whoever comes to record in the fold itself what a function said, keeps that one record and drops this.
   saidIn =
     vocab: meta: given: plain:
     let
