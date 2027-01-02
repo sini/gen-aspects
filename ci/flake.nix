@@ -141,8 +141,9 @@
           hashIdentity = null;
           mergedList = null;
           namedSegment = null;
-          # Unread too: only `graphFacts`' walk reads it.
+          # Unread too: only `graphFacts`' walk reads them.
           walker = null;
+          declaredOptions = null;
         };
         # The type module, for the one refusal no published route reaches: `unnamedSite` over a seed
         # handed no declaration address (`siteRefusal`). Every include member states `nests.declAt`,

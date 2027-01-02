@@ -60,6 +60,7 @@ let
       walker
       ;
     inherit (identity) hashIdentity;
+    declaredOptions = cnf: (types.aspectSubmodule cnf).getSubOptions [ ];
     mergedList =
       loc: value:
       merge.mergeDefs loc (merge.types.listOf merge.types.raw) [

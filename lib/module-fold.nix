@@ -469,7 +469,7 @@ let
       opened =
         v:
         builtins.all (n: (n.value.__judged or null) == null) (
-          walker.walkSkipping (k: builtins.elem k vocab.declared) { ${k} = v; }
+          walker.walkWhole (k: builtins.elem k vocab.declared) { ${k} = v; }
         );
       # `test` of each value in `v` whose condition holds; `odd` for a condition that is no boolean, which the type refuses
       each =

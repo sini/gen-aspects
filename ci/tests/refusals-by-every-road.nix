@@ -59,13 +59,12 @@ let
   # the programs for which somebody is refused who does not use the aspect: the other desk, or the graph
   others = gate: road: filter (p: answers.${gate}.${road}.${p}.others) names;
 
-  # A declared key with a wrong value is refused where that key is read, which delivering a class does not.
+  # A declared key with a wrong value is refused where that key is read, which delivering a class does not. So a wrong `name`
+  # or option of a plain definition is its reader's too, and only what an identity is made of refuses who uses the aspect.
   ofDeclaredKeys = [
     "id"
     "key"
     "meta"
-    "name"
-    "option"
   ];
   # the undeclared keys that a plain definition refuses
   undeclared = rec {
@@ -225,21 +224,18 @@ let
     value = {
       expr = {
         beside = mapAttrs (r: _: others gate r) (atEach besides null);
-        # the same question where the tree itself is refused, so everybody is
+        # the same question of a plain definition: a gate that is closed refuses the name to everybody
         plain = builtins.elem "class" (others gate "plain");
       };
       expected = {
-        # a set under such a condition is no definition for anybody
+        # A set under such a condition is no definition for anybody. Below the aspect it is a key that does not open, which
+        # is for who uses the aspect, unless a gate asks for its name.
         beside =
           atEach besides [ ]
-          //
-            atEach
-              [
-                "set-beside-a-guard"
-                "nested-set-beside-a-guard"
-              ]
-              [ "set-if-odd" ];
-        plain = true;
+          // atEach (
+            [ "set-beside-a-guard" ] ++ (if gate == "open" then [ ] else [ "nested-set-beside-a-guard" ])
+          ) [ "set-if-odd" ];
+        plain = gate != "open";
       };
     };
   }) (attrNames gates);
