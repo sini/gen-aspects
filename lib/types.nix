@@ -1466,8 +1466,8 @@ let
             );
           }
         else if builtins.length defs != 1 then
-          # Sets alone are asked nothing more: no function is among them.
-          if builtins.all ({ value, ... }: builtins.isAttrs value) defs then
+          # Sets alone are asked nothing more: no function is among them, and no aspect taken by its value.
+          if builtins.all ({ value, ... }: builtins.isAttrs value && !(value ? id_hash)) defs then
             if builtins.any isGuardRecordDef defs then { member = carrierType; } else { member = sub; }
           else if builtins.all (d: !(builtins.isAttrs d.value) && !(builtins.isFunction d.value)) defs then
             { value = orphanLeaf loc (merge.mergeDefaultOption loc defs); }
@@ -1476,7 +1476,7 @@ let
           else
           # A module function may force the list, and a function at a class key that stands in it is no part of it
           # (lib/class-functions.nix). So each definition beside one keeps such functions.
-          if builtins.any (d: builtins.isFunction d.value) defs then
+          if builtins.any (d: builtins.isFunction d.value || d.value ? id_hash) defs then
             {
               member =
                 let
@@ -1499,6 +1499,168 @@ let
                             } d.value)
                           ];
                         }
+                      else if d.value ? id_hash && isTypedAspect d.value then
+                        (
+                          let
+                            # AN ASPECT TAKEN BY ITS VALUE BESIDE OTHER DEFINITIONS of a second name is a definition of that name: what it says enters,
+                            # and where it is declared does not, at its nested aspects too. Alone it stays the reference it is. What the type itself
+                            # wrote into it is told from what somebody wrote by the type's own rule, never by the field's name: a `key`, an `id_hash`,
+                            # a `meta.loc` or an `aspect-chain` that its declared path does not give is a definition like any other, and refused as one.
+                            # A `name` and a `description` that are not the generated ones are definitions, and a class or a channel that is `null`
+                            # was not written. Each is asked where its option is read, and not where another definition forces it, so what loses
+                            # stays unread.
+                            takenBeside =
+                              {
+                                cnf,
+                                # whether the aspect type declares the key
+                                isOption,
+                                # a module function is among the definitions, and may force what is not seen here
+                                functions ? false,
+                                # the value stands below a taken aspect
+                                nested ? false,
+                              }@given:
+                              defs: d:
+                              if !(isTypedAspect d.value) then
+                                d
+                              else
+                                let
+                                  inherit (d) value;
+                                  inherit (import ./class-functions.nix { inherit prelude merge; }) classOf;
+                                  # the declared path, as the key renders it: an edit may have replaced `meta` whole
+                                  at = if builtins.isString value.key then identity.parsePath value.key else [ ];
+                                  isStamped = v: at: at != [ ] && v.id_hash == mintAspectId cnf.providerPrefix { meta.loc = at; };
+                                  stamped = nested || isStamped value at;
+                                  ownName = if at == [ ] then null else prelude.last at;
+                                  isClass = k: (cnf.keySemantics.${k}.category or null) == "class";
+                                  # a declared key that reads `null` where nobody wrote it
+                                  isBare =
+                                    k:
+                                    isClass k
+                                    || (cnf.keySemantics.${k}.category or null) == "channel" && !(cnf.keySemantics.${k} ? option);
+                                  # Whether a definition forces the key, as far as its conditions are conditions: the merge refuses one that is not.
+                                  forces =
+                                    v:
+                                    builtins.isAttrs v
+                                    && v ? _type
+                                    && (
+                                      if v._type == "override" then
+                                        v.priority < 100
+                                      else if v._type == "if" then
+                                        v.condition == true && forces v.content
+                                      else
+                                        v._type == "merge" && builtins.any forces v.contents
+                                    );
+                                  outranked =
+                                    k: builtins.any (o: builtins.isAttrs o.value && o.value ? ${k} && forces o.value.${k}) defs;
+                                  # A plain value loses to one that is forced, and is not opened there. An edit may have given this one a priority.
+                                  loses =
+                                    k:
+                                    outranked k
+                                    && !(
+                                      let
+                                        t = builtins.tryEval (value.${k} ? _type);
+                                      in
+                                      t.success && t.value
+                                    );
+                                  unless = generated: k: merge.mkIf (!(loses k) && !(generated value.${k})) value.${k};
+                                  # an element that refuses is no function at a class key, and is left to who reads it
+                                  classKeyOf =
+                                    e:
+                                    let
+                                      k = builtins.tryEval (classOf e);
+                                    in
+                                    if k.success then k.value else null;
+                                  said =
+                                    k: v:
+                                    if isOption k then
+                                      if isBare k then unless (x: x == null) k else v
+                                    else if isTypedAspect v && v.key == identity.pathKey (at ++ [ k ]) && isStamped v (at ++ [ k ]) then
+                                      # a nested aspect of this one: its place goes with it, since at its key here it may stand alone
+                                      (takenBeside (given // { nested = true; }) (builtins.concatMap (
+                                        o: prelude.optional (builtins.isAttrs o.value && o.value ? ${k}) { value = o.value.${k}; }
+                                      ) defs) { value = v; }).value
+                                    else
+                                      v;
+                                  # An element's own refusals stand at its key, and who reads an element of another aspect's list asks for none. Here it is
+                                  # asked where a class of the element is read, so the tree around a wrong one stands.
+                                  elements = askedIn value.includes;
+                                  askedIn = map (
+                                    e:
+                                    if isTypedAspect e then
+                                      e
+                                      // prelude.mapAttrs (k: v: if isClass k then builtins.seq e.key v else v) (
+                                        builtins.intersectAttrs cnf.keySemantics e
+                                      )
+                                      // {
+                                        ${if builtins.isList (e.includes or null) then "includes" else null} = askedIn e.includes;
+                                      }
+                                    else
+                                      e
+                                  );
+                                  # A function at a class key stands in the list and is part of its class: a forced list leaves it, and a forced class
+                                  # takes it. The elements are looked at only where something may be forced.
+                                  listed =
+                                    if !(builtins.isList value.includes) then
+                                      value.includes
+                                    else if
+                                      functions
+                                      || outranked "includes"
+                                      || builtins.any (k: isClass k && outranked k) (builtins.attrNames cnf.keySemantics)
+                                    then
+                                      let
+                                        split = builtins.partition (e: classKeyOf e == null) elements;
+                                      in
+                                      if split.wrong == [ ] then
+                                        elements
+                                      else
+                                        merge.liftedMerge (split.right != [ ]) split.right (
+                                          builtins.filter (e: !(outranked (classKeyOf e))) split.wrong
+                                        )
+                                    else
+                                      elements;
+                                in
+                                d
+                                // {
+                                  value =
+                                    builtins.mapAttrs said (
+                                      removeAttrs value (
+                                        [ "_module" ]
+                                        ++ (
+                                          if nested then
+                                            [
+                                              "key"
+                                              "id_hash"
+                                            ]
+                                          else
+                                            [ ]
+                                        )
+                                      )
+                                    )
+                                    // {
+                                      ${if nested then null else "key"} = merge.mkIf (!stamped) value.key;
+                                      ${if nested then null else "id_hash"} = merge.mkIf (!stamped) value.id_hash;
+                                      meta =
+                                        if stamped && builtins.isAttrs value.meta then
+                                          removeAttrs value.meta (
+                                            prelude.optional (value.meta.loc or null == at) "loc"
+                                            ++ prelude.optional (value.meta.aspect-chain or null == prelude.init at) "aspect-chain"
+                                          )
+                                        else
+                                          value.meta;
+                                      name = unless (x: x == ownName) "name";
+                                      description = unless (
+                                        x: x == "Aspect ${toString ownName}" || builtins.isString value.name && x == "Aspect ${value.name}"
+                                      ) "description";
+                                      ${if value ? includes then "includes" else null} = listed;
+                                    };
+                                };
+                          in
+                          takenBeside {
+                            inherit cnf;
+                            isOption = k: declaredKeys ? ${k};
+                            functions = builtins.any (o: builtins.isFunction o.value) defs;
+                          } defs d
+                        ).value
                       else
                         keeping d.value;
                   }

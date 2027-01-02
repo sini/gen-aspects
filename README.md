@@ -575,6 +575,12 @@ A function or a guard has no fields to change. Included by value after an edit i
 name, `aspects.b = config.aspects.f // { … };`, it is `f` as declared, and the edit is not seen: write `b` as a function
 of its own.
 
+Beside other definitions of a second name, `aspects.b = config.aspects.a;` adds what `a` says to `b`, whose place, `key` and
+generated `name` and `description` stay its own. Alone it stays a reference to `a`. An edit of a plain `a` adds what the edit
+says, and is refused where the same text in two definitions is. Two things can't be told from the value. A class or a channel
+that `a` writes as `null` counts as not written. The default of an option that an aspect module declares counts as written,
+so another value for it in `b` is in conflict: force one with `mkForce`.
+
 Declare a changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include
 `config.aspects.fresh`.
 
