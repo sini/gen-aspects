@@ -147,6 +147,13 @@ in
             + "$"
           );
       test-cut-edit-with-cut-key = refusal "cuts" true "an edit of its cuts";
+      # the same one level down, in an element of the copy's list
+      test-list-edit-of-an-element-with-cut-key =
+        refusal "list-in-element" true
+          "a visible edit in a tree with a declared cut key";
+      test-cut-edit-of-an-element-with-cut-key =
+        refusal "cuts-in-element" true
+          "a visible edit in a tree with a declared cut key";
       test-list-edit-below-a-cut-of-another-aspect =
         refusalFrom "passes" "visible" true
           "a visible edit in a tree with a declared cut key";

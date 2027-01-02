@@ -797,7 +797,7 @@ rec {
               edited =
                 if
                   builtins.attrNames r.given != builtins.attrNames registered
-                  || lookOf r.given sites != lookOf registered localSites.${r.target}
+                  || writtenLook r.given sites != writtenLook registered localSites.${r.target}
                 then
                   editedRefusal id at r.target (
                     if cutKeys == [ ] then
@@ -829,6 +829,25 @@ rec {
               (s.target or (s.ref or null))
             ]
         ) sites;
+      # The same with what its content holds: its own cuts, and its own list. The cuts were decided from the original's.
+      writtenLook =
+        entry: sites:
+        [ (lookOf entry sites) ]
+        ++ builtins.concatLists (
+          prelude.imap0 (
+            i: s:
+            let
+              elem = builtins.elemAt entry.includes i;
+            in
+            if s.kind == "content" then
+              [
+                (if cutKeys == [ ] then null else cutsOf "content" elem)
+                (writtenLook elem s.sites)
+              ]
+            else
+              [ ]
+          ) sites
+        );
       editedRefusal =
         holder: at: target: why:
         throw (
