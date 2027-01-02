@@ -1116,6 +1116,37 @@
             [ "$d1" = "$p" ] || die guard-plain "$shape: moved: $d1 thunks over 8 aspects, pinned at $p"
           done
 
+          # The body of a guard that a module function returned reads the aspect, its keys among them, and ends. RED: "infinite recursion
+          # encountered", which no `tryEval` catches.
+          returnedGuard() {
+            cellsFile=${./fixtures}/process-returned-guards.nix evalArm "$1" 0
+            [ "$rc" -eq 0 ] || die returned-guard "$1: expected exit 0, got $rc: $(tail -n 1 "$TMPDIR/err")"
+            [ "$val" = "$2" ] || die returned-guard "$1: expected $2, got '$val'"
+          }
+          returnedGuard list '[ "y" ]'
+          returnedGuard list-beside '[ "y" ]'
+          returnedGuard list-if '[ "y" ]'
+          returnedGuard keys '"refused"'
+          # A fold applies the module functions of an aspect once, however many of them return a guard, so 8 more cost twice what 4 more
+          # do. RED where each guard evaluates them again.
+          returnedGuards() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            cellsFile=${./fixtures}/process-returned-guards.nix evalArm functions "$1"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" -eq 0 ] || die returned-guards "$1 functions: expected exit 0, got $rc"
+            [ "$val" = "$1" ] || die returned-guards "$1 functions: expected $1 marks, got '$val'"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die returned-guards "$1 functions: could not measure, no nrThunks in the statistics"
+          }
+          returnedGuards 4; rg4=$thunks
+          returnedGuards 8; rg8=$thunks
+          returnedGuards 16; rg16=$thunks
+          echo "returned-guards: 4 more functions cost $((rg8 - rg4)) thunks at 4, 8 more cost $((rg16 - rg8)) at 8"
+          [ $((rg8 - rg4)) -gt 0 ] || die returned-guards "could not measure: 4 more functions cost nothing"
+          [ $((100 * (rg16 - rg8))) -le $((101 * 2 * (rg8 - rg4))) ] \
+            || die returned-guards "the cost of a function grows with the functions: $((rg8 - rg4)) thunks for 4 more at 4, $((rg16 - rg8)) for 8 more at 8"
+
           # One more aspect with a definition of the host and one of the user, included by every user, costs the same for
           # each user, however many there are: from 64 to 128 at most 1.02x what it costs from 32 to 64, in thunks and in
           # function calls. RED where each user is looked for among all of them (`entityBelow`).
@@ -1166,9 +1197,10 @@
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
-          # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`.
-          [ "$ran" = "423" ] || die runner "expected 423 evaluations, ran $ran"
-          echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
+          # and 10 for the ways to one function (2 chains at 5 counts of ways), 6 for `definitions-for-whom`, and 7 for returned
+          # guards (4 bodies and 3 counts of functions).
+          [ "$ran" = "430" ] || die runner "expected 430 evaluations, ran $ran"
+          echo "tests-process: 67 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
           cat "$out"

@@ -9,10 +9,12 @@
   merge,
   hasClassContent,
   applied,
+  isFunctionModule,
 }:
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
   path = import ./path.nix;
+  returnedGuards = import ./returned-guards.nix { inherit prelude merge isFunctionModule; };
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
   isGuard = e: (e.__guard or false) == true;
   isTyped = e: e ? id_hash && e ? key;
@@ -308,10 +310,19 @@ let
                 };
               }
             ]
-            ++ map (d: {
-              _file = d.file or "<unknown-file>";
-              imports = [ (reading d.value) ];
-            }) meta.moduleFunctions;
+            ++ (
+              if meta.returned or null == null then
+                map (d: {
+                  _file = d.file or "<unknown-file>";
+                  imports = [ (reading d.value) ];
+                }) meta.moduleFunctions
+              else
+                [ { options.__returned = returnedGuards.option; } ]
+                ++ prelude.imap0 (i: d: {
+                  _file = d.file or "<unknown-file>";
+                  imports = [ (reading (toString i) d.value) ];
+                }) meta.moduleFunctions
+            );
         }
       )
     else
@@ -330,7 +341,7 @@ let
           if builtins.isAttrs v then removeAttrs v (vocab.declared ++ [ "_module" ]) else { }
         );
       # read from what is written, since the names of `config` are not known before the function is applied
-      names = builtins.concatMap (d: nested d.value) given;
+      names = builtins.concatMap (d: nested (d.written or d.value)) given;
       bodyOf =
         g:
         if (g.body.__bodyTerm or null) == "Attrs" then
@@ -408,7 +419,19 @@ let
         else
           v;
     in
-    applied { inherit visible returned loc; };
+    # a guard among them stands with the definitions (lib/returned-guards.nix)
+    if meta.returned or null == null then
+      applied {
+        inherit visible returned;
+        guarded =
+          _:
+          throw "gen-aspects: aspect `${at}`: a module function of this aspect returns a guard to who reads it and returned none where the aspect was declared. Write the guard as a definition of its own.";
+      }
+    else
+      returnedGuards.telling {
+        inherit loc visible returned;
+        declared = meta.returned;
+      };
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =
@@ -444,7 +467,9 @@ let
         )
       );
       value = nestedHold kind (removeAttrs d.value [ "includes" ]) // {
-        ${if d.value ? includes && list != null then "includes" else null} = overLists hold list;
+        # A name is never made to hang on what stands in the list: a list that is read again may read the aspect.
+        ${if d.value ? includes && (d ? again || list != null) then "includes" else null} =
+          if list == null then merge.mkMerge [ ] else overLists hold list;
       };
     };
   # A class that is refused is refused where it is read. Who asks for its rank, to place a function at that key, reads the
@@ -861,6 +886,7 @@ let
               removeAttrs plain.options [
                 "_module"
                 "__lifted"
+                "__returned"
                 "key"
                 "id_hash"
                 "meta"
@@ -1094,6 +1120,7 @@ let
             removeAttrs plain.config [
               "_module"
               "__lifted"
+              "__returned"
               "key"
               "id_hash"
             ]
@@ -1101,9 +1128,37 @@ let
     in
     {
       inherit entry;
+      # what the module functions told of the guards they return (`foldTold`)
+      ${if meta.returned or null == null then null else "told"} = plain.config.__returned;
       rankOf = ranksSafely kind rankOf;
       lifted = map (e: classFunctions.classOf (if isHeld e then e.fired else e)) listed;
     };
+  # The same where module functions of the aspect returned guards (lib/returned-guards.nix): the definitions that those stand for
+  # have the bodies that the functions tell in this very fold. Where entities stand below there is no one fold to tell them.
+  foldTold =
+    args: defs:
+    let
+      whole = fold args (
+        map (
+          d:
+          if d ? live then
+            removeAttrs d [
+              "live"
+              "apart"
+            ]
+            // {
+              again = true;
+              # the one before the fold, for who asks for names alone
+              ${if args.beside == [ ] then null else "written"} = d.value;
+              value = if args.beside == [ ] then d.live told else d.apart;
+            }
+          else
+            d
+        ) defs
+      );
+      told = returnedGuards.toldIn whole.told;
+    in
+    whole // { entry = returnedGuards.complete args.loc whole.told whole.entry; };
   # WHAT THE MODULES WRITE INTO AN ASPECT THAT STANDS FOR SEVERAL ENTITIES AND NOT FOR THE READER ITSELF: once, whoever
   # it is for. `each`: the definitions of each entity as written (`together`, with none held here). What the definitions
   # write is not in it: they stand in the entities' own instances.
@@ -1179,6 +1234,7 @@ let
             removeAttrs alone.config [
               "_module"
               "__lifted"
+              "__returned"
               "key"
               "id_hash"
               "name"
@@ -1190,5 +1246,10 @@ let
     };
 in
 {
-  inherit fold place children;
+  inherit
+    fold
+    foldTold
+    place
+    children
+    ;
 }
