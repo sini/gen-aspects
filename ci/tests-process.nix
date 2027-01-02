@@ -1058,8 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 182891 ] || die namespace "expected 182891 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9118 ] || die namespace "expected 9118 more thunks" ;;
+              2) first=$thunks; [ "$first" = 182943 ] || die namespace "expected 182943 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9120 ] || die namespace "expected 9120 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1094,7 +1094,7 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:27384 one-guard:9352 two-guards:17680 beside:11160 beside-nested:11832; do
+          for pin in no-guard:27392 one-guard:9352 two-guards:17680 beside:11160 beside-nested:11832; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

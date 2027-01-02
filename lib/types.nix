@@ -861,17 +861,35 @@ let
       # written. Elsewhere the firing keeps its own law, which applies no function, and it is coerced.
       foldsFunctions = guardVocab.modules.active or false;
       isFunctionDef = { value, ... }: builtins.isFunction value;
-      standing = ofFunctions: fires: loc: defs: [
+      ownFunctions = loc: defs: [
         {
           f = {
             kind = "unconditional";
             coerced = true;
-            inherit ofFunctions fires;
-            body = standingFor loc defs;
+            ofFunctions = true;
+            fires = { };
+            body = merge.mkIf false { includes = standingFor loc (builtins.filter isFunctionDef defs); };
           };
           file = null;
         }
       ];
+      # The typed positions as the carrier shows them: themselves, and for who reads where closures are registered (gen-rules
+      # opens a property to its content) the list with what stands for the functions at nested keys.
+      shown =
+        loc: defs: typed:
+        typed
+        // {
+          _type = "if";
+          condition = true;
+          content = typed // {
+            includes =
+              let
+                list = typed.includes or [ ];
+              in
+              (if builtins.isList list then list else list.content or [ ])
+              ++ standingFor loc (builtins.filter (d: !(isFunctionDef d)) defs);
+          };
+        };
       # whether a plain definition has a position
       hasPositions =
         loc:
@@ -888,10 +906,10 @@ let
       # holds them is switched off, and the firing takes the functions themselves. So what such a closure reads of `config`
       # is no instance's, and is refused; where the closures themselves depend on it, none is registered.
       #
-      # Nobody searches the definitions for a function at a nested key to make it. It stands wherever there may be one, finds
-      # them when its elements are read, and is no definition (`fires`). One of the carrier's own aspect is a definition
-      # that always holds, and a carrier that holds it has no identity (lib/identity.nix); one at a nested key is in
-      # what its definition mints.
+      # Nobody searches the definitions for a function at a nested key to make it. Where there may be one, the fragment of their
+      # typed positions shows it beside them to whoever looks for a closure, and is fired without it (`fires`), so
+      # that no instance has more to fire. One of the carrier's own aspect is a definition that always holds, and has a
+      # fragment; a carrier that holds it has no identity (lib/identity.nix).
       standingFor =
         loc: defs:
         let
@@ -947,7 +965,7 @@ let
             else
               [ ];
         in
-        merge.mkIf false { includes = builtins.concatMap (standing loc) defs; };
+        builtins.concatMap (standing loc) defs;
       # a nested value's positions: a module function is coerced, a property is projected through
       # keeping its wrapper, a plain node recurses, and anything else has none. Every call spends one
       # unit of `identityDepth`, property wrappers included (a wrapper holding itself is a cycle with no
@@ -1376,29 +1394,27 @@ let
                     if acc ? plain then
                       [ ]
                     else if hasPositions loc defs then
-                      # asked once, for the two of them
-                      (
-                        if builtins.any isFunctionDef defs then
-                          standing true { } loc defs
-                        else if foldsFunctions then
-                          standing false null loc defs
-                        else
-                          [ ]
-                      )
+                      # asked once, for both
+                      (if builtins.any isFunctionDef defs then ownFunctions loc defs else [ ])
                       ++ [
                         {
-                          f = {
-                            kind = "unconditional";
-                            coerced = true;
-                            # identity: it repeats what the definitions' `decl`s mint; only one of functions is opaque
-                            ofFunctions = false;
-                            body = positionsData (fold (carrierCoerced loc) defs);
-                          };
+                          f =
+                            let
+                              typed = positionsData (fold (carrierCoerced loc) defs);
+                            in
+                            {
+                              kind = "unconditional";
+                              coerced = true;
+                              # identity: it repeats what the definitions' `decl`s mint; only one of functions is opaque
+                              ofFunctions = false;
+                              body = if foldsFunctions then shown loc defs typed else typed;
+                              ${if foldsFunctions then "fires" else null} = typed;
+                            };
                           file = null;
                         }
                       ]
                     else if builtins.any isFunctionDef defs then
-                      standing true { } loc defs
+                      ownFunctions loc defs
                     else
                       [ ]
                   )
