@@ -193,6 +193,61 @@ in
       expr = ok (entry (door { hm = "u"; }) doorGuard);
       expected = false;
     };
+    # A module function beside such a guard is asked for what it says itself: the body's mistake at the same key is not
+    # its own, and its own is refused.
+    test-a-function-at-the-key-of-a-fired-body = {
+      expr =
+        let
+          beside =
+            v:
+            genMerge.mkMerge [
+              fromCtx
+              ({ lib, ... }: v)
+            ];
+        in
+        {
+          alone = entry open fromCtx;
+          right = entry open (beside {
+            hm.nixos.x = 1;
+          });
+          wrong = ok (
+            entry open (beside {
+              hm.other = 3;
+            })
+          );
+          elsewhere = ok (
+            entry open (beside {
+              mh.other = 3;
+            })
+          );
+        };
+      expected = {
+        alone = [ "hm" ];
+        right = [
+          "description"
+          "ext"
+          "hm"
+          "includes"
+          "meta"
+          "name"
+          "nixos"
+        ];
+        wrong = false;
+        elsewhere = false;
+      };
+    };
+    # What a function returns is no function again, and what that one says would reach nobody.
+    test-a-function-that-returns-a-function-beside-a-guard = {
+      expr = ok (
+        entry open (
+          genMerge.mkMerge [
+            (g { nixos.x = 1; })
+            ({ lib, ... }: { config, ... }: { nixos.y = 1; })
+          ]
+        )
+      );
+      expected = false;
+    };
     # A guard nested below a listed key is judged as the aspect type judges that position: ungated, so
     # an undeclared namespace reaching a class key is served, as its static twin, the same guard placed
     # at the key, and the same namespace in a plain body are.

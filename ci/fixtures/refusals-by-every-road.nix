@@ -28,6 +28,8 @@ let
   t = (genAlgebra.term genIdentity.hashIdentity).term;
   m = x: { T.marks = [ x ]; };
   on = guard (pred.has "desk");
+  # holds for the pen of desk `d`, which reads nothing itself
+  below = guard (pred.has "pen");
   off = guard (pred.eq [ "desk" ] "another");
   f = v: { lib, ... }: v;
   drv = {
@@ -95,6 +97,13 @@ let
         "s"
       ];
     };
+    function-beside-a-guard-for-those-below = {
+      write = w: [
+        (below (m "G"))
+        (f w)
+      ];
+      also = [ "G" ];
+    };
     function-and-set-beside-a-guard = {
       write = w: [
         (m "p")
@@ -119,7 +128,7 @@ let
         (on (m "G"))
         (f (mkMerge [
           (mkIf true w)
-          (mkIf false { Y.marks = [ "off" ]; })
+          (mkIf false (m "off"))
         ]))
       ];
       also = [ "G" ];
@@ -191,6 +200,12 @@ let
     module-function.foo = { config, ... }: m "k";
     module-function-typo.foo = { config, ... }: typo;
     functor.foo.__functor = _: { desk, ... }: m "k";
+    throws.foo = throw "a nested aspect that throws";
+    throws-below.foo.bar = throw "a nested aspect that throws";
+    set-if-not = mkMerge [
+      (m "r")
+      (mkIf false typo)
+    ];
     derivation.foo = drv;
     derivation-below.foo.bar = drv;
     refusal-value.foo.left = {
@@ -242,13 +257,17 @@ let
     fields-of-a-guard.condition = 3;
     context-term.U.marks = [ (t.readCtx "nope" [ ]) ];
   };
-  programs = mapAttrs (_: w: if w ? T then w else m "r" // w) written;
+  programs = mapAttrs (_: w: if w ? T || w ? _type then w else m "r" // w) written;
 
   src = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
-  desks = [
-    "d"
-    "o"
-  ];
+  entities = {
+    d.key = "desk";
+    o.key = "desk";
+    p = {
+      key = "pen";
+      parent = "d";
+    };
+  };
   sort = builtins.sort builtins.lessThan;
   caught =
     v:
@@ -275,7 +294,10 @@ let
     gate: road: defs:
     let
       cnf = {
-        nodeKinds = [ "desk" ];
+        nodeKinds = [
+          "desk"
+          "pen"
+        ];
         fixtureKeySemantics = { };
         aspectModules = [
           {
@@ -318,21 +340,16 @@ let
             suppliers = builtins.listToAttrs (
               map (n: {
                 name = src n;
-                value.desk = n;
-              }) desks
+                value.${entities.${n}.key} = n;
+              }) (attrNames entities)
             );
-            containment = builtins.listToAttrs (
-              map (name: {
-                inherit name;
-                value = {
-                  key = "desk";
-                  parent = null;
-                  identity = src name;
-                  marked = false;
-                  bindings = { };
-                };
-              }) desks
-            );
+            containment = mapAttrs (n: e: {
+              inherit (e) key;
+              parent = e.parent or null;
+              identity = src n;
+              marked = false;
+              bindings = { };
+            }) entities;
             cuts = { };
           }
           (

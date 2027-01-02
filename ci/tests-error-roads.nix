@@ -7,6 +7,7 @@ let
   roadsThatSaySo = [
     "plain"
     "set-beside-a-guard"
+    "function-beside-a-guard"
   ];
 
   closed =
@@ -24,7 +25,7 @@ let
   functor = "gen-aspects: aspect `x.foo`: an attrset whose `__functor` yields a context closure reached an aspect position. A submodule reads an attrset definition as config, so nothing would be delivered, and gen-rules' lowering does not lower a functor at an aspect position. Write it as a lambda closure (`{ thimble, ... }: { ... }`), or have the framework lower its own form first.";
   refusalValue = "gen-aspects: aspect `x.foo`: a refusal value reached an aspect position: an Either refusal (`{ left = { code; witness; }; }`, gen-algebra / gen-rules) with code `c`, not an aspect. A call that returns its refusals as values refused, and its result was placed here unread; read the refusal where it was returned. A context closure crosses the gen-rules door: declare the aspect through the framework's surface, so that gen-rules' lowering turns the closure into a door node, or write it as a guard term.";
 
-  # Beside a guard a derivation is carried whole, so it is named at its `type`, and a refusal value is a set as any other.
+  # Beside a guard by a set, a derivation is carried whole, so it is named at its `type`, and a refusal value is a set as any other.
   says = {
     open = {
       class = orphan "list" "X" "marks";
@@ -104,7 +105,7 @@ let
         underscored = closed "x" "__foo";
       };
   };
-  besideAGuard = {
+  aSet = {
     open = {
       derivation = orphan "string" "foo" "type";
       derivation-below = orphan "string" "foo.bar" "type";
@@ -135,7 +136,7 @@ in
             };
           })
           (
-            removeAttrs (says.${gate} // (if road == "plain" then { } else besideAGuard.${gate})) (
+            removeAttrs (says.${gate} // (if road == "set-beside-a-guard" then aSet.${gate} else { })) (
               silent.${road}.${gate} or [ ]
             )
           )

@@ -67,9 +67,9 @@ let
     "name"
     "option"
   ];
-  # what a module function says beside a guard is judged by nobody
-  besideAGuard = rec {
-    open = ofDeclaredKeys ++ [
+  # the undeclared keys that a plain definition refuses
+  undeclared = rec {
+    open = [
       "class"
       "class-below"
       "class-forced"
@@ -85,6 +85,8 @@ let
       "nested-guard-typo"
       "nested-includes"
       "refusal-value"
+      "throws"
+      "throws-below"
     ];
     recursive = open ++ [
       "fields-of-a-guard"
@@ -104,19 +106,18 @@ let
       "nested-guard"
     ];
   };
-  nestedBesideAGuard = rec {
-    # below the listed key `kid` the gate `closedKeys` is off, and a number or a list is an orphan leaf
-    open = besideAGuard.open ++ [
-      "fields-of-a-guard"
-      "includes-misspelt"
-      "list"
-      "number"
-      "string"
-      "underscored"
-    ];
-    closed = open;
-    inherit (besideAGuard) recursive;
+  # What a module function says beside a guard is judged where it is applied (lib/module-fold.nix `judged`). A nested aspect whose
+  # value throws is no mistake of a name and nobody reads it, so it stays unread, where a set there is refused with what it
+  # throws. A list of a nested aspect that is no list is served as in a set beside a guard.
+  besideAGuard = {
+    open = unread ++ [ "nested-includes" ];
+    recursive = unread ++ [ "nested-includes" ];
+    closed = ofDeclaredKeys;
   };
+  unread = ofDeclaredKeys ++ [
+    "throws"
+    "throws-below"
+  ];
   # A set beside a guard: two are older than any function there. The module function at an undeclared key, and the list of a
   # nested aspect that is no list.
   setBesideAGuard = {
@@ -153,6 +154,7 @@ let
     };
   };
   dataAlone = [
+    "set-if-not"
     "channel-function"
     "class-context-function"
     "class-list"
@@ -166,16 +168,24 @@ let
     plain = silent (mapAttrs (_: _: [ ]) gates);
     guard = byHand;
     # `key` is a word of the module that the function returns
-    function = silent (mapAttrs (_: _: [ "key" ]) gates);
+    function = silent (mapAttrs (_: _: [ "key" ]) gates) // {
+      # the gate refuses a name that a function says under a false condition too
+      closed = {
+        silent = [ "key" ];
+        refused = [ "set-if-not" ];
+      };
+    };
     function-beside-a-set = expected.function;
     set-beside-a-guard = silent setBesideAGuard;
     nested-set-beside-a-guard = silent {
       inherit (setBesideAGuard) open recursive;
       closed = setBesideAGuard.open;
     };
-    nested-function-beside-a-guard = silent nestedBesideAGuard;
+    # below the listed key `kid` the gate `closedKeys` is off
+    nested-function-beside-a-guard = silent (besideAGuard // { closed = besideAGuard.open; });
     function-beside-a-guard = silent besideAGuard;
     function-beside-a-guard-that-is-off = silent besideAGuard;
+    function-beside-a-guard-for-those-below = silent besideAGuard;
     two-functions-beside-a-guard = silent besideAGuard;
     function-and-set-beside-a-guard = silent besideAGuard;
     function-of-config-beside-a-guard = silent besideAGuard;
@@ -233,11 +243,12 @@ in
     test-what-a-plain-definition-refuses = {
       expr = mapAttrs (gate: _: filter (p: twinOf gate "plain" p == "refused") names) gates;
       expected = mapAttrs (_: sort) {
-        open = always ++ besideAGuard.open;
-        recursive = always ++ besideAGuard.recursive;
+        open = always ++ ofDeclaredKeys ++ undeclared.open;
+        recursive = always ++ ofDeclaredKeys ++ undeclared.recursive;
         closed =
           always
-          ++ besideAGuard.closed
+          ++ ofDeclaredKeys
+          ++ undeclared.closed
           ++ [
             "list-derivation"
             "list-function-typo"
