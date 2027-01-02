@@ -32,6 +32,10 @@ let
   below = guard (pred.has "pen");
   off = guard (pred.eq [ "desk" ] "another");
   f = v: { lib, ... }: v;
+  # A COPY of the aspect `s`, which says `s`, with the words of a program written on it.
+  # Words that are no set of keys can't be written on a copy, so they stand as they are.
+  plainSet = w: builtins.isAttrs w && !(w ? _type) && !(w ? __functor);
+  onCopy = w: if plainSet w then { __with = a: a.s // w; } else w;
   drv = {
     type = "derivation";
     outPath = "/x";
@@ -146,6 +150,36 @@ let
         (f { imports = [ (f w) ]; })
       ];
       also = [ "G" ];
+    };
+    # A copy by value: what is written on it is judged as in a definition. In a list: ci/tests/closed-keys-in-includes.nix.
+    copy = {
+      write = w: [ (onCopy w) ];
+    };
+    copy-forced = {
+      write = w: [ (if plainSet w then { __with = a: mkForce (a.s // w); } else w) ];
+    };
+    copy-of-a-copy = {
+      write = w: [ (if plainSet w then { __with = a: (a.s // { description = "c"; }) // w; } else w) ];
+    };
+    copy-beside-a-guard = {
+      write = w: [
+        (on (m "G"))
+        (onCopy w)
+      ];
+      also = [
+        "G"
+      ];
+    };
+    copy-and-function-beside-a-guard = {
+      write = w: [
+        (on (m "G"))
+        (f (m "f"))
+        (onCopy w)
+      ];
+      also = [
+        "G"
+        "f"
+      ];
     };
     nested-set-beside-a-guard = {
       write = w: [
@@ -334,7 +368,25 @@ let
       // road.cnf or { };
       values =
         (mkSchemaEval (
-          cnf // { modules = map (x: { config.aspects.x = x; }) defs ++ [ { config.aspects.y = m "y"; } ]; }
+          cnf
+          // {
+            modules =
+              map (
+                x:
+                if x ? __with then
+                  { config, ... }: { config.aspects.x = x.__with config.aspects; }
+                else
+                  { config.aspects.x = x; }
+              ) defs
+              ++ [
+                {
+                  config.aspects = {
+                    y = m "y";
+                    s = m "s";
+                  };
+                }
+              ];
+          }
         )).config.aspects;
       lib = removeAttrs cnf [ "fixtureKeySemantics" ];
       facts = aspects.graphFacts lib values;
