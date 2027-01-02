@@ -135,13 +135,24 @@ let
     closed = ofDeclaredKeys;
     recursive = ofDeclaredKeys ++ [ "nested-includes" ];
   };
-  # A guard by hand takes its body as data, so it refuses at a class and in a list what a definition may say there, and it
-  # judges no value that stands under a property.
+  # A copy is not merged again, so what an edit says at a declared key is as raw as beside a guard. A wrong list is refused by who
+  # follows it (gen-delivery), which this table does not ask. Nothing applies a module function below a copy.
+  onACopy =
+    let
+      lists = [
+        "list-context-function"
+        "list-guard-typo"
+      ];
+    in
+    {
+      open = setBesideAGuard.open ++ lists;
+      closed = setBesideAGuard.closed ++ lists ++ [ "list-function-typo" ];
+      recursive = setBesideAGuard.recursive ++ lists ++ [ "list-function-typo" ];
+    };
+  # A guard by hand takes its body as data, so it refuses at a class and in a list what a definition may say there.
   byHand = {
     open = {
       silent = ofDeclaredKeys ++ [
-        "class-forced"
-        "class-if"
         "function-throws"
         "module-function-typo"
         "nested-includes"
@@ -154,11 +165,10 @@ let
     };
     recursive = {
       silent = ofDeclaredKeys ++ [
-        "class-forced"
-        "class-if"
+        "list-function-typo"
         "nested-includes"
       ];
-      refused = dataAlone ++ [ "list-derivation" ];
+      refused = dataAlone;
     };
   };
   dataAlone = [
@@ -184,6 +194,14 @@ let
       };
     };
     function-beside-a-set = expected.function;
+    copy = mapAttrs (_: silent: {
+      inherit silent;
+      refused = [ "list-if" ];
+    }) onACopy;
+    copy-forced = expected.copy;
+    copy-of-a-copy = expected.copy;
+    copy-beside-a-guard = silent setBesideAGuard;
+    copy-and-function-beside-a-guard = silent setBesideAGuard;
     set-beside-a-guard = silent setBesideAGuard;
     nested-set-beside-a-guard = silent {
       inherit (setBesideAGuard) open recursive;
@@ -215,7 +233,7 @@ let
             refused = [ ];
             other = [ ];
           }
-          // expected.${road}.${gate}
+          // expected.${road}.${gate} or { }
         );
       };
     }) (attrNames roads)
@@ -235,6 +253,8 @@ let
           //
             atEach
               [
+                "copy-and-function-beside-a-guard"
+                "copy-beside-a-guard"
                 "set-beside-a-guard"
                 "nested-set-beside-a-guard"
               ]
@@ -324,6 +344,63 @@ let
 in
 {
   flake.tests.refusals-by-every-road = listToAttrs (rows ++ readers) // {
+    # A misspelling under a property in a guard by hand is its user's alone. What throws there is met where the guard is checked, so
+    # it stops the tree for everybody, as a value that throws with no property round it does. A set beside a guard stops its user.
+    test-who-is-stopped-by-a-property-in-a-guard = {
+      expr =
+        let
+          inherit (args.genMerge) mkForce mkIf;
+          who =
+            write: X:
+            let
+              r = reading "open" roads.plain (write (m "r" // { inherit X; }));
+            in
+            {
+              user = caught (r.said "d") == "refused";
+              others = caught (r.said "o") == "refused";
+            };
+          each =
+            write:
+            mapAttrs (_: who write) {
+              misspelt = mkForce lost.foo.X;
+              no-boolean = mkIf "s" lost.foo.X;
+              condition-throws = mkIf (throw "c") lost.foo.X;
+              forced-throws = mkForce (throw "v");
+            };
+        in
+        {
+          guard = each (w: [ (on w) ]);
+          beside = each (w: [
+            (on (m "G"))
+            w
+          ]);
+        };
+      expected =
+        let
+          one = {
+            user = true;
+            others = false;
+          };
+          everybody = {
+            user = true;
+            others = true;
+          };
+        in
+        {
+          guard = {
+            misspelt = one;
+            no-boolean = one;
+            condition-throws = everybody;
+            forced-throws = everybody;
+          };
+          beside = {
+            misspelt = one;
+            no-boolean = one;
+            condition-throws = one;
+            forced-throws = one;
+          };
+        };
+    };
     test-words-that-come-another-way = {
       expr = mapAttrs (_: mapAttrs (_: answersOf: attrNames (groupOf answersOf))) said;
       expected = {
@@ -365,7 +442,16 @@ in
       expr = mapAttrs (gate: _: filter (p: twinOf gate "plain" p == "refused") names) gates;
       expected = mapAttrs (_: sort) {
         open = always ++ ofDeclaredKeys ++ undeclared.open;
-        recursive = always ++ ofDeclaredKeys ++ undeclared.recursive;
+        recursive =
+          always
+          ++ ofDeclaredKeys
+          ++ undeclared.recursive
+          ++ [
+            "list-derivation"
+            "list-function-typo"
+            "list-number-at-key"
+            "list-typo"
+          ];
         closed =
           always
           ++ ofDeclaredKeys

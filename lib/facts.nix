@@ -573,6 +573,7 @@ rec {
             && isGuardLeaf c
             && (c.__mint or null) == elem.__mint
             && builtins.attrNames elem == builtins.attrNames c
+            && (import ./edited-copy.nix).edits elem == [ ]
           then
             {
               kind = "local";
@@ -857,20 +858,6 @@ rec {
           "${includesDoor holder at}: aspect '${target}' includes ${why}. "
           + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
         );
-      # The fields that an edit put on a guard or a function, which has none, and that say something. An empty one, as
-      # `e // { includes = e.includes or [ ]; }` writes it, says nothing.
-      guardFields = cnf.keySemantics // {
-        includes = null;
-      };
-      guardSays =
-        elem:
-        let
-          put = builtins.intersectAttrs guardFields elem;
-        in
-        if elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { } then
-          builtins.filter (k: put.${k} != { } && put.${k} != [ ]) (builtins.attrNames put)
-        else
-          [ ];
       suppliedSites =
         holder: at: target: given:
         if given.includes or [ ] == [ ] && !isGuardLeaf given then
@@ -900,7 +887,7 @@ rec {
             else if !(builtins.isAttrs elem) then
               null
             else if isGuardLeaf elem then
-              if guardSays elem != [ ] then
+              if (import ./edited-copy.nix).edits elem != [ ] then
                 "an edit of a function or a guard in its supplied includes list"
               else if (if elem ? key then isIncludeContent at elem else !declaredGuard elem) && !written elem then
                 inline
@@ -2129,8 +2116,6 @@ rec {
         walkNodeData
         declarationSites
         suppliedSites
-        guardSays
-        guardFields
         writtenElem
         copiedElem
         lookOf

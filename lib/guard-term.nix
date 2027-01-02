@@ -353,6 +353,64 @@ let
         ""
     );
 
+  edited = import ./edited-copy.nix;
+  # The edits of a guard (lib/edited-copy.nix), and a `condition` or `body` written over the one that was checked, which its
+  # mint still names.
+  editsOf =
+    g:
+    let
+      cm = identityOf g.condition;
+      bm = identityOf g.body;
+    in
+    # as they were checked: the same values, which are not opened
+    if
+      g ? __own
+      &&
+        [
+          g.condition
+          g.body
+        ] == [
+          g.__own.g.condition
+          g.__own.body
+        ]
+    then
+      edited.edits g
+    else if
+      g ? __mint.minted
+      && !(
+        T.isTerm g.condition
+        && builtins.isAttrs g.body
+        && g.body ? __bodyTerm
+        && isExact cm
+        && isExact bm
+        && (mintOf cm bm).minted == g.__mint.minted
+      )
+    then
+      [ (g // { __over = true; }) ]
+    else
+      edited.edits g;
+  mintOf = cm: bm: {
+    minted = hashIdentity "guard" [ "condition" "body" ] (
+      l:
+      {
+        condition = cm.minted;
+        body = bm.minted;
+      }
+      .${l}
+    );
+  };
+
+  # a checked guard that always holds and says nothing
+  nothing = {
+    condition = tm.always;
+    body = tm.attrs { };
+    __nested = { };
+    __served = {
+      value = { };
+      flat = true;
+    };
+  };
+
   # A GUARD CHAIN IS ONE GUARD. A guard whose WHOLE body is a guard, or a module-system `mkIf`, is one
   # sequence of tests over one body, so its normal form is ONE flat n-ary conjunction of the chain's
   # tests, the outer test first, over the last body in the chain: `guard A (guard B b)` and
@@ -382,21 +440,26 @@ let
     at: depth: g:
     let
       go =
-        conds: d: b:
+        conds: links: d: b:
         if isBodyWrapper b then
           throw (bodyWrapperRefusal at "the guard's whole body" b)
         else if !(chainLink b) then
           {
-            inherit conds d b;
+            inherit
+              conds
+              links
+              d
+              b
+              ;
           }
         else if d + 1 > maxLiftDepth then
           throw (depthRefusal at [ ])
         else if (b.__checked or false) then
           (
             if (b.__served or null) != null then
-              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.__served.value
+              go (conds ++ (b.__tests or [ b.condition ])) (links ++ [ b ]) (d + 1) b.__served.value
             else if T.isTerm b.body && isDoorBody b.body then
-              go (conds ++ (b.__tests or [ b.condition ])) (d + 1) b.body
+              go (conds ++ (b.__tests or [ b.condition ])) (links ++ [ b ]) (d + 1) b.body
             else
               throw "gen-aspects.guard: ${at}: nested-checked-body: the whole body is a guard already checked elsewhere (a placed guard) whose body holds terms or nested guards, so it cannot be folded into this guard's condition. Write the inner guard inline (`guard <condition> <body>`), or include the placed guard by name (`includes = [ \"<name>\" ]`)."
           )
@@ -405,9 +468,9 @@ let
             if !(builtins.isBool b.condition) then
               throw "gen-aspects.guard: ${at}: mkif-condition: the body's `mkIf` condition is a ${builtins.typeOf b.condition}, not a Boolean; a guard's whole body may be `mkIf <Boolean> <body>`, and a condition over the context is a guard (`guard <condition> <body>`)."
             else if b.condition then
-              go conds (d + 1) b.content
+              go conds links (d + 1) b.content
             else
-              go (conds ++ [ (tm.not tm.always) ]) (d + 1) b.content
+              go (conds ++ [ (tm.not tm.always) ]) links (d + 1) b.content
           )
         else
           builtins.seq (prelude.checkRequired
@@ -417,8 +480,8 @@ let
               "body"
             ]
             b
-          ) (go (conds ++ [ b.condition ]) (d + 1) b.body);
-      r = go [ ] depth g.body;
+          ) (go (conds ++ [ b.condition ]) (if edited.asks b then links ++ [ b ] else links) (d + 1) b.body);
+      r = go [ ] [ ] depth g.body;
     in
     if r.d == depth then
       {
@@ -434,6 +497,8 @@ let
         };
         depth = r.d;
         tests = [ g.condition ] ++ r.conds;
+        # the guards among them that may carry an edit (lib/edited-copy.nix)
+        ${if r.links == [ ] then null else "links"} = r.links;
       };
 
   # The declaration check, where a guard meets its `cnf`: the guard chain at its root (above), the clause
@@ -477,10 +542,27 @@ let
           innerUnmintable = builtins.filter (i: builtins.isAttrs i && !(isExact (identityOf i))) (
             builtins.attrValues lifted.nested
           );
+          served =
+            if lifted.authored == [ ] && builtins.all isSlotId (builtins.attrNames lifted.nested) then
+              {
+                value = g.body;
+                flat = lifted.flat or false;
+              }
+            else
+              null;
           # The plain-data body's undeclared keys, judged as the aspect type's freeform slot judges a
           # static aspect's (den-hoag-ucgg7); a term body is judged where it fires.
           undeclared =
             if vocab == null || lifted.bare or false then null else undeclaredRefusal true vocab anchor g.body;
+          # A misspelling that stands under a property is its user's alone, as it is in a definition beside a guard. Below an
+          # undeclared key nobody fires a guard, so there the check says it.
+          # A value there that throws, or a condition that is no Boolean, is such a misspelling too.
+          sound =
+            let
+              t = builtins.tryEval (undeclared == null);
+            in
+            t.success && t.value;
+          asWritten = undeclaredRefusal true (vocab // { asWritten = true; }) anchor g.body;
         in
         if isRefusal r then
           throw (render at r.left)
@@ -488,13 +570,17 @@ let
           throw "gen-aspects.guard: ${at}: ref-id-domain: a door registration reference's identifier is outside refId's grammar (or longer than ${toString maxIdLength} characters), so it cannot be read back: ${shortId (builtins.head malformed).id}; build it with gen-algebra's `refId`."
         else if bad != [ ] then
           throw "gen-aspects.guard: ${at}: ref-position: a door registration reference is admitted only as the whole body of a door node; found below the root: ${shortId (builtins.head bad).id}"
-        else if undeclared != null then
+        else if !sound && asWritten != null then
+          throw asWritten
+        else if !sound && vocab.nesting != null then
           throw undeclared
         else
           g
           // {
             __checked = true;
             __tests = collapsed.tests;
+            # the words as they were checked, by which one written over is told (`editsOf`)
+            __own = { inherit g body; };
             # The D this guard was checked under; the resolver must read the same one (P3).
             __checkedUnder = declaredFor cnf;
             # The key vocabulary it was checked under, which its firing judges a fired body by.
@@ -506,34 +592,46 @@ let
             # So firing serves that data and never walks the term back. A nested guard resolves to its
             # CHECKED record, not its source, and an authored term, closed or not (`t.lit "x"`), is a term
             # record whose source is not its value: both resolve.
-            __served =
-              if lifted.authored == [ ] && builtins.all isSlotId (builtins.attrNames lifted.nested) then
-                {
-                  value = g.body;
-                  flat = lifted.flat or false;
-                }
-              else
-                null;
-            inherit body;
+            __served = served;
             __mint =
               if isExact cm && isExact bm && innerUnmintable == [ ] then
-                {
-                  minted = hashIdentity "guard" [ "condition" "body" ] (
-                    l:
-                    {
-                      condition = cm.minted;
-                      body = bm.minted;
-                    }
-                    .${l}
-                  );
-                }
+                mintOf cm bm
               else
                 {
                   unmintable = "gen-aspects.guard: ${at}: the guard has no identity: ${
                     cm.unmintable or bm.unmintable or (identityOf (builtins.head innerUnmintable)).unmintable
                   }";
                 };
+            inherit body;
           }
+          // (
+            # A GUARD THAT SAYS SOMETHING NOBODY CAN TAKE IS REFUSED BY WHO USES THE ASPECT, whether it holds or not: an undeclared
+            # key of its body under a property, or an edit of a guard taken whole into it. It then stands for one that always holds and says
+            # nothing, and who fires that one meets the refusal (`fireScopedAt`).
+            if !sound || collapsed ? links then
+              (
+                let
+                  edits = builtins.concatMap editsOf collapsed.links or [ ];
+                  kept = k: v: if edits == [ ] && sound then v else nothing.${k};
+                in
+                {
+                  condition = kept "condition" g.condition;
+                  body = kept "body" body;
+                  __nested = kept "__nested" lifted.nested;
+                  __served = kept "__served" served;
+                  __refused =
+                    if edits == [ ] && !sound then
+                      throw undeclared
+                    else
+                      edited.refusal (prelude.concatStringsSep "." anchor) (
+                        source:
+                        "Write what it adds as a guard of its own beside this one, `mkMerge [ (guard <condition> ${source}) (guard <condition> { … }) ]`."
+                      ) edits;
+                }
+              )
+            else
+              { }
+          )
       );
 
   # `vocab` null: the cnf's own (`keyVocab cnf null`), for a guard checked outside an aspect type.
@@ -808,6 +906,7 @@ let
     if g.__checkedUnder != declaredFor cnf then
       throw "gen-aspects.guard: ${at}: one-declared-set: this guard was checked under the declared set ${builtins.toJSON g.__checkedUnder} and is fired under ${builtins.toJSON (declaredFor cnf)}; a guard is checked and resolved under ONE set, the framework's (fire it through the vocabulary of the cnf that placed it)."
     else
+      assert (g.__refused or null) == null;
       let
         keys =
           g.__keys or {
@@ -1192,7 +1291,15 @@ let
                   inner = checkGuardAt cnf keys.vocab keys.anchor at (d + 1) v;
                   lacks = readsNotTaken cnf args.context takes inner;
                   r =
-                    if lacks != [ ] then
+                    if
+                      edited.asks v
+                      &&
+                        edited.refusal (prelude.concatStringsSep "." keys.anchor) (
+                          source: "Write what it adds beside an include of it, `{ includes = [ ${source} ]; … }`."
+                        ) (edited.edits v) != null
+                    then
+                      null
+                    else if lacks != [ ] then
                       throw (readsNotTakenRefusal at "a condition" lacks)
                     else
                       fireScopedAt cnf at (d + 1) takes (args // { inherit scope; }) inner;
@@ -1305,5 +1412,6 @@ in
     render
     maxLiftDepth
     undeclaredRefusal
+    nothing
     ;
 }

@@ -477,9 +477,11 @@
           # (lib/content-law.nix), where guards fire and where the plain definitions beside one are judged; the body of
           # a lone guard (`oneAt`); and the fold with the aspect's modules (`kindAt`, lib/module-account.nix). A path
           # below the aspect costs `oneAt` one thunk for each nested key, which this pays.
+          # Seven thunks and five calls less for each aspect than 13979 and 47928: a body with declared keys alone is not asked for
+          # undeclared ones (`undeclaredRefusal`).
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:13979:47928 nrFunctionCalls:10612:36384 nrPrimOpCalls:12145:41640" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:13930:47760 nrFunctionCalls:10577:36264 nrPrimOpCalls:12110:41520" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -1088,9 +1090,10 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              # The walk asks each typed aspect whether its `description` is a set: a node may stand there.
-              2) first=$thunks; [ "$first" = 185918 ] || die namespace "expected 185918 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9120 ] || die namespace "expected 9120 more thunks" ;;
+              # The walk asks each typed aspect whether its `description` is a set: a node may stand there. An aspect that is placed
+              # by its value is asked whether it stands where it was declared (lib/types.nix), 96 of the step.
+              2) first=$thunks; [ "$first" = 186076 ] || die namespace "expected 186076 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9216 ] || die namespace "expected 9216 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1129,8 +1132,9 @@
           # `no-guard` includes the walk's question whether a typed node's `description` is a set, for the aspect and for
           # its `ns`. main 45bed848 pins 28288.
           # The three shapes with a law of several definitions read one thunk less for each aspect than 17896, 11376 and
-          # 12048: the binding in `kindOf`, above at guard-success-path.
-          for pin in no-guard:28016 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
+          # 12048: the binding in `kindOf`, above at guard-success-path. Those with a guard read 5, 4, 2 and 1 less for each aspect
+          # than 9568, 17888, 11368 and 12040: what is asked of a body, there too.
+          for pin in no-guard:28016 one-guard:9528 two-guards:17856 beside:11352 beside-nested:12032; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
