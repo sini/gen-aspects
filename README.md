@@ -601,7 +601,9 @@ a list, and an element of a copy's list, are refused by who visits them; with no
 not seen, in a copy or written in place. A module function that an edit writes at an undeclared key is applied by nobody,
 so a misspelling in it is not seen. An aspect that is taken as it is says nothing new,
 wherever it is put: one from below a key that `freeformKeys` lists keeps its nested aspects, and only what an edit adds is
-asked for. An aspect of another tree keeps what its own options say: nothing of it is refused here.
+asked for. An aspect of another tree keeps what its own options say: nothing of it is refused here,
+and so a misspelling in an edit of it is not seen. That holds for an aspect of a namespace that is put among `aspects`, also
+where the namespace is this flake's own; put in the namespace itself it is judged.
 
 Beside other definitions of a second name, `aspects.b = config.aspects.a;` adds what `a` says to `b`, whose place, `key` and
 generated `name` and `description` stay its own. Alone it stays a reference to `a`. An edit of a plain `a` adds what the edit
