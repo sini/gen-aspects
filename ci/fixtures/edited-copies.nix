@@ -38,9 +38,16 @@ let
                   "inline-in-unnamed"
                   "function-in-named"
                   "function-in-unnamed"
+                  "list-in-element"
+                  "cuts-in-element"
                 ];
                 added =
-                  if builtins.substring 0 8 change == "function" then (_: mark "inline-fn") else mark "inline";
+                  if change == "list-in-element" then
+                    "extra"
+                  else if builtins.substring 0 8 change == "function" then
+                    (_: mark "inline-fn")
+                  else
+                    mark "inline";
                 copy =
                   if change == "visible" then
                     a.role // { includes = [ a.extra ]; }
@@ -51,7 +58,13 @@ let
                   else if parts then
                     a.role
                     // {
-                      includes = map (e: e // { includes = e.includes ++ [ added ]; }) a.role.includes;
+                      includes = map (
+                        e:
+                        if change == "cuts-in-element" then
+                          e // { without = [ "leaf" ]; }
+                        else
+                          e // { includes = e.includes ++ [ added ]; }
+                      ) a.role.includes;
                     }
                   else if change == "poison" then
                     a.role // { includes = throw "losing list"; }
