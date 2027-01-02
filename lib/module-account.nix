@@ -184,10 +184,11 @@ let
       writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
       places = !keys.success || keys.value.places || base.places;
     };
-  # The options that the aspect modules of `cnf` and its facets' modules declare with a plain type, read from the modules
-  # as they stand. Where one does not say without its arguments what it declares, none is known.
+  # The options of an aspect that are plain: its `own` and those that the aspect modules of `cnf` and its facets' modules
+  # declare, read from the modules as they stand. A module may declare one of its own again. Where one does not say
+  # without its arguments what it declares, none of theirs is known.
   plainOptions =
-    cnf:
+    own: cnf:
     let
       modules = modulesOf cnf;
       declared = builtins.tryEval (
@@ -199,9 +200,12 @@ let
       );
     in
     if modules != [ ] && declared.success then
-      (import ./plain-options.nix).plainIn (removeAttrs declared.value structural)
+      builtins.filter (k: !(declared.value ? ${k})) own
+      ++ (import ./plain-options.nix).plainIn (
+        removeAttrs declared.value (builtins.filter (k: !(builtins.elem k own)) structural)
+      )
     else
-      [ ];
+      own;
   modulesOf =
     cnf:
     cnf.aspectModules
