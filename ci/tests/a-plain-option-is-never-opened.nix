@@ -59,9 +59,35 @@ let
     ];
     a-name = read { } [ { name = X; } ];
     a-text-of-a-module = read (declares text) [ (f { tier = X; }) ];
-    a-number-of-a-module = read (declares genMerge.types.int) [ { tier = X; } ];
-    a-text-by-the-type-of-nixpkgs = read (declares lib.types.str) [ { tier = X; } ];
-  };
+  }
+  // builtins.listToAttrs (
+    map
+      (type: {
+        name = "of-type-${type.name}";
+        value = read (declares type) [ { tier = X; } ];
+      })
+      [
+        genMerge.types.int
+        genMerge.types.float
+        genMerge.types.bool
+        genMerge.types.path
+        (genMerge.types.enum "colour" [
+          "a"
+          "b"
+        ])
+        (genMerge.types.either genMerge.types.str genMerge.types.int)
+        (genMerge.types.listOf genMerge.types.raw)
+        # and by the types of nixpkgs
+        lib.types.str
+        lib.types.nonEmptyStr
+        lib.types.singleLineStr
+        lib.types.lines
+        (lib.types.strMatching "a")
+        lib.types.port
+        lib.types.package
+        (lib.types.enum [ "a" ])
+      ]
+  );
   served = {
     h1 = [ "us" ];
     h2 = [ "other" ];
@@ -83,7 +109,7 @@ let
       };
     in
     {
-      inherit (t.answers) byName byValue;
+      inherit (t.answers) byName byValue h2;
       nodes =
         builtins.filter (i: builtins.substring 0 3 i == "us/")
           (aspects.graphFacts t.cnf t.values).nodes;
@@ -135,8 +161,8 @@ in
         (builtins.tryEval (tree { } [ { description = throw "mine"; } ]).values.us.description).success;
       expected = false;
     };
-    # Only an edit of a finished aspect can put an aspect at such an option, as the type takes none. It is no node there and
-    # has no name there; by its value it is included as anywhere.
+    # Only an edit of a finished aspect can put an aspect at such an option, as the type takes none. It is no node there, and
+    # so its name there is refused (`../tests-error.nix` has the text); its value is the aspect it was taken from.
     test-an-aspect-put-there-by-an-edit-is-included-by-value = {
       expr = {
         description = edited { } (a: {
@@ -156,6 +182,7 @@ in
               "other"
             ];
             byName = "refused";
+            h2 = [ "other" ];
           };
         in
         {
@@ -174,6 +201,7 @@ in
         {
           raw = (holds genMerge.types.raw).nodes;
           nullOrRaw = (holds (genMerge.types.nullOr genMerge.types.raw)).nodes;
+          eitherRaw = (holds (genMerge.types.either genMerge.types.str genMerge.types.raw)).nodes;
           takesAnySet = borrowed (_: true);
           takesASetThatIsNoGuard = borrowed (v: !(v ? __guard));
           takesAGuard = borrowed (v: builtins.isString v || v ? __guard);
@@ -188,6 +216,7 @@ in
         {
           raw = v;
           nullOrRaw = v;
+          eitherRaw = v;
           takesAnySet = v;
           takesASetThatIsNoGuard = v;
           takesAGuard = v;

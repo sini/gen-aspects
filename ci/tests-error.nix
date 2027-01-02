@@ -83,6 +83,49 @@ let
   };
 in
 {
+  # The name of a place that is none, where an edit of a finished aspect put an aspect: refused for what it is, below it
+  # too, and the way out that the text names is served.
+  flake.testsError.a-plain-option-is-never-opened =
+    let
+      inherit
+        (import ./fixtures/unopened-keys.nix {
+          inherit aspects genMerge mkSchemaEval;
+        })
+        fleet
+        m
+        ;
+      h1 =
+        include:
+        (fleet {
+          beside = a: {
+            box = a.ed // {
+              description = a.other;
+            };
+            tall.part = m "part";
+            us = m "us" // {
+              includes = [ include ];
+            };
+          };
+        }).reached
+          "h1";
+      noPlace =
+        name:
+        exactly "gen-aspects.includes (aspect 'us', include position 0): '${name}' is no aspect. `description` is an option of the aspect 'box' whose declared type holds none, such as a text. Give the aspect a key of its own, `aspects.box.<name> = …`, and include \"box/<name>\"; or include it by its value.";
+    in
+    {
+      test-by-name = thrown (h1 "box/description") (noPlace "box/description");
+      test-by-a-name-below = thrown (h1 "box/description/low") (noPlace "box/description/low");
+      test-by-reference = thrown (h1 (aspects.keyRef { path = "box/description"; })) (
+        noPlace "box/description"
+      );
+      test-the-way-out-by-a-key-of-its-own = {
+        expr = h1 "tall/part";
+        expected = [
+          "us"
+          "tall/part"
+        ];
+      };
+    };
   flake.testsError.an-aspect-that-does-not-open =
     let
       inherit
@@ -4584,6 +4627,32 @@ in
           ({ lib, ... }: { description = abort "a description that aborts"; })
         ];
         expected = [ "ed" ];
+      };
+      # LIMITS: only the value of an undeclared key can say whether a nested aspect stands there, and nothing catches these.
+      test-present-limit-an-undeclared-key-that-aborts = {
+        expr = nodes [
+          { nixos = { }; }
+          ({ lib, ... }: { sub = abort "a key that aborts"; })
+        ];
+        expectedError.msg = "a key that aborts";
+      };
+      test-present-limit-an-undeclared-key-that-misses-an-attribute = {
+        expr = nodes [
+          { nixos = { }; }
+          ({ lib, ... }: { sub = { }.nope; })
+        ];
+        expectedError.msg = "attribute 'nope' missing";
+      };
+      # the way out: inside a class of it
+      test-such-a-value-inside-a-class-is-not-opened = {
+        expr = nodes [
+          { nixos = { }; }
+          ({ lib, ... }: { sub.nixos.marks = [ { }.nope ]; })
+        ];
+        expected = [
+          "ed"
+          "ed/sub"
+        ];
       };
       test-one-function-builds-its-description-from-a-plain-text = {
         expr = nodes [

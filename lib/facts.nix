@@ -368,6 +368,27 @@ rec {
           hits = builtins.filter (k: unknownAt ? ${k}) above;
         in
         if hits == [ ] then v else builtins.seq unknownAt.${builtins.head hits} v;
+      # A name that ends at an option which holds no aspect, or below one, is refused for that, else `v`. An edit of a finished
+      # aspect can put an aspect there, and the graph, which opens no such option, does not have it: nor has its name.
+      atPlain =
+        door: key: v:
+        let
+          at = (import ./path.nix).parse key;
+          hits = builtins.filter (
+            n:
+            let
+              owner = localNodes.${render (builtins.genList (builtins.elemAt at) n)} or null;
+            in
+            builtins.elem (builtins.elemAt at n) plain && owner ? id_hash && owner ? key && !(isGuardLeaf owner)
+          ) (builtins.genList (n: n + 1) (builtins.length at - 1));
+          n = builtins.head hits;
+          owner = render (builtins.genList (builtins.elemAt at) n);
+          option = builtins.elemAt at n;
+        in
+        if hits == [ ] then
+          v
+        else
+          throw "${door}: '${key}' is no aspect. `${option}` is an option of the aspect '${owner}' whose declared type holds none, such as a text. Give the aspect a key of its own, `aspects.${owner}.<name> = …`, and include \"${owner}/<name>\"; or include it by its value.";
       walkNodes = map (e: idOf e.path) entries;
       nodes = builtins.attrNames nodeData;
       # The registry the include references resolve against: the tree's own nodes by their
@@ -423,8 +444,8 @@ rec {
           k = resolveRef door (
             if builtins.isString ref && edgeTargetOf ? ${ref} then
               render edgeTargetOf.${ref}
-            else if unknownEdges != [ ] && builtins.isString ref then
-              belowUnknown ref ref
+            else if builtins.isString ref && !(localNodes ? ${ref}) then
+              belowUnknown ref (atPlain door ref ref)
             else
               ref
           );
@@ -618,7 +639,9 @@ rec {
               target = idOf edgeTargetOf.${render elem.path};
             }
           else
-            belowUnknown (render elem.path) (throw (danglingIncludeRefusal id i target))
+            belowUnknown (render elem.path) (
+              atPlain (includesDoor id i) (render elem.path) (throw (danglingIncludeRefusal id i target))
+            )
         else if builtins.isAttrs elem && elem ? key then
           if isIncludeContent (includesDoor id i) elem then
             { kind = "content"; }
@@ -729,7 +752,7 @@ rec {
           else if localNodes ? ${k} || edgeTargetOf ? ${k} then
             (local door k).target
           else
-            belowUnknown k (no "no aspect is declared at '${k}'")
+            belowUnknown k (atPlain door k (no "no aspect is declared at '${k}'"))
         else if (ref.__guard or false) == true then
           if
             builtins.isList ((ref.meta or { }).loc or null)
