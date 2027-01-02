@@ -183,6 +183,7 @@ in
       "lib/guard.nix"
       "lib/identity.nix"
       "lib/instance.nix"
+      "lib/is-derivation.nix"
       "lib/is-wrapped-element.nix"
       "lib/module-account.nix"
       "lib/module-fold.nix"

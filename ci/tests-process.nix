@@ -1065,8 +1065,9 @@
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
               # The walk asks each typed aspect whether its `description` or its `name` is a set: a node may stand there.
-              2) first=$thunks; [ "$first" = 185737 ] || die namespace "expected 185737 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9120 ] || die namespace "expected 9120 more thunks" ;;
+              # One thunk less for each aspect type than 185737 and 9120: the test for a derivation is one for the library.
+              2) first=$thunks; [ "$first" = 185688 ] || die namespace "expected 185688 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9118 ] || die namespace "expected 9118 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1132,6 +1133,16 @@
           grep -q 'stack overflow' "$TMPDIR/err" || die unopened-endless "expected a stack overflow, got: $(grep error "$TMPDIR/err" | head -2)"
           echo "unopened: a set that holds itself at a key of an edited aspect overflows (a limit)"
 
+          # A package that a declared option is set to holds itself and is not entered; to enter it ends the process for every
+          # host, which nothing catches. LIMIT: nothing tells another named set that holds itself from a set with an end.
+          unopenedAt option-package
+          [ "$rc" = 0 ] && [ "$val" = '{ h1 = [ "us" ]; h2 = [ "other" ]; h3 = [ "ed/good" ]; }' ] \
+            || die option-package "exit $rc, value '$val', $(grep error "$TMPDIR/err" | head -2)"
+          unopenedAt option-endless
+          [ "$rc" != 0 ] || die option-endless "expected the overflow, got '$val': lift the limit, and the README's sentence"
+          grep -q 'stack overflow' "$TMPDIR/err" || die option-endless "expected a stack overflow, got: $(grep error "$TMPDIR/err" | head -2)"
+          echo "option: a package is served to every host; another named set that holds itself overflows (a limit)"
+
           # A description with two values that nobody reads is no reason to walk the tree again: what it costs is the same
           # beside 50 aspects and beside 200.
           describedAt() {
@@ -1161,9 +1172,10 @@
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
           # `no-guard` includes the walk's question whether a typed node's `description` or its `name` is a set, for the
           # aspect and for its `ns`. main 45bed848 pins 28288.
+          # One thunk less for each aspect than 27952: the test for a derivation is one for the library.
           # The three shapes with a law of several definitions read one thunk less for each aspect than 17896, 11376 and
           # 12048: the binding in `kindOf`, above at guard-success-path.
-          for pin in no-guard:27952 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
+          for pin in no-guard:27944 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
@@ -1232,8 +1244,9 @@
           # plus 10 plain width and 15 plain depth points, plus 3 for `cnf-redeclare`, 17 namespace reads,
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
-          # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`.
-          [ "$ran" = "434" ] || die runner "expected 434 evaluations, ran $ran"
+          # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`,
+          # and 2 for what a declared option is set to (`option-package`, `option-endless`).
+          [ "$ran" = "436" ] || die runner "expected 436 evaluations, ran $ran"
           echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

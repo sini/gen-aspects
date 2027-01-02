@@ -70,7 +70,18 @@
 let
   # A guard leaf: a guard record (__guard, guard.nix), included as a leaf entry, never recursed into.
   isGuardLeaf = v: builtins.isAttrs v && (v.__guard or false) == true;
-  isNestedAspect = v: builtins.isAttrs v && v ? name && !(isGuardLeaf v);
+  isDrv = import ./is-derivation.nix;
+  # A value carried whole: a derivation or an option type, which holds itself. It is no aspect, and what stands in it is
+  # data. One whose `type` or `_type` does not open is not known to be either, and its keys are asked as any set's are.
+  # Asked of a set with one of their keys alone.
+  isWhole = v: (builtins.tryEval (isDrv v || (v._type or null) == "option-type")).value;
+  # What the aspect type stamped is an aspect, whatever its keys are called, and is not asked for `type`.
+  isNestedAspect =
+    v:
+    builtins.isAttrs v
+    && v ? name
+    && !(isGuardLeaf v)
+    && (v ? id_hash && v ? key || !((v ? outPath || v ? _type) && isWhole v));
 
   walkWith =
     {

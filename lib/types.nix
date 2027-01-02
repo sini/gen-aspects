@@ -38,6 +38,7 @@ let
       ;
   };
   canTake = import ./can-take.nix { inherit prelude; };
+  isDrv = import ./is-derivation.nix;
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
   # authority). `key` and `id_hash` are the type's computed values, and a write that differs from
@@ -827,10 +828,6 @@ let
       };
       # an undeclared key of an aspect: a nested aspect position (the freeform slot)
       isNestedKey = k: k != "includes" && !(declaredKeys ? ${k});
-      # a derivation, by ADR-0034's term: `outPath` present, tested first so `type` is forced only there and
-      # `outPath` never is. Not an aspect position at any depth: it is carried whole, as nixpkgs'
-      # `anything` carries a string-coercible set (`mergeOneOption`), and its `out` is itself.
-      isDrv = v: v ? outPath && (v.type or null) == "derivation";
       # a value the projection enters: a plain attrset, not a property, a guard record, a functor or a
       # derivation
       isPlainNode =

@@ -1,5 +1,6 @@
 # The cells of the per-process plane about a key of an aspect that does not open (`ci/tests-process.nix`): what is warned
-# about, what ends the process, and what an unread description with two values costs. The value is who is served.
+# about, what ends the process, and what an unread description with two values costs. The value is who is served. Beside
+# them, what a declared option may be set to: a package is served, and another named set that holds itself is not.
 {
   arm,
   n,
@@ -106,6 +107,24 @@ let
     name = "endless";
     self = endless;
   };
+  # h1 lists an aspect whose declared option `tool` is `value`
+  tooled =
+    value:
+    (fleet {
+      over.aspectModules = [
+        {
+          options.tool = merge.mkOption {
+            type = merge.types.raw;
+            default = null;
+          };
+        }
+      ];
+      beside = _: {
+        us = m "us" // {
+          tool = value;
+        };
+      };
+    }).answers;
   cells = {
     # every way a receiver is served beside an aspect with a broken key
     unopened-served = map (
@@ -138,6 +157,12 @@ let
           };
         };
       }).answers.h1;
+    option-package = tooled (derivation {
+      name = "pkg";
+      system = "x86_64-linux";
+      builder = "/bin/sh";
+    });
+    option-endless = (tooled endless).h1;
     description-once = (many [ ]).h1;
     description-twice = (many [ { ed.description = "b"; } ]).h1;
   };
