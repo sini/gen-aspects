@@ -2649,6 +2649,10 @@ in
           # without a guard of its own it is read as it is
           plain = at (c: c.sub.inner.description) [ { sub.inner.description = "I"; } ];
           fired = at (c: c.sub.description) [ (on { sub.description = "S"; }) ];
+          # an element that was placed in the list is read as it is
+          listed = at (c: (builtins.head c.includes).description) [
+            { includes = [ { description = "E"; } ]; }
+          ];
         };
       expected = {
         name = [ "sub" ];
@@ -2658,6 +2662,7 @@ in
         inBody = "refused";
         plain = [ "I" ];
         fired = [ "S" ];
+        listed = [ "E" ];
       };
     };
     # A module function at a nested key is a definition of the aspect there. RED (gen-aspects c370f812): "am" twice
@@ -2718,6 +2723,123 @@ in
           "am"
           "p"
         ];
+      };
+    };
+    # A function at a class key of what a module function returns is content of its class beside a guard, as one that a
+    # definition writes is: no list takes it away, and who forces the class does. RED (gen-aspects c370f812): refused
+    # or lost with the element's own list.
+    test-a-class-function-that-a-module-function-returns = {
+      expr =
+        let
+          returned = {
+            # as the door hands it
+            includes = [
+              (
+                on (m "z")
+                // {
+                  writtenAtClassKey = "T";
+                  writtenAlone = true;
+                }
+              )
+            ];
+          };
+          at =
+            beside: result:
+            has "d" {
+              modules = [ class ];
+              defs.x = [
+                (on beside)
+                ({ config, ... }: result)
+              ];
+            };
+        in
+        {
+          beside = at (m "b") returned;
+          forcedList = at { includes = mkForce [ (m "i") ]; } returned;
+          defaultList = at { includes = mkDefault [ (m "i") ]; } returned;
+          ownDefaultList = at (m "b") {
+            includes = genMerge.mkMerge [
+              (mkDefault [ (m "i") ])
+              returned.includes
+            ];
+          };
+          forcedClass = at { T = mkForce { marks = [ "w" ]; }; } returned;
+          off = at (m "b") (mkIf false returned);
+        };
+      expected = {
+        beside = [
+          "am"
+          "b"
+          "z"
+        ];
+        forcedList = [
+          "am"
+          "am"
+          "i"
+          "z"
+        ];
+        defaultList = [
+          "am"
+          "am"
+          "i"
+          "z"
+        ];
+        ownDefaultList = [
+          "am"
+          "am"
+          "b"
+          "i"
+          "z"
+        ];
+        forcedClass = [ "w" ];
+        off = [
+          "am"
+          "b"
+        ];
+      };
+    };
+    # gen-rules registers the closures in a function's result in an option that it mounts into every aspect, and looks for
+    # them in the carrier as it is declared. Each function stands there by itself, one at a nested key too; one that asks
+    # what its aspect says to know them has none there, and takes none from another.
+    test-what-a-module-function-registers-is-found-in-the-carrier = {
+      expr =
+        let
+          table.options.table = mkOption {
+            type = types.lazyAttrsOf types.raw;
+            default = { };
+          };
+          found =
+            modules: defs:
+            sort (
+              map (e: toString (attrNames e.table)) (
+                concatMap (f: f.body.content.includes) (
+                  builtins.filter (f: f.ofFunctions or false)
+                    (treeOf {
+                      modules = [ table ] ++ modules;
+                      defs.x = [ (on { description = "B"; }) ] ++ defs;
+                    }).values.x.fragments
+                )
+              )
+            );
+        in
+        {
+          two =
+            found
+              [ ]
+              [
+                ({ lib, ... }: { table.a = 1; })
+                ({ config, ... }: { table = mkIf (config.description == "B") { b = 1; }; })
+              ];
+          nested = found [ class ] [ { sub = { lib, ... }: { table.c = 1; }; } ];
+          none = found [ class ] [ { sub = m "p"; } ];
+        };
+      expected = {
+        two = [
+          ""
+          "a"
+        ];
+        nested = [ "c" ];
+        none = [ ];
       };
     };
     # An aspect written by its value beside a function keeps what both say, the modules once for each of the two.
