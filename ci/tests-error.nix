@@ -228,13 +228,13 @@ in
       test-a-condition = thrown (h1 breaks.condition (_: "ed")) mine;
       test-by-a-copy = thrown (h1 breaks.typo (a: bare a.ed)) orphan;
       test-of-two-the-first-by-name = thrown (h1 (breaks.typo // breaks.throws) (_: "ed")) (orphan);
-      # an edit of a guard beside it keeps its own refusal, and gives that of a key it brings along
-      test-an-edit-of-a-guard =
-        thrown (editOfAGuard (_: m "new"))
-          "^gen-aspects[.]instancesFor: aspect 'us' is an edit of a guard or a function, and its `T` would be lost[.]";
+      # an edit of a guard beside it keeps its own refusal, also where it brings such a key along: the guard has no place for it
+      test-an-edit-of-a-guard = thrown (editOfAGuard (
+        _: m "new"
+      )) "^gen-aspects: aspect `us`: it is an edited guard, and its `T` would be lost[.]";
       test-a-key-brought-to-a-guard = thrown (editOfAGuard (a: {
         other = a.ed.Tt;
-      })) orphan;
+      })) "^gen-aspects: aspect `us`: it is an edited guard, and its `other` would be lost[.]";
       # the key asked for by name, and a name below it
       test-by-name = thrown (h1 breaks.throws (_: "ed/kid")) mine;
       test-by-a-name-below = thrown (h1 breaks.throws (_: "ed/kid/low")) mine;

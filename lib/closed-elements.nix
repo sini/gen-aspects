@@ -57,10 +57,18 @@ rec {
           || (e.__includeElement or false) == true
           || (e.__keyRef or false) == true
           || e ? id
-          || e ? key
+          || e ? key && !(typed e)
           || isFiredElementMarker e
         then
           e
+        # an aspect carried by its value, which an edit may have changed since the type judged it
+        else if typed e || vocab.recursiveClosed then
+          (
+            let
+              r = GT.undeclaredRefusal true vocab loc e;
+            in
+            if r != null then throw r else inside (pos ++ [ i ]) e
+          )
         # The names first: the judgement is asked only where one is left over.
         else if
           removeAttrs e known != { } && GT.undeclaredRefusal false vocab [ ] (removeAttrs e known) != null
@@ -74,6 +82,7 @@ rec {
           inside (pos ++ [ i ]) e
         else
           e;
+      typed = e: e ? id_hash && e ? key && (e.__guard or false) != true;
       inside =
         pos: e:
         if e ? includes then
@@ -85,5 +94,5 @@ rec {
         else
           e;
     in
-    if vocab == null || !vocab.closedKeys || vocab.recursiveClosed then entry else inside [ ] entry;
+    if vocab == null || !vocab.closedKeys then entry else inside [ ] entry;
 }

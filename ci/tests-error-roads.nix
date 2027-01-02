@@ -6,6 +6,8 @@ let
   exactly = msg: "^" + lib.escapeRegex msg + "$";
   roadsThatSaySo = [
     "plain"
+    "copy"
+    "copy-beside-a-guard"
     "set-beside-a-guard"
     "function-beside-a-guard"
   ];
@@ -119,7 +121,9 @@ let
     closed = { };
   };
   # silent there today (ci/tests/refusals-by-every-road.nix `setBesideAGuard`)
-  silent.set-beside-a-guard.open = [ "module-function-typo" ];
+  silent = lib.genAttrs [ "copy" "copy-beside-a-guard" "set-beside-a-guard" ] (_: {
+    open = [ "module-function-typo" ];
+  });
 in
 {
   flake.testsError.an-order-around-a-set-in-a-function =
@@ -168,9 +172,21 @@ in
             };
           })
           (
-            removeAttrs (says.${gate} // (if road == "set-beside-a-guard" then aSet.${gate} else { })) (
-              silent.${road}.${gate} or [ ]
-            )
+            removeAttrs (
+              says.${gate}
+              // (
+                if road == "set-beside-a-guard" then
+                  aSet.${gate}
+                else if road == "copy-beside-a-guard" then
+                  # a derivation that an edit wrote is a set as any other
+                  removeAttrs aSet.${gate} [
+                    "derivation"
+                    "derivation-below"
+                  ]
+                else
+                  { }
+              )
+            ) (silent.${road}.${gate} or [ ])
           )
       ) (lib.attrNames says)
     ) roadsThatSaySo

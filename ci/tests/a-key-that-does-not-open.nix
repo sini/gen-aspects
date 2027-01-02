@@ -431,7 +431,7 @@ in
           sound = each (servedTo [ "holder" ]);
         };
     };
-    # A derivation holds itself. At a key that an edit gives an aspect or a guard it is no aspect, and is not entered.
+    # A derivation holds itself. At a key that an edit gives an aspect it is no aspect, and is not entered.
     test-a-derivation-at-a-key-beside-a-fault-is-served = {
       expr = {
         aspect = everyBreak (us (a: a.other // { pkg = endless; }));
@@ -449,7 +449,8 @@ in
           "us"
           "other"
         ]);
-        guarded = alike (servedTo [ "us" ]);
+        # a guard has no field, so an edit of one is refused whatever it says (ci/tests/edited-guards.nix)
+        guarded = alike refusedTo;
       };
     };
     # An include that is cut is not followed, so what it holds is asked of nobody, however it is written.
@@ -524,9 +525,8 @@ in
           another = by false;
         };
     };
-    # A LIMIT, NOT A RULE: an edited guard that is itself written into something loses what the edit put on it before there
-    # is a tree, a broken key and a sound one alike. What is right here is a refusal.
-    test-present-limit-an-edited-guard-inside-another-definition-loses-the-edit = {
+    # An edited guard that is itself written into something is refused to who uses it, a broken key and a misspelt one alike.
+    test-an-edited-guard-inside-another-definition-is-refused-to-its-user = {
       expr =
         let
           read =
@@ -561,7 +561,7 @@ in
         };
       expected =
         let
-          v = servedTo [ "us" ];
+          v = refusedTo;
           each = {
             inAGuard = v;
             inAMerge = v;
