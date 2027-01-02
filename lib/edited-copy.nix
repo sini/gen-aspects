@@ -5,12 +5,23 @@ v:
 let
   own = {
     fragments = null;
+    ${if v ? fragments then null else "condition"} = null;
+    ${if v ? fragments then null else "body"} = null;
     name = null;
     meta = null;
     __guard = null;
     __judged = null;
     __judgeOnFire = null;
     __edited = null;
+    __checked = null;
+    __checkedUnder = null;
+    __keys = null;
+    __mint = null;
+    __nested = null;
+    __served = null;
+    __tests = null;
+    writtenAtClassKey = null;
+    writtenAlone = null;
   };
   ofMeta = {
     loc = null;
@@ -19,6 +30,7 @@ let
     classKeys = null;
     keyLaws = null;
     vocab = null;
+    declared = null;
     moduleFunctions = null;
     returned = null;
     origin = null;

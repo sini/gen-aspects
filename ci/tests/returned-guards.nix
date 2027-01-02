@@ -818,6 +818,73 @@ in
           };
         };
       };
+    # The same for guards written by hand: alone, off, beside a definition, and for one user.
+    test-an-edited-copy-of-a-guard-written-by-hand = {
+      expr =
+        let
+          read =
+            w: f:
+            (run {
+              x = [ ];
+              more = { inherit w; };
+              copies = a: { x = f a.w; };
+            }).everyone;
+          sources = {
+            alone = on (m "g");
+            off' = off (m "no");
+            beside = mkMerge [
+              (on (m "g"))
+              (m "p")
+            ];
+            one = for "ann" (m "a");
+          };
+          E = {
+            description = "E";
+          };
+        in
+        builtins.mapAttrs (_: w: {
+          edited = removeAttrs (read w (v: v // E)) [ "k" ];
+          merged =
+            (read w (
+              v:
+              mkMerge [
+                (v // E)
+                (m "q")
+              ]
+            )).h;
+          remedyIsACopyAndMore =
+            read w (
+              v:
+              mkMerge [
+                v
+                (m "q")
+              ]
+            ) == read (mkMerge [
+              w
+              (m "q")
+            ]) (v: v);
+          same = read w (v: v) == (run { x = [ w ]; }).everyone;
+        }) sources;
+      expected =
+        let
+          v = {
+            edited = {
+              h = "refused";
+              ann = "refused";
+              bob = "refused";
+            };
+            merged = "refused";
+            remedyIsACopyAndMore = true;
+            same = true;
+          };
+        in
+        {
+          alone = v;
+          off' = v;
+          beside = v;
+          one = v;
+        };
+    };
     # A module function that throws, or whose form hangs on the aspect, can't say where nobody reads the aspect whether it returns a guard. The
     # graph and the other definitions are there without it, and who reads the aspect is refused: no guard is left out.
     test-a-function-that-cannot-be-told-leaves-the-graph = {

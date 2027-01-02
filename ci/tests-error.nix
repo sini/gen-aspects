@@ -4256,7 +4256,7 @@ in
             }).config.aspects;
         in
         thrown tree.b.__judged (
-          exactly "gen-aspects: aspect `b`: it is an edited copy of an aspect of which a module function returns a guard, and its `description` would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.x { … } ]`."
+          exactly "gen-aspects: aspect `b`: it is an edited copy of an aspect with a guard, and its `description` would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.x { … } ]`."
         );
       # a module of every aspect is no definition of one
       test-a-module-of-every-aspect-returns-a-guard =

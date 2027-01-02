@@ -667,21 +667,15 @@ in
         { copies, judged, ... }:
         loc: _:
         let
-          # THE ONE CONDITION: of which copies an edit is refused
-          concerned = v: builtins.any (f: f ? returnedAs || f ? guard.__returned) v.fragments;
           lost =
-            v:
-            if concerned v then
-              builtins.filter (k: k == "meta" || v.${k} != { } && v.${k} != [ ]) (import ./edited-copy.nix v)
-            else
-              [ ];
+            v: builtins.filter (k: k == "meta" || v.${k} != { } && v.${k} != [ ]) (import ./edited-copy.nix v);
           first = builtins.head (builtins.filter (v: lost v != [ ]) copies);
           source = prelude.concatStringsSep "." (first.meta.loc or [ "role" ]);
         in
         if builtins.all (v: lost v == [ ]) copies then
           judged
         else
-          throw "gen-aspects: ${aspectAt loc}: it is an edited copy of an aspect of which a module function returns a guard, and its ${
+          throw "gen-aspects: ${aspectAt loc}: it is an edited copy of an aspect with a guard, and its ${
             prelude.concatStringsSep ", " (map (k: "`${k}`") (lost first))
           } would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.${source} { … } ]`.";
       # THE ASPECT OF DEFINITIONS WITHOUT A GUARD AMONG THEM, one of whose module functions returned one: `merged` is what they

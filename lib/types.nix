@@ -1415,7 +1415,9 @@ let
                 ${
                   if
                     acc ? edited
-                    || d.value ? fragments && (d.value ? __edited || import ./edited-copy.nix d.value != [ ])
+                    ||
+                      (d.value ? fragments || d.value ? __checked)
+                      && (d.value ? __edited || import ./edited-copy.nix d.value != [ ])
                   then
                     "edited"
                   else
@@ -1635,6 +1637,13 @@ let
               value = checked // {
                 name = prelude.last loc;
                 inherit meta;
+                # A copy of a placed one that was edited is refused as a carrier's is. Who reads it asks its condition first, and
+                # one that does not hold is asked nothing else. Asked in the value: a copy nobody reads is not asked where it was.
+                ${if v ? __checked then "condition" else null} = mkGuardCarrier {
+                  ask = "copied";
+                  copies = [ v ];
+                  judged = checked.condition;
+                } loc defs;
                 __served =
                   if checked.__served == null then
                     null

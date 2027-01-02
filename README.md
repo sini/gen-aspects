@@ -156,7 +156,7 @@ The nested names are an open vocabulary, the spellings of this library's own rec
   - Where a host reads the aspect for users who have definitions of their own, there is no one `config`, and a body that reads it is refused by name. Each user has its own answer.
   - A context function inside such a guard, at a class key or in its list, is refused by name. Write it as a definition of its own. So is a body that reads the aspect and holds a term of the context.
   - In a list, `includes = [ ({ lib, ... }: guard … { … }) ]`, such a function is refused today, by name. Define it as an aspect of its own, `aspects.extra = { lib, ... }: guard … { … };`, and write `includes = [ "extra" ]`. The guard itself in the list is the same only where the function returns nothing else and no module mounted into every aspect writes into the element.
-  - A copy of such an aspect under a second name, `aspects.b = config.aspects.a // { … }`, is refused by name where it is read if the edit says anything, also a `description`, a nested aspect or `meta`, and also inside `mkMerge`. Write what it adds as a definition beside the copy: `aspects.b = mkMerge [ config.aspects.a { … } ]`.
+  - A copy of such an aspect under a second name, as of any with a guard, `aspects.b = config.aspects.a // { … }`, is refused by name where it is read if the edit says anything, also a `description`, a nested aspect or `meta`, and also inside `mkMerge`. Write what it adds as a definition beside the copy: `aspects.b = mkMerge [ config.aspects.a { … } ]`.
   - A module mounted into every aspect can't return a guard. It may write one into the list.
 - **Two functions that each read what the other writes have no answer.** Nix stops with "infinite recursion encountered", as it does for two such modules in nixpkgs, and `tryEval` does not catch it. Write one of the two values without reading the other.
 - Where the definitions beside it say something else for each of two users, and the function asks for it, a host that reads the aspect for both is refused by name. Each user has its own answer.
@@ -577,9 +577,9 @@ Where something can be cut, by a declared cut key or by `cuts` of any scope in t
 the copy's own cuts are refused where an include of the copy is followed, and a class-only edit uses the registered
 body. A copy that a cut stops is not compared.
 
-A function or a guard has no fields to change. Included by value after an edit it is refused by name. Kept under a second
-name, `aspects.b = config.aspects.f // { … };`, it is `f` as declared, and the edit is not seen: write `b` as a function
-of its own.
+A function of the context or a guard has no fields to change. Included by value after an edit of its content it is refused by
+name. Kept under a second name, `aspects.b = config.aspects.f // { … };`, it is refused by name where it is read, whatever field
+was written: write what `b` adds as a definition beside it, `aspects.b = mkMerge [ config.aspects.f { … } ]`.
 
 Declare a changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include
 `config.aspects.fresh`.
