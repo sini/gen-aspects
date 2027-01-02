@@ -18,7 +18,7 @@ let
   isFunctionModule = m: builtins.isFunction m || builtins.isAttrs m && m ? __functor;
   guardReturned =
     loc:
-    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module function of this aspect returns a guard. A function of the module arguments is a definition that always holds, so it can't be one that a guard decides. Write the guard as a definition of its own, `guard <condition> { … }`, or write a context function, `{ host, ... }: { … }`.";
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module that is mounted into every aspect returns a guard. Such a module writes into an aspect that is there, and a guard says whether one of its definitions is. Write the guard as a definition of the aspect, or a guard into the list that the module writes, `includes = [ (guard <condition> { … }) ]`.";
   # The module function `f` as it is mounted for an aspect: `visible` is what it reads of its aspect, `returned` what becomes
   # of each set of definitions it returns. The loader hands a function on as an import of its own (gen-rules), so what it
   # imports in place is taken alike.
@@ -26,14 +26,14 @@ let
     {
       visible,
       returned,
-      loc,
+      # what becomes of a guard among them, null where it is handed on
+      guarded,
     }:
     let
-      # A guard says whether a definition is there, and one of the module arguments always is.
       definition =
         v:
         if builtins.isAttrs v && (v.__guard or false) == true then
-          throw (guardReturned loc)
+          if guarded == null then v else guarded v
         else if typeOf v == "merge" then
           v // { contents = map definition v.contents; }
         else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
@@ -161,6 +161,8 @@ let
     // {
       active = true;
       listens = true;
+      # whether one of them may return a guard. One whose form is not known without its arguments may.
+      returns = !keys.success || builtins.elem "__guard" keys.value.touched;
       writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
       places = !keys.success || keys.value.places || base.places;
     };
@@ -234,6 +236,7 @@ in
     of
     withFunctions
     applied
+    isFunctionModule
     guardReturned
     hasClassContent
     ;
