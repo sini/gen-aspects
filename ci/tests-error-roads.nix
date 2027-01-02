@@ -122,6 +122,38 @@ let
   silent.set-beside-a-guard.open = [ "module-function-typo" ];
 in
 {
+  flake.testsError.an-order-around-a-set-in-a-function =
+    let
+      inherit (args.genMerge) mkBefore;
+      beside =
+        gate: v:
+        (reading gate roads.function-with-config-beside-a-guard (
+          roads.function-with-config-beside-a-guard.write v
+        )).said
+          "d";
+      refused = gate: {
+        expr = beside gate (mkBefore {
+          T.marks = [ "r" ];
+        });
+        expectedError.msg = exactly "gen-aspects: aspect `x`: a module function of this aspect puts mkOrder, mkBefore or mkAfter around a whole set of definitions. An order places the elements of a list: write it around the list, as in `includes = mkBefore [ … ]`.";
+      };
+    in
+    {
+      test-open = refused "open";
+      test-closed = refused "closed";
+      test-recursive = refused "recursive";
+      # the way out that the text names
+      test-around-the-list = {
+        expr = beside "closed" {
+          T.marks = [ "r" ];
+          includes = mkBefore [ "y" ];
+        };
+        expected = [
+          "G"
+          "r"
+        ];
+      };
+    };
   flake.testsError.refusals-by-every-road = lib.listToAttrs (
     lib.concatMap (
       road:
