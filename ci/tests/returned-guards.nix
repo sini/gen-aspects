@@ -566,7 +566,7 @@ in
           annIsItsTwin = said [ (f (for "ann" body)) ] == twin (for "ann" body);
           onIsItsTwin = said [ (f (on body)) ] == twin (on body);
           # the control: it can see them
-          on = (said [ (f (on body)) ]).everyone.h;
+          on = (said [ (f (on body)) ]).everyone;
           listed = (said [ (f (off body)) ]).graph.reach.h or "refused";
         };
         expected = {
@@ -595,12 +595,21 @@ in
             };
           annIsItsTwin = true;
           onIsItsTwin = true;
-          on = [
-            "g"
-            "inline"
-            "module"
-            "z"
-          ];
+          on =
+            let
+              all = [
+                "g"
+                "inline"
+                "module"
+                "z"
+              ];
+            in
+            {
+              h = all;
+              k = [ "y" ];
+              ann = all;
+              bob = all;
+            };
           listed.x = 1;
         };
       };
@@ -762,25 +771,60 @@ in
           hangsOnTheAspect = v;
         };
     };
-    # A PRESENT LIMIT: in a list, where the function's own definition and its guard would be one element. The guard
-    # itself stands there.
+    # A PRESENT LIMIT: in a list, where the function's own definition and its guard would be one element. The way out is an aspect of
+    # its own, listed by name: nixpkgs' answer for the function in the list, also off and beside what else it returns. The guard itself is
+    # that answer only where no module writes into the element (`itselfOff` has nothing of the module).
     test-present-limit-in-a-list = {
-      expr = builtins.mapAttrs (_: e: h [ (m "p" // { includes = [ e ]; }) ]) {
-        returned = f (on (m "g"));
-        itself = on (m "g");
-        aSet = f (m "g");
-      };
-      expected = {
-        returned = "refused";
-        itself = [
-          "g"
-          "p"
-        ];
-        aSet = [
-          "g"
-          "p"
-        ];
-      };
+      expr =
+        let
+          modules = [
+            ({ name, ... }: { T.marks = mkIf (name != "x" && name != "y" && name != "z") [ "module" ]; })
+          ];
+          read =
+            e: more:
+            (run {
+              inherit modules more;
+              x = [ (m "p" // { includes = [ e ]; }) ];
+            }).at
+              "h";
+          named = body: read "extra" { extra = f body; };
+          rest = mkMerge [
+            (m "r")
+            (on { T = mkForce (m "F").T; })
+          ];
+        in
+        {
+          returned = read (f (on (m "g"))) { };
+          aSet = read (f (m "g")) { };
+          named = named (on (m "g"));
+          namedOff = named (off (m "g"));
+          namedWithTheRest = named rest;
+          itself = read (on (m "g")) { };
+          itselfOff = read (off (m "g")) { };
+        };
+      expected =
+        let
+          v = [
+            "g"
+            "module"
+            "p"
+          ];
+        in
+        {
+          returned = "refused";
+          aSet = v;
+          named = v;
+          namedOff = [
+            "module"
+            "p"
+          ];
+          namedWithTheRest = [
+            "F"
+            "p"
+          ];
+          itself = v;
+          itselfOff = [ "p" ];
+        };
     };
   };
 }

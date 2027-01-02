@@ -711,7 +711,7 @@ in
         if !known.found && !(merged ? __guard) then
           merged
         else if known.found && builtins.length loc > 2 && prelude.last (prelude.init loc) == "includes" then
-          throw "gen-aspects: ${aspectAt (prelude.init (prelude.init loc))}: a module function that stands in this list returns a guard. Write the guard into the list, or a context function, `{ host, ... }: { … }`."
+          throw "gen-aspects: ${aspectAt (prelude.init (prelude.init loc))}: a module function that stands in this list returns a guard. Define the function as an aspect of its own and write its name into the list. A function that returns the guard alone can be replaced by the guard itself, if no module mounted into every aspect writes into that element."
         else
           # a guard is there: either it is known, or the reason why it is not is the answer
           builtins.seq (if known.found then null else known.spine)
