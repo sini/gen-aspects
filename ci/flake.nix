@@ -194,6 +194,7 @@
       # reason and is read by `apps.tests-process`, not `testModules`.
       extraModules = [
         ./tests-error.nix
+        ./tests-error-roads.nix
         ./tests-process.nix
       ];
     };
