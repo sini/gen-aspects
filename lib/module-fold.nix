@@ -394,7 +394,10 @@ let
         in
         if t == "merge" then
           v // { contents = map returned v.contents; }
-        else if t == "if" || t == "override" || t == "order" then
+        # an order around a whole set comes apart into the order's own fields, and what it holds would reach nobody
+        else if t == "order" then
+          throw "gen-aspects: aspect `${at}`: a module function of this aspect puts mkOrder, mkBefore or mkAfter around a whole set of definitions. An order places the elements of a list: write it around the list, as in `includes = mkBefore [ … ]`."
+        else if t == "if" || t == "override" then
           v // { content = returned v.content; }
         else if builtins.isAttrs v && v ? includes then
           v
