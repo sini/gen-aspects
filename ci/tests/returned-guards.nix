@@ -722,6 +722,102 @@ in
         offInTheCopy = [ "q" ];
       };
     };
+    # A copy under a second name, with an edit that is no definition of it: refused where it is read, whatever the edit writes, alone and
+    # merged with other definitions. What the refusal tells to write, a definition beside the copy, is served. A copy without an edit,
+    # or with one that says nothing, is the aspect.
+    test-an-edited-copy-is-refused-and-its-remedy-served =
+      let
+        edits = {
+          class = m "e";
+          list.includes = [ "y" ];
+          description.description = "E";
+          nested.sub = m "e";
+          tagged.__tag = m "e";
+          meta.meta.tag = "e";
+          name.name = "e";
+          key.key = "e";
+        };
+        of =
+          f:
+          builtins.mapAttrs (
+            _: edit:
+            (run {
+              x = [ ];
+              more.w = mkMerge [
+                (m "p")
+                (
+                  { lib, ... }:
+                  mkMerge [
+                    (on (m "g"))
+                    (m "r")
+                  ]
+                )
+              ];
+              copies = a: {
+                v = f a.w edit;
+                x = a.v;
+              };
+            }).at
+              "h"
+          );
+        rest = [
+          "g"
+          "p"
+          "r"
+        ];
+      in
+      {
+        expr = {
+          edited = of (w: edit: w // edit) edits;
+          merged = of (
+            w: edit:
+            mkMerge [
+              (w // edit)
+              (m "q")
+            ]
+          ) edits;
+          # a copy of a merge in which one stands, merged again
+          again = builtins.mapAttrs (
+            _: edit:
+            (run {
+              x = [ (m "s") ];
+              more.w = { lib, ... }: on (m "g");
+              copies = a: {
+                v = mkMerge [
+                  (a.w // edit)
+                  (m "q")
+                ];
+                x = a.v;
+              };
+            }).at
+              "h"
+          ) edits;
+          remedy = of (
+            w: edit:
+            mkMerge [
+              w
+              edit
+            ]
+          ) edits;
+          same = of (w: edit: w // edit) {
+            no = { };
+            empty.includes = [ ];
+          };
+        };
+        expected = {
+          edited = builtins.mapAttrs (_: _: "refused") edits;
+          merged = builtins.mapAttrs (_: _: "refused") edits;
+          again = builtins.mapAttrs (_: _: "refused") edits;
+          remedy = builtins.mapAttrs (_: _: rest) edits // {
+            class = [ "e" ] ++ rest;
+            list = rest ++ [ "y" ];
+          };
+          same = {
+            no = rest;
+            empty = rest;
+          };
+        };
+      };
     # A module function that throws, or whose form hangs on the aspect, can't say where nobody reads the aspect whether it returns a guard. The
     # graph and the other definitions are there without it, and who reads the aspect is refused: no guard is left out.
     test-a-function-that-cannot-be-told-leaves-the-graph = {

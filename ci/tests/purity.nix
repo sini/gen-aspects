@@ -176,6 +176,7 @@ in
       "lib/content-law.nix"
       "lib/cuts.nix"
       "lib/default.nix"
+      "lib/edited-copy.nix"
       "lib/element.nix"
       "lib/facts.nix"
       "lib/flatten.nix"

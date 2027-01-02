@@ -660,6 +660,30 @@ in
             ).out
           );
         };
+      # COPIES OF ASPECTS, carried by value and edited (lib/edited-copy.nix), `judged` what is judged of them otherwise. An edit of one
+      # of whose guards a module function returned is refused by name: it is no definition, and nobody would read it. An empty list
+      # or set says nothing.
+      copied =
+        { copies, judged, ... }:
+        loc: _:
+        let
+          # THE ONE CONDITION: of which copies an edit is refused
+          concerned = v: builtins.any (f: f ? returnedAs || f ? guard.__returned) v.fragments;
+          lost =
+            v:
+            if concerned v then
+              builtins.filter (k: k == "meta" || v.${k} != { } && v.${k} != [ ]) (import ./edited-copy.nix v)
+            else
+              [ ];
+          first = builtins.head (builtins.filter (v: lost v != [ ]) copies);
+          source = prelude.concatStringsSep "." (first.meta.loc or [ "role" ]);
+        in
+        if builtins.all (v: lost v == [ ]) copies then
+          judged
+        else
+          throw "gen-aspects: ${aspectAt loc}: it is an edited copy of an aspect of which a module function returns a guard, and its ${
+            prelude.concatStringsSep ", " (map (k: "`${k}`") (lost first))
+          } would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.${source} { … } ]`.";
       # THE ASPECT OF DEFINITIONS WITHOUT A GUARD AMONG THEM, one of whose module functions returned one: `merged` is what they
       # make as they are, in which the guard has left its tag. It is the aspect that the definitions as they stand make.
       # An evaluation holds one tree at a place, and that of `merged` is taken, so this one has an evaluation of its own.

@@ -4240,6 +4240,24 @@ in
           (
             exactly "gen-aspects: aspect `x`: a module function of this aspect returns a guard whose body reads the aspect and holds a term that reads the context. Write a context function, `{ host, ... }: { … }`, or read only one of the two."
           );
+      test-an-edit-of-a-copy =
+        let
+          tree =
+            (mkSchemaEval {
+              inherit (cnf) keySemantics;
+              modules = [
+                { config.aspects.x = { lib, ... }: has { description = "R"; }; }
+                ({ config, ... }: {
+                  config.aspects.b = config.aspects.x // {
+                    description = "E";
+                  };
+                })
+              ];
+            }).config.aspects;
+        in
+        thrown tree.b.__judged (
+          exactly "gen-aspects: aspect `b`: it is an edited copy of an aspect of which a module function returns a guard, and its `description` would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.x { … } ]`."
+        );
       # a module of every aspect is no definition of one
       test-a-module-of-every-aspect-returns-a-guard =
         thrown

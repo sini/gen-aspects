@@ -1351,9 +1351,17 @@ let
             __guard = true;
             # only where a plain definition that holds an undeclared key stands beside the guards, here or in a
             # carrier carried by value
-            ${if split ? open || split ? carried then "__judged" else null} = judgePlain loc (
-              split.carried or [ ] ++ split.plain or [ ]
-            );
+            ${if split ? open || split ? carried || split ? edited then "__judged" else null} =
+              if split ? edited then
+                mkGuardCarrier {
+                  ask = "copied";
+                  copies = split.edited;
+                  judged = judgePlain loc (split.carried or [ ] ++ split.plain or [ ]);
+                } loc defs
+              else
+                judgePlain loc (split.carried or [ ] ++ split.plain or [ ]);
+            # the edited copies among the definitions, for a copy of this one
+            ${if split ? edited then "__edited" else null} = split.edited;
             fragments = map (p: p.f) built;
             meta = {
               inherit loc;
@@ -1403,6 +1411,17 @@ let
                         }
                       ]
                   );
+                # one that was edited, which its fragments do not show, here or in one that it was made of
+                ${
+                  if
+                    acc ? edited
+                    || d.value ? fragments && (d.value ? __edited || import ./edited-copy.nix d.value != [ ])
+                  then
+                    "edited"
+                  else
+                    null
+                } =
+                  acc.edited or [ ] ++ [ d.value ] ++ d.value.__edited or [ ];
                 # and its module functions with it
                 ${if d.value ? meta.moduleFunctions then "functions" else null} =
                   acc.functions or [ ] ++ d.value.meta.moduleFunctions;
@@ -1590,6 +1609,12 @@ let
                   inherit loc;
                   file = (builtins.head defs).file or "<unknown>";
                 };
+                # an edit is no definition of it: refused where the aspect is read
+                ${if import ./edited-copy.nix v == [ ] then null else "__judged"} = mkGuardCarrier {
+                  ask = "copied";
+                  copies = [ v ];
+                  judged = v.__judged or null;
+                } loc defs;
               };
             }
           else if builtins.isAttrs v && (v.__guard or false) == true then
