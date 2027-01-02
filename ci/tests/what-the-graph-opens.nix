@@ -186,7 +186,9 @@ in
       expr = (read { q = removeAttrs base.q [ "description" ]; }).nodes;
       expected = [ "q" ];
     };
-    test-present-limit-a-nested-key-or-class-that-throws = {
+    # a nested key that throws is unknown, and who uses the aspect is refused (a-key-that-does-not-open.nix). A nested class
+    # that throws is refused by this explicit read, which asks what delivers.
+    test-present-limit-a-nested-class-that-throws = {
       expr = {
         key = ways { sub = boom; };
         class = ways { sub.T = boom; };
@@ -201,7 +203,7 @@ in
           };
         in
         {
-          key = v;
+          key = builtins.mapAttrs (_: _: [ "ed" ]) v;
           class = v;
         };
     };
@@ -225,23 +227,23 @@ in
           inContextFunction = v;
         };
     };
-    # a guard around the throw is no way out; beside it, the same guard around a value that does not throw is served
-    test-present-limit-a-guard-around-a-throwing-nested-key-or-class = {
+    # a guard around the throw leaves it unknown; the same guard around a value that does not throw is a node
+    test-a-guard-around-a-throwing-nested-key-or-class-is-unknown = {
       expr = {
         key = written { sub = guard (pred.has "host") boom; };
         class = written { sub = guard (pred.has "host") { T = boom; }; };
         served = written { sub = guard (pred.has "host") (m "s"); };
       };
       expected = {
-        key = "refused";
-        class = "refused";
+        key = [ "ed" ];
+        class = [ "ed" ];
         served = [
           "ed"
           "ed/sub"
         ];
       };
     };
-    test-present-limit-two-values-for-an-option-nobody-reads = {
+    test-two-values-for-an-option-nobody-reads-are-served = {
       expr = {
         option = nodesWithTier [
           tierA
@@ -274,10 +276,10 @@ in
         ];
       };
       expected = {
-        option = "refused";
-        name = "refused";
-        optionThatThrows = "refused";
-        plainTwin = "refused";
+        option = [ "ed" ];
+        name = [ "ed" ];
+        optionThatThrows = [ "ed" ];
+        plainTwin = [ "ed" ];
         forced = [ "ed" ];
         writtenOnce = [ "ed" ];
         besideGuard = [ "ed" ];
