@@ -2046,6 +2046,7 @@ let
       keyLawsOf
       aspectSubmoduleAt
       mintAspectId
+      identityDepth
       ;
     structural = nativeStructuralKeys;
   };

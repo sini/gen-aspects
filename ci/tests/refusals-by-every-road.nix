@@ -78,6 +78,7 @@ let
       "context-function-below"
       "derivation"
       "derivation-below"
+      "function-throws"
       "functor"
       "leaf"
       "leaf-deep"
@@ -85,8 +86,10 @@ let
       "nested-guard-typo"
       "nested-includes"
       "refusal-value"
+      "set-if-odd"
       "throws"
       "throws-below"
+      "throws-beside-a-leaf"
     ];
     recursive = open ++ [
       "fields-of-a-guard"
@@ -110,7 +113,10 @@ let
   # value throws is no mistake of a name and nobody reads it, so it stays unread, where a set there is refused with what it
   # throws. A list of a nested aspect that is no list is served as in a set beside a guard.
   besideAGuard = {
-    open = unread ++ [ "nested-includes" ];
+    open = unread ++ [
+      "function-throws"
+      "nested-includes"
+    ];
     recursive = unread ++ [ "nested-includes" ];
     closed = ofDeclaredKeys;
   };
@@ -122,6 +128,7 @@ let
   # nested aspect that is no list.
   setBesideAGuard = {
     open = ofDeclaredKeys ++ [
+      "function-throws"
       "module-function-typo"
       "nested-includes"
     ];
@@ -135,6 +142,7 @@ let
       silent = ofDeclaredKeys ++ [
         "class-forced"
         "class-if"
+        "function-throws"
         "module-function-typo"
         "nested-includes"
       ];
@@ -221,11 +229,88 @@ let
         plain = builtins.elem "class" (others gate "plain");
       };
       expected = {
-        beside = atEach besides [ ];
+        # a set under such a condition is no definition for anybody
+        beside =
+          atEach besides [ ]
+          //
+            atEach
+              [
+                "set-beside-a-guard"
+                "nested-set-beside-a-guard"
+              ]
+              [ "set-if-odd" ];
         plain = true;
       };
     };
   }) (attrNames gates);
+  # Words at `foo` that reach the aspect another way than in a set that a function returns, beside a function that says something
+  # right at the same key, or says it under a false condition. `right`: the same ways with right words.
+  m = x: { T.marks = [ x ]; };
+  f = v: { lib, ... }: v;
+  on = args.aspects.guard (args.aspects.pred.has "desk");
+  ways =
+    { file, words }:
+    {
+      a-file = f { imports = [ file ]; };
+      a-path-in-a-string = f { imports = [ (toString file) ]; };
+      a-set-in-imports = f { imports = [ words ]; };
+      beside-imports = f (words // { imports = [ ]; });
+      beside-a-config = f {
+        config = m "r";
+        imports = [ file ];
+      };
+      required = f { require = [ words ]; };
+      required-function = f { require = [ (f words) ]; };
+    };
+  lost.foo.X.marks = [ "lost" ];
+  good.foo = m "k";
+  groupOf = a: builtins.groupBy (x: if x == "refused" then x else "served") (builtins.attrValues a);
+  saidBy =
+    gate: first: ways:
+    mapAttrs (
+      _: w:
+      caught (
+        (reading gate roads.plain [
+          (on (m "G"))
+          (f first)
+          w
+        ]).said
+          "d"
+      )
+    ) ways;
+  said = {
+    beside-right-words = mapAttrs (
+      gate: _:
+      saidBy gate (m "r" // good) (
+        ways {
+          file = ../fixtures/said/misspelt.nix;
+          words = lost;
+        }
+        // {
+          a-file-that-is-a-function = f { imports = [ ../fixtures/said/misspelt-function.nix ]; };
+        }
+      )
+    ) gates;
+    beside-words-under-a-false-condition = mapAttrs (
+      gate: _:
+      saidBy gate
+        (args.genMerge.mkMerge [
+          (m "r")
+          (args.genMerge.mkIf false good)
+        ])
+        (ways {
+          file = ../fixtures/said/misspelt.nix;
+          words = lost;
+        })
+    ) gates;
+    right = mapAttrs (
+      gate: _:
+      saidBy gate (m "r" // good) (ways {
+        file = ../fixtures/said/right.nix;
+        words = good;
+      })
+    ) (removeAttrs gates [ "closed" ]);
+  };
   always = [
     "class-conflict"
     "cut-number"
@@ -239,6 +324,42 @@ let
 in
 {
   flake.tests.refusals-by-every-road = listToAttrs (rows ++ readers) // {
+    test-words-that-come-another-way = {
+      expr = mapAttrs (_: mapAttrs (_: answersOf: attrNames (groupOf answersOf))) said;
+      expected = {
+        beside-right-words = mapAttrs (_: _: [ "refused" ]) gates;
+        beside-words-under-a-false-condition = mapAttrs (_: _: [ "refused" ]) gates;
+        right = mapAttrs (_: _: [ "served" ]) (removeAttrs gates [ "closed" ]);
+      };
+    };
+    # A plain aspect of this kind has no end, for the graph either, so it is no program of the table.
+    test-a-value-that-holds-itself = {
+      expr = mapAttrs (
+        gate: _:
+        let
+          kid = m "k" // {
+            again = kid;
+          };
+          has =
+            x:
+            caught (
+              (reading gate roads.plain [
+                (on (m "G"))
+                x
+              ]).said
+                "d"
+            );
+        in
+        {
+          set = has (m "r" // { foo = kid; });
+          function = has (f (m "r" // { foo = kid; }));
+        }
+      ) gates;
+      expected = mapAttrs (_: _: {
+        set = "refused";
+        function = "refused";
+      }) gates;
+    };
     # what the twins rest on
     test-what-a-plain-definition-refuses = {
       expr = mapAttrs (gate: _: filter (p: twinOf gate "plain" p == "refused") names) gates;

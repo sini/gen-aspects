@@ -10,6 +10,8 @@
   mintAspectId,
   # the names of the options every aspect has
   structural,
+  # how deep a value may nest before it is taken to hold itself
+  identityDepth,
 }:
 let
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
@@ -103,6 +105,24 @@ let
       ) (_: throw "gen-aspects: unread");
     in
     if isFunctionModule r then resultOf r else r;
+  sayings =
+    m:
+    if isFunctionModule m then
+      sayings (resultOf m)
+    else if builtins.isPath m then
+      sayings (import m)
+    else if typeOf m == null && builtins.isAttrs m && (m ? imports || m ? config) then
+      [
+        (m.config or (removeAttrs m [
+          "_file"
+          "imports"
+          "key"
+        ])
+        )
+      ]
+      ++ builtins.concatMap sayings (m.imports or [ ])
+    else
+      [ m ];
   asks =
     m:
     !(builtins.isAttrs m) || m ? __functor || builtins.any asks (m.imports or [ ] ++ m.require or [ ]);
@@ -205,6 +225,18 @@ let
         # whether a module may write `k`
         writes = k: !keys.success || builtins.elem k keys.value.touched;
         extensible = cnf.schemaDefs != null;
+        # what the module function `f` and its imports say without their arguments, one value under `mkMerge`; null where `f`
+        # is no module function of this construction
+        saidBy =
+          f:
+          if (import ./can-take.nix { inherit prelude; }).upTo cnf.moduleArgs f then
+            {
+              _type = "merge";
+              contents = sayings f;
+            }
+          else
+            null;
+        inherit identityDepth;
         # whether one is a function, which may ask what the aspect says
         listens = builtins.any asks all;
         # what each key of an aspect is, at a position. A function: a record repeats no name of a class as data, so one

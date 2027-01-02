@@ -438,7 +438,16 @@ let
             )
           )
         else if builtins.isAttrs m then
-          m.config.__said or m.__said or [ ] ++ builtins.concatMap told (m.imports or [ ])
+          (
+            let
+              # A file, and keys written beside `imports`, come as they are.
+              own = m.config.__said or m.__said or [ { says = m.config or m; } ];
+            in
+            own
+            ++ builtins.concatMap told (
+              m.imports or [ ] ++ m.require or [ ] ++ builtins.concatMap (d: d.says.require or [ ]) own
+            )
+          )
         else
           told (import m);
     in
@@ -450,12 +459,12 @@ let
   # nothing but sets down to declared keys is right as it is written.
   #
   # Where a key doesn't open, and only there, what the functions wrote decides (`saidIn`):
-  # - a value that throws by itself is no mistake of a name, and nobody reads it: it stays unread;
+  # - a value that throws by itself is no mistake of a name, and nobody reads it: it stays unread, if no leaf beside it is wrong;
   # - so does a key that is said under a false condition alone;
   # - what a guard that fired says there is not asked here: the functions are asked alone (`without k`).
   # A closed gate refuses the name, whatever the value does.
   stands =
-    vocab: defs: config: said: without: k:
+    loc: vocab: defs: config: said: without: k:
     let
       opened =
         v:
@@ -476,11 +485,59 @@ let
           each odd test v.content
         else
           test v;
-      below = f: v: builtins.all f (builtins.attrValues (removeAttrs v vocab.declared));
+      inner = v: builtins.attrValues (removeAttrs v vocab.declared);
       isSet = v: plainSet v && !(v ? outPath) && !(v ? __bodyTerm) && !(v ? left);
-      right = each false (v: isSet v && builtins.intersectAttrs ownFields v == { } && below right v);
+      right =
+        depth:
+        each false (
+          v:
+          isSet v
+          && depth != 0
+          && builtins.intersectAttrs ownFields v == { }
+          && builtins.all (right (depth - 1)) (inner v)
+        );
+      # A module function under the key is asked for what it says without its arguments. `recursiveClosed` refuses one that stands
+      # beside no set.
+      beside = builtins.any (some false isSet) at;
+      said' =
+        v:
+        if builtins.isFunction v && (!vocab.recursiveClosed || beside) then
+          vocab.modules.saidBy v
+        else
+          null;
       # opens a value as far as `opened` does, so that what it throws is its own
-      written = each true (v: !(isSet v) || below written v);
+      written = each true (
+        v: if isSet v then builtins.all written (inner v) else said' v == null || written (said' v)
+      );
+      # Whether `test` holds of something in `v` that opens, whatever throws beside it; `odd` as in `each`.
+      some =
+        odd: test: v:
+        is (
+          let
+            t = typeOf v;
+          in
+          if t == "merge" then
+            builtins.any (some odd test) v.contents
+          else if t == "if" then
+            if builtins.isBool v.condition then v.condition && some odd test v.content else odd
+          else if t == "override" || t == "order" then
+            some odd test v.content
+          else
+            test v
+        );
+      # a leaf that is no aspect, below an undeclared key
+      wrong = some true (
+        v:
+        if isSet v then
+          builtins.any wrong (inner v)
+        else if said' v != null then
+          wrong (said' v)
+        else
+          v != null && !(isGuard v) && !(isTyped v)
+      );
+      # a value that holds itself has no end to open
+      endless =
+        depth: some false (v: isSet v && (depth == 0 || builtins.any (endless (depth - 1)) (inner v)));
       # the sets of definitions in what a function returned, those under a condition that `holds`
       setsIn =
         holds: v:
@@ -490,7 +547,13 @@ let
         if t == "merge" then
           builtins.concatMap (setsIn holds) v.contents
         else if t == "if" then
-          if holds v.condition then setsIn holds v.content else [ ]
+          # a condition that is no boolean is the type's to refuse
+          if !(builtins.isBool v.condition) then
+            throw "gen-aspects: unread"
+          else if holds v.condition then
+            setsIn holds v.content
+          else
+            [ ]
         else if t == "override" || t == "order" then
           setsIn holds v.content
         else if builtins.isAttrs v && t == null then
@@ -498,7 +561,8 @@ let
         else
           [ ];
       says = holds: builtins.filter (v: v ? ${k}) (builtins.concatMap (d: setsIn holds d.says) said);
-      here = says (c: c == true);
+      here = says (c: c);
+      at = map (v: v.${k}) here;
       given = builtins.filter (d: d.value ? ${k}) defs;
       byName = vocab.closedKeys && !vocab.recursiveClosed && !(builtins.elem k vocab.freeformKeys);
       is =
@@ -509,10 +573,20 @@ let
         };
     in
     given != [ ] && !(vocab.modules.writes k)
-    || !byName && is (here != [ ] && builtins.all (v: right v.${k}) (here ++ map (d: d.value) given))
-    || is (opened config.${k})
+    ||
+      !byName
+      && is (
+        here != [ ] && builtins.all (right vocab.modules.identityDepth) (at ++ map (d: d.value.${k}) given)
+      )
+    || (
+      if !byName && is (builtins.any (endless vocab.modules.identityDepth) at) then
+        throw "gen-aspects: aspect `${loc}`: what a module function of this aspect writes at `${k}` nests deeper than ${toString vocab.modules.identityDepth} levels; a value that deep almost always holds itself. Write a value that ends, or put it under a declared key."
+      else
+        is (opened config.${k})
+    )
     || is (
-      here == [ ] && says (_: true) != [ ] || !byName && !(is (builtins.all (v: written v.${k}) here))
+      here == [ ] && says (_: true) != [ ]
+      || !byName && !(is (builtins.all written at)) && !(builtins.any wrong at)
     )
     || opened (if given == [ ] then config.${k} else (without k).${k} or null);
   # fields that the type of an aspect decides about whoever reads them
@@ -1216,13 +1290,16 @@ let
       # The names alone say that there is nothing to judge.
       entry =
         if meta ? moduleFunctions && removeAttrs entry vocab.declared != { } then
-          assert builtins.all (stands vocab defs plain.config (saidIn vocab meta defs plain) (
-            k:
-            (merge.evalModuleTree { prefix = loc; } (
-              baseOf type loc name
-              ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
-            )).config
-          )) (builtins.attrNames (removeAttrs entry vocab.declared));
+          assert builtins.all (stands (prelude.concatStringsSep "." loc) vocab defs plain.config
+            (saidIn vocab meta defs plain)
+            (
+              k:
+              (merge.evalModuleTree { prefix = loc; } (
+                baseOf type loc name
+                ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
+              )).config
+            )
+          ) (builtins.attrNames (removeAttrs entry vocab.declared));
           entry
         else
           entry;

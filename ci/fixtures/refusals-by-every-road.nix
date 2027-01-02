@@ -202,6 +202,15 @@ let
     functor.foo.__functor = _: { desk, ... }: m "k";
     throws.foo = throw "a nested aspect that throws";
     throws-below.foo.bar = throw "a nested aspect that throws";
+    throws-beside-a-leaf.foo = {
+      X.marks = [ "lost" ];
+      other = throw "a nested aspect that throws";
+    };
+    function-throws.foo = { config, ... }: throw "a nested aspect that throws";
+    set-if-odd = mkMerge [
+      (m "r")
+      (mkIf "no boolean" typo)
+    ];
     set-if-not = mkMerge [
       (m "r")
       (mkIf false typo)
