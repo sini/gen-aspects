@@ -1095,7 +1095,7 @@
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`). A further 22 for each aspect, and 35 for one with a guard,
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
-          for pin in no-guard:28464 one-guard:9640 two-guards:17968 beside:11560 beside-nested:12224; do
+          for pin in no-guard:28392 one-guard:9600 two-guards:17928 beside:11520 beside-nested:12184; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

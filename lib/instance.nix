@@ -961,13 +961,30 @@ let
               }
             )
         );
-      # What static includes lead to, in the order they are written. Its depth is the evaluator's: one call for each link.
+      # What static includes lead to, in the order they are written: for the `holders` of one round at a receiver, each
+      # `{ name; holder; kids; }`. `decisions` says whose body each static aspect has, by the edge that first led to it in this
+      # round or one before (`prior`), and whether one of them is a copy; the edge to a copy with a list has its `children` too. `exits`
+      # gives each holder by name the functions it leads to.
+      holderOf = e: e.x.holder or (e.list.holder or e.list.of.key);
+      # What the rounds decided, as sets of different sizes: a set is joined only with one that is no larger, so that a
+      # round copies little of what stands. Each address is in one of them.
+      decidedIn = winners: { key, ... }: builtins.any (w: w.set ? ${key}) winners;
+      winnerOf =
+        winners: { key, ... }@x: (builtins.head winners).set.${key} or (winnerOf (builtins.tail winners) x);
+      joined =
+        winners: size: set:
+        if winners == [ ] || (builtins.head winners).size > size then
+          [ { inherit size set; } ] ++ winners
+        else
+          joined (builtins.tail winners) (size + (builtins.head winners).size) (
+            (builtins.head winners).set // set
+          );
       plainWalk =
-        local: receiver: holder: prior: ids:
+        local: receiver: prior: holders:
         let
-          renderPlace = p: "${p.holder}/includes/${prelude.concatStringsSep "/" (map toString p.pos)}";
+          renderPlace = e: "${holderOf e}/includes/${prelude.concatStringsSep "/" (map toString e.x.pos)}";
           canonicalKids =
-            key:
+            { key, ... }:
             if core.walkNodeData ? ${key} then
               if isGuardLeaf core.walkNodeData.${key} then
                 [ ]
@@ -981,98 +998,132 @@ let
               [ ]
             else
               localsWith true includeSitesOf.${key};
-          suppliedKids =
+          kidsOf =
             x:
-            if local then
+            if !(x ? given) then
+              canonicalKids x
+            else if local then
               requestsOf (core.targetsIn (x.given.includes or [ ]) x.sites)
             else
               localsWith true x.sites;
-          entry = key: x: x.given or (core.walkNodeData.${key} or nodeData.${key});
-          shape =
-            key: x: core.lookOf (entry key x) (x.sites or (core.localSites.${key} or includeSitesOf.${key}));
-          visit =
-            source: prefix: replay: state: x:
-            let
-              inherit (x) key;
-              rank = prefix ++ x.pos;
-              place = {
-                holder = source;
-                inherit (x) pos;
-              };
-              known = state.winners ? ${key};
-              wasSupplied = state.supplied ? ${key};
-              first = state.supplied.${key} or { };
-              field =
-                if builtins.attrNames (entry key first) != builtins.attrNames (entry key x) then
-                  "keys"
-                else if shape key first != shape key x then
-                  "includes"
-                else
-                  null;
-              isParam =
-                x ? guard || mintable (core.walkNodeData.${key} or (nodeData.${key} or (missingTarget key)));
-              revisit = prior.winners ? ${key};
-              kids =
-                if wasSupplied then
-                  first.children
-                else if !known && x ? given then
-                  suppliedKids x
-                else
-                  canonicalKids key;
-            in
-            if known && !replay && (wasSupplied || x ? given) && field != null then
-              throw (
-                "${rdoor}: receiver '${receiver}' reaches '${key}' at '${
-                  renderPlace state.winners.${key}
-                }' and '${renderPlace place}' with different ${field}. "
-                + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
-              )
-            else if isParam then
-              if state.asked ? ${key} then
-                state
-              else
-                state
-                // {
-                  asked = state.asked // {
-                    ${key} = rank;
-                  };
-                  params = state.params ++ [ (if x ? guard then x else key) ];
-                }
-            else if known && (!revisit || state.replayed ? ${key}) then
-              state
-            else
-              builtins.foldl' (visit key rank known) {
-                inherit (state) asked params;
-                replayed = if revisit then state.replayed // { ${key} = true; } else state.replayed;
-                winners = if known then state.winners else state.winners // { ${key} = place; };
-                supplied =
-                  if !known && x ? given then
-                    state.supplied
-                    // {
-                      ${key} = x // {
-                        inherit place;
-                        children = kids;
-                      };
+          isParam =
+            x:
+            x ? guard || mintable (core.walkNodeData.${x.key} or (nodeData.${x.key} or (missingTarget x.key)));
+          entry = x: x.given or (core.walkNodeData.${x.key} or nodeData.${x.key});
+          shape = x: core.lookOf (entry x) (x.sites or (core.localSites.${x.key} or includeSitesOf.${x.key}));
+          # What stands below a body of an earlier round was compared there. It is walked again for its functions alone.
+          walk =
+            asking: decided:
+            import ./preorder.nix {
+              ends = x: isParam x || (if x ? given then x.sites else canonicalKids x) == [ ];
+              below =
+                x: list: up:
+                if decidedIn decided x then
+                  if asking then
+                    {
+                      kids = (winnerOf decided x).children or (canonicalKids x);
+                      again = true;
+                      top = list.top or x.pos;
+                      inherit up;
                     }
                   else
-                    state.supplied;
-              } kids;
-          start = prior // {
-            params = [ ];
-            asked = { };
-            replayed = { };
-          };
+                    null
+                else
+                  {
+                    kids = kidsOf x;
+                    of = x;
+                    top = list.top or x.pos;
+                    inherit up;
+                  };
+            };
+          paramAt = { value, ... }: paramOf value;
+          paramOf = { x, ... }: isParam x;
+          alone = holders == [ ] || builtins.tail holders == [ ];
+          before = prior.winners;
+          met = walk alone before holders;
+          new = builtins.filter (i: i ? name && !(decidedIn before i) && !(paramAt i)) met;
+          winners =
+            if new == [ ] then
+              before
+            else
+              joined before (builtins.length new) (
+                builtins.listToAttrs (
+                  if !copied then
+                    new
+                  else
+                    map (
+                      i:
+                      if i.value.x ? given && i.value.x.sites != [ ] then
+                        {
+                          inherit (i) name;
+                          value = i.value // {
+                            children = kidsOf i.value.x;
+                          };
+                        }
+                      else
+                        i
+                    ) new
+                )
+              );
+          copied = builtins.any (e: e ? x && e.x ? given) met;
+          # Each later edge to an aspect that is here or there a copy, held to the body the aspect has.
+          alike =
+            e:
+            !(e ? x)
+            || e.list ? again
+            || paramOf e
+            || (
+              let
+                inherit (e) x;
+                first = winnerOf winners x;
+                field =
+                  if builtins.attrNames (entry first.x) != builtins.attrNames (entry x) then
+                    "keys"
+                  else if shape first.x != shape x then
+                    "includes"
+                  else
+                    null;
+              in
+              (first.n == e.n && !(decidedIn before x))
+              || !(first.x ? given || x ? given)
+              || field == null
+              || throw (
+                "${rdoor}: receiver '${receiver}' reaches '${x.key}' at '${renderPlace first}' and '${renderPlace e}' with different ${field}. "
+                + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
+              )
+            );
+          decisions =
+            if (copied || prior.copied) && !(builtins.all alike met) then
+              null
+            else
+              {
+                inherit winners;
+                copied = copied || prior.copied;
+              };
+          exitsOf =
+            answer:
+            let
+              ps = builtins.filter (i: i ? name && paramAt i) answer;
+            in
+            {
+              params = map (i: if i.value.x ? guard then i.value.x else i.key) ps;
+              asked = builtins.listToAttrs (
+                map (i: {
+                  name = i.key;
+                  value = (i.value.list.top or i.value.x.pos) ++ [ i.value.n ];
+                }) ps
+              );
+            };
         in
-        if holder != "" then
-          builtins.foldl' (visit holder [ ] false) start ids
-        else
-          builtins.foldl' (
-            state: key:
-            visit "member ${key}" [ ] false state {
-              inherit key;
-              pos = [ 0 ];
-            }
-          ) start ids;
+        {
+          inherit decisions;
+          exits = builtins.listToAttrs (
+            map (h: {
+              inherit (h) name;
+              value = exitsOf (if alone then builtins.seq decisions met else walk true decisions.winners [ h ]);
+            }) holders
+          );
+        };
       # ── a vertex: one record per mint, whose body is classified once ──
       # The supplier numbering belongs to the relation. Each path reuses the same digit selectors.
       sourceNames = builtins.attrNames suppliers;
@@ -3127,8 +3178,8 @@ let
         key: v: !(isGuardLeaf v) && core.localTargets.${key} == [ ]
       ) core.walkNodeData;
       emptyDecisions = {
-        winners = { };
-        supplied = { };
+        winners = [ ];
+        copied = false;
       };
       expanded =
         local: mintOne:
@@ -3269,25 +3320,21 @@ let
                     if cutting then
                       null
                     else
-                      builtins.foldl'
-                        (
-                          acc: key:
-                          let
-                            v = standingAt st n key;
-                            result = plainWalk local n v.id acc.decisions (v.plainSites or [ ]);
-                          in
-                          {
-                            decisions = { inherit (result) winners supplied; };
-                            exits = acc.exits // {
-                              ${key} = result;
-                            };
-                          }
+                      plainWalk local n st.decisions.${n} (
+                        builtins.filter (h: h.kids != [ ]) (
+                          map (
+                            key:
+                            let
+                              v = standingAt st n key;
+                            in
+                            {
+                              name = key;
+                              holder = v.id;
+                              kids = v.plainSites or [ ];
+                            }
+                          ) st.turn.${n}
                         )
-                        {
-                          decisions = st.decisions.${n};
-                          exits = { };
-                        }
-                        st.turn.${n};
+                      );
                   holders = map (
                     key:
                     let
@@ -3615,19 +3662,33 @@ let
               written = builtins.mapAttrs (
                 n: s:
                 let
+                  lead = key: {
+                    inherit key;
+                    pos = [ 0 ];
+                    holder = "member ${key}";
+                  };
                   key = if builtins.length s.members == 1 then builtins.head s.members else null;
                 in
                 if key != null && (leaf.${key} or false) then
                   {
-                    params = [ ];
-                    winners.${key} = {
-                      holder = "member ${key}";
-                      pos = [ 0 ];
+                    decisions = {
+                      winners = [
+                        {
+                          size = 1;
+                          set.${key}.x = lead key;
+                        }
+                      ];
+                      copied = false;
                     };
-                    supplied = { };
+                    exits."".params = [ ];
                   }
                 else
-                  plainWalk local n "" emptyDecisions s.members
+                  plainWalk local n emptyDecisions [
+                    {
+                      name = "";
+                      kids = map lead s.members;
+                    }
+                  ]
               ) active;
               p0 =
                 if cutting then
@@ -3636,7 +3697,7 @@ let
                     if cut.rootsOf.${n} == null then paramsFrom local s.members else cut.membersUnder cut.rootsOf.${n}
                   ) active
                 else
-                  builtins.mapAttrs (_: s: s.params) written;
+                  builtins.mapAttrs (_: s: s.exits."".params) written;
               roots = builtins.mapAttrs (n: map (request n sc.${n})) p0;
               m0 = builtins.mapAttrs (_: builtins.concatMap (r: r.value.mints)) roots;
               seen = index (n: m0.${n});
@@ -3677,7 +3738,7 @@ let
                 }
               else
                 {
-                  decisions = written;
+                  decisions = builtins.mapAttrs (_: s: s.decisions) written;
                   turn = builtins.mapAttrs (_: ms: inOrder (ids ms)) m0;
                 }
             );
@@ -3879,6 +3940,14 @@ let
         else
           site
       );
+      # where each copy among the decided bodies was written, with its sites
+      copiesOf =
+        winners:
+        builtins.mapAttrs (_: e: {
+          holder = holderOf e;
+          inherit (e.x) pos;
+          sites = inertSites e.x.sites;
+        }) (prelude.filterAttrs (_: e: e.x ? given) (builtins.foldl' (all: w: all // w.set) { } winners));
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
@@ -3891,8 +3960,10 @@ let
           supplied =
             if cutting then
               { }
+            else if walk.decisions.${n}.copied then
+              copiesOf walk.decisions.${n}.winners
             else
-              builtins.mapAttrs (_: x: x.place // { sites = inertSites x.sites; }) walk.decisions.${n}.supplied;
+              { };
           sites = builtins.mapAttrs (iid: v: classify iid v.entry) local.vertices;
           reaches = local.reaches.${n};
           nestedAt = local.nestedAt.${n};

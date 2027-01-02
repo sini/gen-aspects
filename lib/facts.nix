@@ -838,14 +838,6 @@ rec {
         holder: at: target: given:
         let
           elems = includesOfValue target given;
-          path = (walkNodeData.${target}.meta or { }).loc or [ ];
-          writtenIn =
-            loc:
-            path != [ ]
-            && builtins.isList loc
-            && builtins.length loc > builtins.length path
-            && builtins.genList (i: builtins.elemAt loc i) (builtins.length path) == path
-            && builtins.elemAt loc (builtins.length path) == "includes";
           declaredGuard =
             elem:
             isGuardLeaf elem
@@ -853,11 +845,18 @@ rec {
             && elem ? __mint
             && builtins.isList (elem.meta.loc or null)
             && !(builtins.elem "includes" (builtins.tail elem.meta.loc));
-          # Why an element cannot stand in a copy's list, or null. What the original's list does not hold needs its own
-          # declaration, and a function or a guard has no fields to change, so they would be lost. The same holds in the list
-          # of an element. A reference has nothing to say, and its list is not read.
+          # Why an element cannot stand in a copy's list, or null. What no aspect's list holds needs its own declaration, and
+          # a function or a guard has no fields to change, so they would be lost. The same holds in the list of an element.
+          # A reference has nothing to say, and its list is not read.
           inline = "an inline aspect or function in its supplied includes list";
-          written = elem: writtenIn ((elem.meta or { }).loc or null);
+          written = elem: ownerOf target elem != null;
+          # An empty field on a function or a guard, as `e // { includes = e.includes or [ ]; }` writes it, says nothing.
+          saysMore =
+            elem:
+            (elem.includes or [ ]) != [ ]
+            || builtins.any (v: v != { } && v != [ ]) (
+              builtins.attrValues (builtins.intersectAttrs cnf.keySemantics elem)
+            );
           refused =
             at: elem:
             if builtins.isFunction elem then
@@ -865,7 +864,7 @@ rec {
             else if !(builtins.isAttrs elem) then
               null
             else if isGuardLeaf elem then
-              if elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { } then
+              if (elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { }) && saysMore elem then
                 "an edit of a function or a guard in its supplied includes list"
               else if (if elem ? key then isIncludeContent at elem else !declaredGuard elem) && !written elem then
                 inline
@@ -907,17 +906,45 @@ rec {
       copiedIndex =
         target: elems:
         let
-          written = writtenRecs.${target};
+          writtenOf = elem: writtenRecs.${ownerOf target elem}.${siteOf elem};
           # Whether the original has this element inside itself. An edit does not change what a value says it is, so here no
-          # comparison can tell: the copy of a value can hold its original.
-          back = elem: (written.${siteOf elem} or { back = true; }).back;
+          # comparison can tell: the copy of a value can hold its original. Its own path says whether its name stands twice
+          # on it. Only then is it looked up, which opens what stands beside it, also what the copy leaves out.
+          back =
+            elem:
+            builtins.elem (prelude.last elem.meta.loc) (prelude.init elem.meta.loc) && (writtenOf elem).back;
         in
         builtins.listToAttrs (
           map (r: {
             name = r.addr;
-            value.id = idOfRec (if r.named || r.encl != null then written.${siteOf r.elem} else r);
+            value.id = idOfRec (if r.named || r.encl != null then writtenOf r.elem else r);
           }) (recsFromWith staticNamed back target null null [ ] [ ] [ ] elems)
         );
+      # The aspect in whose list the type wrote `elem`, which stands in a copy of aspect `id`, or null. What stands before an
+      # `includes` of its place names it. `id` is asked first: it can be a second name, and its list says where it is from.
+      ownerOf =
+        id: elem:
+        let
+          loc = (elem.meta or { }).loc or null;
+          own = (walkNodeData.${id}.meta or { }).loc or null;
+          before =
+            i:
+            if i >= builtins.length loc then
+              null
+            else if builtins.elemAt loc i != "includes" then
+              before (i + 1)
+            else
+              let
+                path = builtins.genList (builtins.elemAt loc) i;
+              in
+              if path == own then
+                id
+              else if walkNodeData ? ${idOf path} then
+                idOf path
+              else
+                before (i + 1);
+        in
+        if builtins.isList loc then before 1 else null;
       # the site that the type wrote of an element
       siteOf = elem: elem.meta.sighting.site or elem.key;
       writtenRecs = builtins.mapAttrs (
@@ -929,8 +956,8 @@ rec {
           }) (recordsOf id v)
         )
       ) walkNodeData;
-      # `writtenElem id elem`: the element of aspect `id` that `elem`, of a copy's list, is a copy of.
-      writtenElem = id: elem: writtenRecs.${id}.${siteOf elem}.elem;
+      # `writtenElem id elem`: the element that `elem`, in the list of a copy of aspect `id`, is a copy of.
+      writtenElem = id: elem: writtenRecs.${ownerOf id elem}.${siteOf elem}.elem;
       # The same element with what it now says as its sighting: a named value is told from another by what was written, and an
       # edit in the copy's list wrote this one anew.
       copiedElem =
