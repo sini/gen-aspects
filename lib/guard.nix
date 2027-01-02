@@ -66,7 +66,18 @@ let
       orEmpty
       mintAspectId
       ;
-    leaf = merge.types.anything.merge;
+    # Guarded definitions of one key follow the key laws of unguarded ones: the aspect type joins two lists at an
+    # undeclared key (gen-merge `mergeDefaultOption`), so a list that fires joins as it does with no guard there. What
+    # is not all lists is `anything`'s to merge or to refuse.
+    leaf =
+      let
+        isListDef = d: builtins.isList d.value;
+      in
+      loc: defs:
+      if builtins.all isListDef defs then
+        builtins.concatMap (d: d.value) defs
+      else
+        merge.types.anything.merge loc defs;
   };
 
   moduleFold = import ./module-fold.nix {
