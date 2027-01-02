@@ -230,8 +230,9 @@ let
       # `[ v ]`, `v` the value at the first of `keys`, or below it, that does not open, in the walk's own order; else null.
       # It never goes past that one: beside a leaf that the type refuses may stand a value without an end (a derivation's
       # `out`, an option's type), which the walk has never entered.
+      # `enters v`: whether a nested value is entered at all.
       firstFault =
-        mayFail: skip: prefix: ancestors: aspect:
+        enters: mayFail: skip: prefix: ancestors: aspect:
         builtins.foldl' (
           found: k:
           let
@@ -242,9 +243,9 @@ let
             found
           else if !(isPremise k) && !(opens v) then
             if mayFail aspect k then null else [ v ]
-          else if descends ancestors v then
+          else if descends ancestors v && enters v then
             builtins.seq (if isTypedAspect v then builtins.seq v.id_hash v.key else null) (
-              firstFault mayFail skip path (pushed ancestors path v) v (keysOf skip path v)
+              firstFault enters mayFail skip path (pushed ancestors path v) v (keysOf skip path v)
             )
           else
             null
@@ -279,7 +280,7 @@ let
                 ];
                 alone = entriesAt null skip [ name ] ancestors { ${k} = v; };
                 below = collectEntries mayFail skip path (pushed ancestors path v) v;
-                fault = firstFault mayFail skip path (pushed ancestors path v) v (keysOf skip path v);
+                fault = firstFault (_: true) mayFail skip path (pushed ancestors path v) v (keysOf skip path v);
               in
               if !(isPremise k) && !(opens v) then
                 [ (unknownAt path v) ]
@@ -299,7 +300,8 @@ let
               then
                 below
               else
-                [ (unknownAt path (builtins.head fault)) ]
+                # The key itself opened: a nested aspect stands there, whatever declares it.
+                [ (unknownAt path (builtins.head fault) // { within = true; }) ]
             ) (keysOf skip [ name ] aspect)
         ) (builtins.attrNames aspects);
     in
@@ -332,12 +334,14 @@ let
         else
           collectKnown mayFail skip aspects;
       # `faultIn mayFail skip own elem`: the same of one value that stands at no place of the tree, an include element;
-      # its keys that `own` names are not asked.
+      # its keys that `own` names are not asked. A hand can put there what the type never saw, so a derivation, which holds
+      # itself, is not entered.
       faultIn =
         mayFail: skip: own: elem:
-        firstFault mayFail skip [ "elem" ] (pushed [ ] [ "elem" ] elem) elem (
-          builtins.filter (k: !(own k)) (keysOf skip [ "elem" ] elem)
-        );
+        firstFault (v: !(builtins.tryEval (v.type or null == "derivation")).value) mayFail skip [ "elem" ] (
+          pushed [ ] [ "elem" ]
+            elem
+        ) elem (builtins.filter (k: !(own k)) (keysOf skip [ "elem" ] elem));
     };
 in
 {

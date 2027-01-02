@@ -101,6 +101,11 @@ let
   ends = {
     ed.zzz = builtins.abort "the later key";
   };
+  # a set that holds itself
+  endless = {
+    name = "endless";
+    self = endless;
+  };
   cells = {
     # every way a receiver is served beside an aspect with a broken key
     unopened-served = map (
@@ -124,6 +129,15 @@ let
         defs = [ ends ];
       }).answers.h2;
     unopened-alone = (fleet { bad.aaa = boom; }).answers.h2;
+    unopened-endless =
+      (fleet {
+        bad.aaa = boom;
+        beside = a: {
+          us = a.other // {
+            zzz = endless;
+          };
+        };
+      }).answers.h1;
     description-once = (many [ ]).h1;
     description-twice = (many [ { ed.description = "b"; } ]).h1;
   };

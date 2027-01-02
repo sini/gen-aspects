@@ -38,6 +38,8 @@ let
       beside ? (_: { }),
       defs ? [ ],
       over ? { },
+      # what h1 cuts
+      cuts ? { },
       at ? { },
     }:
     let
@@ -85,7 +87,7 @@ let
       relation =
         aspects.instancesFor cnf values
           {
-            cuts = { };
+            cuts = if cuts == { } then { } else { h1 = cuts; };
             suppliers = builtins.listToAttrs (
               map (n: {
                 name = source n;

@@ -147,6 +147,13 @@ let
         row.sites
       ])
     ) breaks;
+  # a derivation holds itself
+  endless = {
+    type = "derivation";
+    name = "hello";
+    out = endless;
+    all = [ endless ];
+  };
   refuses = v: !(builtins.tryEval (builtins.deepSeq v null)).success;
 in
 {
@@ -409,6 +416,207 @@ in
         us = true;
       };
     };
+    # An option of the aspect type, or one that holds an aspect, is a nested aspect that stands at a declared name. What is
+    # broken in it is refused as in any other.
+    test-a-nested-aspect-at-a-declared-option-is-one = {
+      expr =
+        let
+          types = {
+            orNull = genMerge.types.nullOr (aspects.aspectType { keySemantics.T.category = "class"; });
+            raw = genMerge.types.raw;
+          };
+          read =
+            bad: member: include:
+            builtins.mapAttrs (
+              name: type:
+              (fleet {
+                over.aspectModules = [
+                  {
+                    options.sub = genMerge.mkOption {
+                      inherit type;
+                      default = null;
+                    };
+                  }
+                ];
+                beside = a: {
+                  # `raw` gets a typed aspect of the tree
+                  part.inner = m "inner" // bad;
+                  holder = m "holder" // {
+                    sub = if name == "raw" then a.part.inner else m "sub" // bad;
+                  };
+                  us = m "us" // {
+                    includes = [ (include a) ];
+                  };
+                };
+                at.h1 = [ member ];
+              }).answers
+            ) types;
+          nothing = _: "other";
+        in
+        {
+          listed = read breaks.typo "holder" nothing;
+          copied = read breaks.typo "us" (a: bare a.holder);
+          itself = read breaks.typo "us" (a: bare a.holder.sub);
+          unused = read breaks.typo "other" nothing;
+          sound = read { } "holder" nothing;
+        };
+      expected =
+        let
+          each = v: {
+            orNull = v;
+            raw = v;
+          };
+        in
+        {
+          listed = each refusedTo;
+          copied = each refusedTo;
+          itself = each refusedTo;
+          unused = each (servedTo [ "other" ]);
+          sound = each (servedTo [ "holder" ]);
+        };
+    };
+    # A derivation holds itself. At a key that an edit gives an aspect or a guard it is no aspect, and is not entered.
+    test-a-derivation-at-a-key-beside-a-fault-is-served = {
+      expr = {
+        aspect = everyBreak (us (a: a.other // { pkg = endless; }));
+        guarded = everyBreak {
+          beside = a: {
+            gd = onHost (m "gd");
+            us = a.gd // {
+              pkg = endless;
+            };
+          };
+        };
+      };
+      expected = {
+        aspect = alike (servedTo [
+          "us"
+          "other"
+        ]);
+        guarded = alike (servedTo [ "us" ]);
+      };
+    };
+    # An include that is cut is not followed, so what it holds is asked of nobody, however it is written.
+    test-what-is-cut-is-not-asked = {
+      expr =
+        let
+          opens =
+            o:
+            let
+              row = (fleet ({ bad = breaks.typo; } // o)).relation.byNode.h1;
+            in
+            !(refuses [
+              row.reaches
+              row.sites
+            ]);
+          read =
+            names:
+            builtins.mapAttrs
+              (
+                _: how:
+                builtins.mapAttrs
+                  (
+                    _: include:
+                    opens {
+                      cuts = how.cuts or { };
+                      over.keySemantics.without.category = "cut";
+                      beside = a: {
+                        us =
+                          m "us"
+                          // {
+                            includes = [ (include a) ];
+                          }
+                          // how.own or { };
+                      };
+                    }
+                  )
+                  {
+                    name = _: "ed";
+                    value = a: a.ed;
+                    edit = a: a.ed // m "new";
+                  }
+              )
+              {
+                byKey.cuts = names;
+                byPlace.cuts.us = names;
+                byTheAspect.own.without = names;
+              };
+        in
+        {
+          cut = read [ "ed" ];
+          another = read [ "other" ];
+        };
+      expected =
+        let
+          by =
+            v:
+            let
+              all = {
+                name = v;
+                value = v;
+                edit = v;
+              };
+            in
+            {
+              byKey = all;
+              byPlace = all;
+              byTheAspect = all;
+            };
+        in
+        {
+          cut = by true;
+          another = by false;
+        };
+    };
+    # A LIMIT, NOT A RULE: an edited guard that is itself written into something loses what the edit put on it before there
+    # is a tree, a broken key and a sound one alike. What is right here is a refusal.
+    test-present-limit-an-edited-guard-inside-another-definition-loses-the-edit = {
+      expr =
+        let
+          read =
+            value:
+            builtins.mapAttrs
+              (
+                _: f:
+                (fleet {
+                  bad = breaks.typo;
+                  beside = a: {
+                    gd = onHost (m "gd");
+                    us = f a (a.gd // { zz = value a; });
+                  };
+                }).answers
+              )
+              {
+                inAGuard = _: onHost;
+                inAMerge =
+                  _: edited:
+                  genMerge.mkMerge [
+                    edited
+                    (m "us")
+                  ];
+                oneLevelDown = a: _: a.gd // { box.zz = value a; };
+              };
+        in
+        {
+          broken = read (a: a.ed.Tt);
+          misspelt = read (_: {
+            marks = [ "x" ];
+          });
+        };
+      expected =
+        let
+          v = servedTo [ "us" ];
+          each = {
+            inAGuard = v;
+            inAMerge = v;
+            oneLevelDown = v;
+          };
+        in
+        {
+          broken = each;
+          misspelt = each;
+        };
+    };
     # What the graph itself stands on is refused as ever, also beside a key that does not open.
     test-structural-refusals-stay = {
       expr =
@@ -470,12 +678,6 @@ in
     test-a-value-without-an-end-beside-it-is-not-entered = {
       expr =
         let
-          derivation' = {
-            type = "derivation";
-            name = "hello";
-            out = derivation';
-            all = [ derivation' ];
-          };
           below =
             kid:
             (fleet {
@@ -484,10 +686,10 @@ in
             }).answers;
         in
         {
-          aDerivation = below derivation';
+          aDerivation = below endless;
           beside = below {
             aaa = boom;
-            pkg = derivation';
+            pkg = endless;
           };
           anOptionDeclaration = below {
             options.zed = genMerge.mkOption {

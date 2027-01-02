@@ -1120,6 +1120,11 @@
           [ "$rc" != 0 ] || die unopened-then-abort "expected the abort, got '$val': lift the limit, and the README's sentence"
           grep -q 'the later key' "$TMPDIR/err" || die unopened-then-abort "expected the author's abort, got: $(grep error "$TMPDIR/err" | head -2)"
           echo "unopened: a later key that aborts ends the process (a limit)"
+          # LIMIT. Beside such a key an edited aspect is asked for its own keys, and a set that holds itself has no end.
+          unopenedAt unopened-endless
+          [ "$rc" != 0 ] || die unopened-endless "expected the overflow, got '$val': lift the limit, and the README's sentence"
+          grep -q 'stack overflow' "$TMPDIR/err" || die unopened-endless "expected a stack overflow, got: $(grep error "$TMPDIR/err" | head -2)"
+          echo "unopened: a set that holds itself at a key of an edited aspect overflows (a limit)"
 
           # A description with two values that nobody reads is no reason to walk the tree again: what it costs is the same
           # beside 50 aspects and beside 200.
@@ -1220,7 +1225,7 @@
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`.
-          [ "$ran" = "433" ] || die runner "expected 433 evaluations, ran $ran"
+          [ "$ran" = "434" ] || die runner "expected 434 evaluations, ran $ran"
           echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

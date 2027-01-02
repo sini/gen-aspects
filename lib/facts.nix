@@ -306,7 +306,8 @@ rec {
       # WHO USES AN ASPECT IS REFUSED FOR WHAT IT MAY LACK. An undeclared key that did not open may be a nested aspect or
       # a misspelt class, so the aspect's include sites, which every way to it reads, carry that key's own error.
       # Who does not come by the aspect never reads them.
-      mayBeNode = e: !(declared ? ${prelude.last e.path});
+      # A declared option is its reader's alone, unless a nested aspect stands there (`within`).
+      mayBeNode = e: e ? within || !(declared ? ${prelude.last e.path});
       faultAt = builtins.listToAttrs (
         map (e: {
           name = idOf (prelude.init e.path);
@@ -316,13 +317,13 @@ rec {
       faulty = faultAt != { };
       forWhoUses = builtins.mapAttrs (id: v: if faultAt ? ${id} then builtins.seq faultAt.${id} v else v);
       # A copy of such an aspect, or of one below it, is no reference to it, and nothing says what it is a copy of. So in
-      # a tree with such a fault each include element is asked for its own undeclared keys, whatever they are called. A guard
-      # has such a key only from an edit, which can bring it from a broken aspect.
+      # a tree with such a fault each include element is asked for its own undeclared keys, whatever they are called, and for
+      # a nested aspect at a declared one. A guard has such a key only from an edit, which can bring it from a broken aspect.
       elementFault =
         elem:
         let
           fault = faultIn mayFail skipped (
-            k: k == "meta" || declared ? ${k} || isGuardLeaf elem && isGuardField k
+            k: k == "meta" || k == "key" || k == "id_hash" || isGuardLeaf elem && isGuardField k
           ) elem;
         in
         if fault == null then null else builtins.seq (isGuardLeaf (builtins.head fault)) null;
@@ -814,7 +815,7 @@ rec {
             && (applied || !(isNamedContent elem) || found != null);
           target = if found != null then found.id else contentId parent p elem;
         in
-        if (r.kind == "content" || r ? given || elem ? __guard) && faulty && elementFault elem != null then
+        if (r.kind == "content" || elem ? __guard) && faulty && elementFault elem != null then
           null
         else if r.kind == "sealed" && !applied && hasParent && isPlacedGuard elem then
           {
@@ -850,17 +851,31 @@ rec {
           }
         else if r ? given then
           let
-            sites = suppliedSites id at r.target r.given;
+            sites =
+              if faulty then
+                builtins.seq (elementFault elem) (suppliedSites id at r.target r.given)
+              else
+                suppliedSites id at r.target r.given;
             registered = walkNodeData.${r.target};
           in
           if cutKeys == [ ] && withSupplied == true then
-            r // { inherit sites; }
+            # Asked for its own broken keys by who follows it, never by one that a cut stops here.
+            if faulty then
+              r
+              // {
+                inherit sites;
+                given = builtins.seq sites r.given;
+              }
+            else
+              r // { inherit sites; }
           else
             # Read by a walk that follows this include, never by one that a cut stops here.
             removeAttrs r [ "given" ]
             // {
               edited =
-                if
+                if faulty && elementFault elem != null then
+                  null
+                else if
                   builtins.attrNames r.given != builtins.attrNames registered
                   || lookOf r.given sites != lookOf registered localSites.${r.target}
                 then
@@ -913,12 +928,10 @@ rec {
         builtins.concatMap (
           v:
           if isGuardLeaf v then
-            map
-              (name: {
-                inherit name;
-                value = null;
-              })
-              (builtins.filter (k: k != "meta" && !(declared ? ${k}) && !(isGuardField k)) (builtins.attrNames v))
+            map (name: {
+              inherit name;
+              value = null;
+            }) (builtins.filter (k: k != "meta" && k != "name" && !(isGuardField k)) (builtins.attrNames v))
           else
             [ ]
         ) (builtins.attrValues walkNodeData)
