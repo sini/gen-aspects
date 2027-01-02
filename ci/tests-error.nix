@@ -118,6 +118,38 @@ in
       test-by-reference = thrown (h1 (aspects.keyRef { path = "box/description"; })) (
         noPlace "box/description"
       );
+      # a type that takes aspects and bears the constructor of a text
+      test-by-name-at-a-type-that-borrows-the-constructor-of-a-text =
+        thrown
+          (
+            (fleet {
+              over.aspectModules = [
+                {
+                  options.tier = genMerge.mkOption {
+                    type = genMerge.types.str // {
+                      check = _: true;
+                      merge = _: ds: (builtins.head ds).value;
+                    };
+                    default = null;
+                  };
+                }
+              ];
+              beside = _: {
+                box = m "box" // {
+                  tier = m "kid" // {
+                    name = "kid";
+                  };
+                };
+                us = m "us" // {
+                  includes = [ "box/tier" ];
+                };
+              };
+            }).reached
+              "h1"
+          )
+          (
+            exactly "gen-aspects.includes (aspect 'us', include position 0): 'box/tier' is no aspect. `tier` is an option of the aspect 'box' whose declared type holds none, such as a text. Give the aspect a key of its own, `aspects.box.<name> = …`, and include \"box/<name>\"; or include it by its value."
+          );
       test-the-way-out-by-a-key-of-its-own = {
         expr = h1 "tall/part";
         expected = [

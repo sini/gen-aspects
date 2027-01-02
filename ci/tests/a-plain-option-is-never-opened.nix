@@ -1,5 +1,5 @@
-# AN OPTION WHOSE DECLARED TYPE HOLDS NO SET IS NO POSITION OF AN ASPECT: a `description`, a `name`, a text or a number that
-# an aspect module declares. The graph is found without opening one, so a text that ends the evaluation is for who reads
+# AN OPTION WHOSE DECLARED TYPE HOLDS NO ASPECT IS NO POSITION OF ONE: a `description`, a `name`, a text, a number or a
+# list that an aspect module declares. The type is known by its constructor. The graph is found without opening one, so a text that ends the evaluation is for who reads
 # it. An aborting value stands in each row: if the walk opened it, nothing would catch it.
 {
   aspects,
@@ -59,35 +59,119 @@ let
     ];
     a-name = read { } [ { name = X; } ];
     a-text-of-a-module = read (declares text) [ (f { tier = X; }) ];
-  }
-  // builtins.listToAttrs (
-    map
-      (type: {
-        name = "of-type-${type.name}";
-        value = read (declares type) [ { tier = X; } ];
+  };
+  ofBoth =
+    f:
+    lib.concatMapAttrs (by: types: lib.mapAttrs' (k: lib.nameValuePair "${by}-${k}") (f types)) {
+      gen = genMerge.types;
+      nixpkgs = lib.types;
+    };
+  plain =
+    ofBoth (t: {
+      inherit (t)
+        bool
+        float
+        int
+        number
+        path
+        str
+        ;
+      nullOr = t.nullOr t.str;
+      either = t.either t.str t.int;
+      oneOf = t.oneOf [
+        t.str
+        t.int
+        t.bool
+      ];
+      listOf = t.listOf t.str;
+      listOfListOf = t.listOf (t.listOf t.int);
+    })
+    // {
+      gen-enum = genMerge.types.enum "tier" [ "a" ];
+      gen-null = genMerge.types.null;
+      inherit (lib.types)
+        boolByOr
+        lines
+        nonEmptyStr
+        port
+        singleLineStr
+        ;
+      inherit (lib.types.ints) positive unsigned;
+      between = lib.types.ints.between 0 9;
+      coercedTo = lib.types.coercedTo lib.types.int toString lib.types.str;
+      enum = lib.types.enum [
+        "a"
+        1
+        null
+      ];
+      inherit (lib.types) package;
+      nullOrEnum = lib.types.nullOr (lib.types.enum [ "a" ]);
+      strMatching = lib.types.strMatching "a*";
+      uniq = lib.types.uniq lib.types.str;
+    };
+  checked =
+    builtins.mapAttrs
+      (_: type: {
+        inherit type;
+        good = "a";
       })
-      [
-        genMerge.types.int
-        genMerge.types.float
-        genMerge.types.bool
-        genMerge.types.path
-        (genMerge.types.enum "colour" [
-          "a"
-          "b"
-        ])
-        (genMerge.types.either genMerge.types.str genMerge.types.int)
-        (genMerge.types.listOf genMerge.types.raw)
-        # and by the types of nixpkgs
-        lib.types.str
-        lib.types.nonEmptyStr
-        lib.types.singleLineStr
-        lib.types.lines
-        (lib.types.strMatching "a")
-        lib.types.port
-        lib.types.package
-        (lib.types.enum [ "a" ])
-      ]
-  );
+      {
+        gen = genMerge.types.str // {
+          check = v: builtins.stringLength v < 9;
+        };
+        nixpkgs = lib.types.str // {
+          check = v: builtins.match "[a-z]+" v != null;
+        };
+        nullOr = lib.types.nullOr (lib.types.str // { check = lib.hasPrefix "a"; });
+        own = lib.mkOptionType {
+          name = "str";
+          check = v: builtins.stringLength v < 9;
+          merge = lib.mergeEqualOption;
+        };
+      }
+    // {
+      number = {
+        type = lib.types.int // {
+          check = v: v > 3;
+        };
+        good = 4;
+      };
+    };
+  positions =
+    ofBoth (t: {
+      inherit (t) anything raw;
+      attrsOf = t.attrsOf t.str;
+      either = t.either t.str t.raw;
+      nullOr = t.nullOr t.raw;
+      listOf = t.listOf t.raw;
+      listOfAnything = t.listOf t.anything;
+    })
+    // {
+      coercedTo = lib.types.coercedTo lib.types.int toString lib.types.raw;
+      enumOfSets = lib.types.enum [
+        "a"
+        { name = "x"; }
+      ];
+      submodule = genMerge.types.submodule { };
+      aspect = aspects.aspectType { };
+      listOfAspects = genMerge.types.listOf (aspects.aspectType { });
+      # a name that is not its constructor's
+      borrowedName = genMerge.types.raw // {
+        name = "str";
+      };
+      uniq = lib.types.uniq lib.types.raw;
+      # records of an author's own, which say less than a type does
+      noConstructor = removeAttrs genMerge.types.str [ "functor" ];
+      noElement = genMerge.types.str // {
+        functor.name = "nullOr";
+      };
+      noElements = genMerge.types.str // {
+        functor = {
+          name = "either";
+          payload = null;
+        };
+      };
+    };
   served = {
     h1 = [ "us" ];
     h2 = [ "other" ];
@@ -191,36 +275,123 @@ in
           tier = v;
         };
     };
-    # an option whose type may hold a set is a position, as an undeclared key is
-    test-an-option-that-may-hold-a-set-is-one = {
+    # Every type that holds no aspect, by its constructor: an aborting value ends no evaluation.
+    test-each-such-type = {
+      expr = builtins.mapAttrs (_: type: read (declares type) [ { tier = X; } ]) plain;
+      expected = builtins.mapAttrs (_: _: served) plain;
+    };
+    # The `check` of an author's own text or number is never asked about a set, which it may not survive.
+    test-the-check-of-a-type-is-not-asked = {
+      expr = builtins.mapAttrs (_: t: read (declares t.type) [ { tier = t.good; } ]) checked;
+      expected = builtins.mapAttrs (_: _: served) checked;
+    };
+    # an option whose type may hold an aspect is a position, as an undeclared key is
+    test-an-option-that-may-hold-an-aspect-is-one = {
+      expr = builtins.mapAttrs (_: type: (holds type).nodes) positions;
+      expected = builtins.mapAttrs (_: _: [
+        "us/good"
+        "us/tier"
+      ]) positions;
+    };
+    # LIMIT: a type that bears the constructor of a text is a text, whatever it takes. An aspect there is no node, and its
+    # name is refused to who includes it (`../tests-error.nix` has the text).
+    test-a-type-that-borrows-the-constructor-of-a-text-is-a-text = {
       expr =
-        let
-          # a type that borrows the name of a text
-          borrowed = check: (holds (genMerge.types.str // { inherit check; })).nodes;
-        in
-        {
-          raw = (holds genMerge.types.raw).nodes;
-          nullOrRaw = (holds (genMerge.types.nullOr genMerge.types.raw)).nodes;
-          eitherRaw = (holds (genMerge.types.either genMerge.types.str genMerge.types.raw)).nodes;
-          takesAnySet = borrowed (_: true);
-          takesASetThatIsNoGuard = borrowed (v: !(v ? __guard));
-          takesAGuard = borrowed (v: builtins.isString v || v ? __guard);
-        };
+        builtins.mapAttrs
+          (
+            _: type:
+            let
+              t = fleet {
+                over = declares type;
+                beside = _: {
+                  us = m "us" // {
+                    tier = m "kid" // {
+                      name = "kid";
+                    };
+                  };
+                  byName.includes = [ "us/tier" ];
+                };
+                at.byName = [ "byName" ];
+              };
+            in
+            {
+              inherit (t.answers) byName h1 h2;
+              nodes = builtins.filter (i: i == "us/tier") (aspects.graphFacts t.cnf t.values).nodes;
+            }
+          )
+          {
+            text = genMerge.types.str // {
+              check = _: true;
+              merge = _: ds: (builtins.head ds).value;
+            };
+            own = lib.mkOptionType {
+              name = "str";
+              check = _: true;
+              merge = _: ds: (builtins.head ds).value;
+            };
+            # the way out: a name of its own
+            named = lib.mkOptionType {
+              name = "part";
+              check = _: true;
+              merge = _: ds: (builtins.head ds).value;
+            };
+          };
       expected =
         let
-          v = [
-            "us/good"
-            "us/tier"
-          ];
+          v = {
+            h1 = [ "us" ];
+            h2 = [ "other" ];
+            byName = "refused";
+            nodes = [ ];
+          };
         in
         {
-          raw = v;
-          nullOrRaw = v;
-          eitherRaw = v;
-          takesAnySet = v;
-          takesASetThatIsNoGuard = v;
-          takesAGuard = v;
+          text = v;
+          own = v;
+          named = v // {
+            byName = [
+              "byName"
+              "us/tier"
+            ];
+            nodes = [ "us/tier" ];
+          };
         };
+    };
+    # An `apply` may make an aspect of a text, in any declaration of the option, and of the aspect's own texts too.
+    test-an-option-with-an-apply-is-a-position =
+      let
+        made =
+          key: aspectModules:
+          builtins.filter (i: i == "us/${key}") (nodesOf { inherit aspectModules; } [ { ${key} = "text"; } ]);
+        applied = key: {
+          options.${key} = genMerge.mkOption {
+            type = genMerge.types.str;
+            apply = _: m "made" // { name = "made"; };
+          };
+        };
+      in
+      {
+        expr = {
+          alone = made "tier" [ (applied "tier") ];
+          beside = made "tier" [
+            { options.tier = genMerge.mkOption { type = genMerge.types.str; }; }
+            (applied "tier")
+          ];
+          description = made "description" [ (applied "description") ];
+        };
+        expected = {
+          alone = [ "us/tier" ];
+          beside = [ "us/tier" ];
+          description = [ "us/description" ];
+        };
+      };
+    # an aspect in a list that is not `includes` is no node
+    test-a-list-holds-no-node = {
+      expr =
+        (read (declares (genMerge.types.listOf genMerge.types.raw)) [
+          { tier = [ (m "e" // { name = "e"; }) ]; }
+        ]).nodes;
+      expected = [ "us" ];
     };
     # In a set that the type did not stamp, `description` is a key like any other.
     test-in-a-set-of-no-type-it-is-a-key = {

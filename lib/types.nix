@@ -44,9 +44,7 @@ let
     name = t.str;
     description = t.str;
   };
-  ownPlainOptions = (import ./plain-options.nix).plainIn (
-    builtins.mapAttrs (_: type: [ { inherit type; } ]) textOptions
-  );
+  ownPlainOptions = builtins.attrNames textOptions;
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
   # authority). `key` and `id_hash` are the type's computed values, and a write that differs from
@@ -2964,7 +2962,7 @@ in
     ;
   inherit moduleAccount;
   inherit ownPlainOptions;
-  plainOptions = cnf: ownPlainOptions ++ moduleAccount.plainOptions cnf;
+  plainOptions = moduleAccount.plainOptions ownPlainOptions;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.
