@@ -196,6 +196,7 @@
       extraModules = [
         ./tests-error.nix
         ./tests-error-roads.nix
+        ./tests-error-edits.nix
         ./tests-process.nix
       ];
     };

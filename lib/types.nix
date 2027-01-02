@@ -50,6 +50,9 @@ let
   # `true` here and at every reader: a nested aspect NAMED `__guard` is a set, never the tag
   # (den-hoag-04woi).
   isTypedAspect = v: builtins.isAttrs v && v ? id_hash && v ? key && (v.__guard or false) != true;
+  # Whether a namespace said of the key `k` of a typed aspect that it is data, or that nobody can tell (lib/namespace.nix
+  # `evidenceOf`): it is declared where the aspect comes from, and no edit wrote it.
+  isForeignData = v: k: (v.meta._module.args."gen-aspects finished".${k} or false) != false;
 
   # An inline element's declaring SITE (identity design §2, a raw named value: the position of its
   # `name` attribute and the name). A named attrset element is declared at
@@ -1067,7 +1070,7 @@ let
               else if builtins.isAttrs x then
                 if (x.__guard or false) == true && !(x ? fragments) then
                   # a guard below an undeclared key: checked as the aspect type checks it at that position
-                  builtins.seq (GT.checkGuardIn (
+                  builtins.seq ((GT.checkGuardIn (
                     guardVocab
                     // {
                       closedKeys = gated;
@@ -1076,7 +1079,8 @@ let
                         deep = nesting != null || builtins.length run > 1;
                       };
                     }
-                  ) (root ++ run) cnf (at run) x) x
+                  ) (root ++ run) cnf (at run) x).__refused or null
+                  ) x
                 else
                   x
               else if gated then
@@ -1170,6 +1174,11 @@ let
               inherit keyLaws;
               ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
             };
+            copyRefusal =
+              run: v:
+              undeclaredRefusal true guardVocab loc (
+                builtins.foldl' (acc: k: { ${k} = acc; }) v (prelude.reverseList run)
+              );
             # Forces every undeclared key; whether a property stands among them. A typed aspect met again inside
             # itself ends the descent, as it does in the walk, and any other value holding itself is refused as
             # `positionsOf` refuses it.
@@ -1185,6 +1194,9 @@ let
                 throw (positionsDepthRefusal loc)
               else if isTypedAspect v && builtins.elem v.id_hash seen then
                 false
+              # The law hands on an aspect that stands alone as it is, with what an edit wrote on it.
+              else if isTypedAspect v && copyRefusal run v != null then
+                throw (copyRefusal run v)
               else
                 builtins.foldl'
                   (
@@ -1281,9 +1293,12 @@ let
           __guard = true;
           # only where a plain definition that holds an undeclared key stands beside the guards, here or in a
           # carrier carried by value
-          ${if split ? open || split ? carried then "__judged" else null} = judgePlain loc (
-            split.carried or [ ] ++ split.plain or [ ]
-          );
+          ${if split ? open || split ? carried || split ? edits then "__judged" else null} =
+            if split ? edits && split.edits != [ ] then
+              editRefusal loc split.edits
+            else
+              judgePlain loc (split.carried or [ ] ++ split.plain or [ ]);
+          ${if split ? edits then "__edits" else null} = split.edits;
           fragments = map (p: p.f) built;
           meta = {
             inherit loc;
@@ -1331,10 +1346,24 @@ let
                           file = d.file or null;
                         }
                       ]
+                  )
+                  ++ (
+                    if edited.asks d.value && edited.edits d.value != [ ] then
+                      [
+                        {
+                          f = saysNothing;
+                          file = null;
+                        }
+                      ]
+                    else
+                      [ ]
                   );
                 # and its module functions with it
                 ${if d.value ? meta.moduleFunctions then "functions" else null} =
                   acc.functions or [ ] ++ d.value.meta.moduleFunctions;
+                # the edits of the guards among the definitions (lib/edited-copy.nix)
+                ${if acc ? edits || edited.asks d.value then "edits" else null} =
+                  acc.edits or [ ] ++ (if edited.asks d.value then edited.edits d.value else [ ]);
                 # A carrier carried by value that holds something to judge brings its plain definitions with it,
                 # to be judged among these under one priority. Its guard records and typed positions are no
                 # plain definition.
@@ -1685,13 +1714,16 @@ let
           # than once under one key; den-hoag-sezf Arm B).
           if isCarrierValue v then
             {
-              value = v // {
-                name = prelude.last loc;
-                meta = (v.meta or { }) // {
-                  inherit loc;
-                  file = (builtins.head defs).file or "<unknown>";
-                };
-              };
+              value =
+                v
+                // {
+                  name = prelude.last loc;
+                  meta = (v.meta or { }) // {
+                    inherit loc;
+                    file = (builtins.head defs).file or "<unknown>";
+                  };
+                }
+                // editedGuard loc v v;
             }
           else if builtins.isAttrs v && (v.__guard or false) == true then
             # Guard record (guard.nix) — guard PAYLOAD (pred/body) untouched; only tracing
@@ -1712,33 +1744,74 @@ let
                   if cnf.providerPrefix == [ ] && !(v ? meta.origin) then { } else { origin = cnf.providerPrefix; }
                 );
               body = checked.__served.value;
+              # what its firing serves, in the form of this position
+              served =
+                if checked.__served == null then
+                  null
+                else
+                  checked.__served
+                  // {
+                    placed =
+                      if
+                        checked.__served.flat or false
+                        &&
+                          builtins.removeAttrs (
+                            builtins.intersectAttrs body declaredKeys // builtins.intersectAttrs body keyLaws
+                          ) guardVocab.classKeys == { }
+                      then
+                        body
+                      else
+                        oneAt meta body;
+                  };
             in
             {
-              value = checked // {
-                name = prelude.last loc;
-                inherit meta;
-                __served =
-                  if checked.__served == null then
-                    null
-                  else
-                    checked.__served
-                    // {
-                      placed =
-                        if
-                          checked.__served.flat or false
-                          &&
-                            builtins.removeAttrs (
-                              builtins.intersectAttrs body declaredKeys // builtins.intersectAttrs body keyLaws
-                            ) guardVocab.classKeys == { }
-                        then
-                          body
-                        else
-                          oneAt meta body;
-                    };
-              };
+              value =
+                checked
+                // {
+                  name = prelude.last loc;
+                  inherit meta;
+                  __served = served;
+                }
+                // (if edited.asks v then editedGuard loc v (checked // { __served = served; }) else { });
             }
           else if isTypedAspect v then
-            { value = v; }
+            {
+              value =
+                # One that stands where it was declared is another evaluation's, whose options are not known here.
+                if (v.meta.loc or null) == loc then
+                  v
+                else if sub.nests.declAt or false then
+                  visited guardVocab loc v
+                else
+                  placedCopy (
+                    guardVocab
+                    // {
+                      # What the type refuses at an undeclared key for what it is: a function that is no module, a refusal handed on as
+                      # a value. Nothing applies a function that an edit wrote on a copy, so what a module function says there is
+                      # not seen.
+                      typeRefusal =
+                        loc: value:
+                        let
+                          says = import ./type-refusals.nix { inherit prelude; };
+                        in
+                        if isFunctorModuleDef { inherit value; } then
+                          says.functorModuleRefusal loc
+                        else if isFunctorClosureDef { inherit value; } then
+                          says.functorClosureRefusal loc
+                        else if isClosureDef { inherit value; } then
+                          says.bareClosureRefusal cnf loc
+                        else if refusalOf value != null then
+                          says.refusalRefusal refusalReachedText loc (refusalOf value)
+                        else
+                          null;
+                      # a guard that an edit wrote below the copy, checked as the aspect type checks it there
+                      guardRefusal =
+                        vocab: loc: value:
+                        (GT.checkGuardIn vocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" value).__refused
+                          or null;
+                    }
+                  ) loc v;
+            }
           else if builtins.isFunction v then
             { member = sub; }
           else if v ? _type && isSwitchedOff v && !(sub.nests.declAt or false) then
@@ -1948,6 +2021,136 @@ let
       (includeEntryCoercedAt includeSite (aspectSubmodule keyLaws cnf) stampIncludeSite)
       (includeEntryCoerced (aspectSubmodule keyLaws cnf) restampCopy)
     ];
+  # AN EDITED GUARD IS REFUSED BY WHO USES THE ASPECT, whether it holds or not (lib/edited-copy.nix): it stands for one that
+  # always holds and says nothing, and firing that one meets the refusal (`__refused`, lib/guard-term.nix `fireScopedAt`;
+  # of several definitions `__judged`, as that of a plain one beside a guard). A copy that nobody uses is not asked. `checked`: the guard as it is where nothing edited it.
+  edited = import ./edited-copy.nix;
+  editedGuardWith =
+    refuse: v: checked:
+    let
+      __edits = edited.edits v;
+      standing = if __edits == [ ] then checked else checked // GT.nothing;
+    in
+    {
+      inherit __edits;
+    }
+    // (
+      if v ? fragments then
+        {
+          __judged = if __edits != [ ] then refuse __edits else v.__judged or null;
+          fragments = if __edits == [ ] then v.fragments else [ saysNothing ];
+        }
+      else
+        {
+          __refused = if __edits == [ ] then checked.__refused or null else refuse __edits;
+          inherit (standing)
+            condition
+            body
+            __nested
+            __served
+            ;
+        }
+    );
+  # a fragment that is always there
+  saysNothing = {
+    kind = "unconditional";
+    body = { };
+    decl = { };
+  };
+  editRefusal =
+    loc:
+    edited.refusal (prelude.concatStringsSep "." loc) (
+      source: "Write what it adds as a definition beside it, `mkMerge [ ${source} { … } ]`."
+    );
+  editedGuard = loc: editedGuardWith (editRefusal loc);
+  # AN ASPECT PLACED BY ITS VALUE is the one it was, and nothing of it is merged again. What an edit wrote below it was
+  # placed by nobody: a guard there is asked for its edits as one placed here is, and an undeclared key is judged as the
+  # type judges it (`undeclaredRefusal`). Each key answers for itself, where it is read.
+  placedCopy =
+    vocab: loc: v:
+    copied (
+      if vocab.nesting != null && isFirstLevel v then vocab // { nesting = null; } else vocab
+    ) loc v
+    // (
+      if vocab.closedKeys && v ? includes then { includes = visitedIn vocab loc v.includes; } else { }
+    );
+  copied =
+    vocab: loc: v:
+    let
+      below = removeAttrs v vocab.declared;
+    in
+    if below == { } then
+      v
+    else
+      v
+      // builtins.mapAttrs (
+        k: x:
+        let
+          isTyped = isTypedAspect x;
+          # an aspect below answers for its own keys, and here for its name alone
+          refusal =
+            if isTyped && !vocab.closedKeys || isInPlace v k x || x == null && isBelowListed vocab v then
+              null
+            else
+              undeclaredRefusal true vocab loc { ${k} = if isTyped then { } else x; };
+          # the vocabulary of a position below this one
+          under = {
+            closedKeys = vocab.closedKeys && vocab.recursiveClosed && !(isBelowListed vocab v);
+            nesting =
+              if isTyped && isFirstLevel x then
+                null
+              else
+                {
+                  anchor = if vocab.nesting == null then loc else vocab.nesting.anchor;
+                  deep = isTyped || vocab.nesting != null;
+                };
+          };
+        in
+        if !(isForeignData v k) && refusal != null && ofTree vocab v then
+          throw refusal
+        else if !(builtins.isAttrs x) then
+          x
+        else if (x.__guard or false) == true then
+          # one that was never placed is checked here
+          assert
+            x ? __checked || x ? fragments || vocab.guardRefusal (vocab // under) (loc ++ [ k ]) x == null;
+          if edited.asks x then x // editedGuard (loc ++ [ k ]) x x else x
+        else if isTyped then
+          copied (vocab // under) (loc ++ [ k ]) x
+        else
+          x
+      ) below;
+  # One that stands in a list is judged by who visits it, which asks for its key first. Without a gate nobody asks an
+  # element for an undeclared key (ADR-0025 item 1).
+  visited =
+    vocab: loc: v:
+    if !vocab.closedKeys then
+      v
+    else
+      v
+      // {
+        key =
+          let
+            refusal = undeclaredRefusal true vocab loc v;
+          in
+          if refusal == null then v.key else throw refusal;
+        ${if v ? includes then "includes" else null} = visitedIn vocab loc v.includes;
+      };
+  visitedIn =
+    vocab: loc: list:
+    if builtins.isList list then
+      map (
+        e:
+        if isTypedAspect e then
+          visited vocab loc e
+        # one that is no aspect yet has no key to ask, so who looks at it asks
+        else if builtins.isAttrs e && !(e ? key) && undeclaredRefusal true vocab loc e != null then
+          throw (undeclaredRefusal true vocab loc e)
+        else
+          e
+      ) list
+    else
+      list;
   # A guard record placed at an include position is an ANONYMOUS DECLARATION, keyed at its declaration
   # address, qualified for a labelled source. It is routed through the include member that
   # receives the seed's `declAt` (gen-merge `nests.declAt`), and the guard is checked and stamped from
@@ -1973,7 +2176,9 @@ let
               ...
             }:
             {
-              config.guard = removeAttrs d.value [ "meta" ];
+              config.guard =
+                removeAttrs d.value [ "meta" ]
+                // (if edited.asks d.value then { __edits = edited.edits d.value; } else { });
               # A labelled placement tags its address with a list head. Unlabelled anchors start with a
               # string or record. Keep the foreign merge position intact when no address was supplied.
               config.site =
@@ -1995,7 +2200,19 @@ let
       );
       post =
         file: c:
-        GT.checkGuardIn vocab c.site cnf "aspect `${prelude.concatStringsSep "." c.site}`" c.guard
+        let
+          at = prelude.concatStringsSep "." c.site;
+          checked = GT.checkGuardIn vocab c.site cnf "aspect `${at}`" c.guard;
+        in
+        checked
+        // (
+          if c.guard ? __edits then
+            editedGuardWith (edited.refusal at (
+              _: "Write what it adds as an element of its own beside it, `[ (guard <condition> <body>) { … } ]`."
+            )) { inherit (c.guard) __edits; } checked
+          else
+            { }
+        )
         // {
           name = prelude.last c.site;
           meta = {
@@ -2251,6 +2468,9 @@ let
       declared =
         if declared != null then declared else nativeStructuralKeys ++ builtins.attrNames cnf.keySemantics;
       nesting = null;
+      # whether `declared` is a position's, so that it names the options of every aspect of this tree
+      typed = declared != null;
+      origin = cnf.providerPrefix;
       inherit (cnf) closedKeys recursiveClosed freeformKeys;
       classKeys = builtins.attrNames (
         prelude.filterAttrs (_: e: builtins.isAttrs e && (e.category or null) == "class") cnf.keySemantics
@@ -2288,84 +2508,196 @@ let
     + " Declared class keys: ${
        if vocab.classKeys == [ ] then "none" else builtins.concatStringsSep ", " vocab.classKeys
      }.";
+  isProperty =
+    c:
+    builtins.elem c._type [
+      "if"
+      "merge"
+      "override"
+      "order"
+    ];
+  # the values that a definition comes to, each with its priority
+  settled =
+    at: priority: c:
+    if !(builtins.isAttrs c && c ? _type && isProperty c) then
+      [
+        {
+          inherit priority;
+          value = c;
+        }
+      ]
+    else if c._type == "merge" then
+      builtins.concatMap (settled at priority) c.contents
+    else if c._type == "if" then
+      if !(builtins.isBool c.condition) then
+        throw "gen-aspects: ${at}: the condition of a `mkIf` is a ${builtins.typeOf c.condition}, not a Boolean."
+      else if c.condition then
+        settled at priority c.content
+      else
+        [ ]
+    else if c._type == "override" then
+      settled at c.priority c.content
+    else
+      settled at priority c.content;
+  # those that no other outranks
+  valuesOf =
+    at: c:
+    if builtins.isAttrs c && c ? _type && isProperty c then
+      (
+        let
+          all = settled at 100 c;
+          best = builtins.foldl' (p: x: if x.priority < p then x.priority else p) 10000 all;
+        in
+        map (x: x.value) (builtins.filter (x: x.priority == best) all)
+      )
+    else
+      [ c ];
+  # Whether the typed aspect `v` is one of the tree that `vocab` is the vocabulary of.
+  ofTree = vocab: v: mintAspectId vocab.origin v == v.id_hash;
+  # Whether the value `x` at the key `k` of a typed aspect stands where the type put it: then no edit wrote it, and the gate
+  # answered for its name where the aspect was declared, perhaps below a key that it lists.
+  isInPlace =
+    v: k: x:
+    builtins.isAttrs x && x ? meta.loc && v ? meta.loc && x.meta.loc == v.meta.loc ++ [ k ];
+  # Whether a typed aspect was declared with no key above it. A number there is the open mode's residue (ADR-0025 item 1), and
+  # stays so where the aspect is put below a key.
+  isFirstLevel = v: v ? meta.loc && builtins.length v.meta.loc == 1;
+  # Whether a typed aspect was declared below a key that the gate lists, so that no gate held there.
+  isBelowListed =
+    vocab: v:
+    v ? meta.loc
+    && v.meta.loc != [ ]
+    && builtins.any (k: builtins.elem k vocab.freeformKeys) (builtins.tail v.meta.loc);
   # The first refusal the freeform slot would throw for `v` placed at `anchor`, or null. `deep` judges
   # values (the orphan leaf, a recursive or listed descent); without it only the key NAMES are judged
   # (the closed-key gate), and no field value is forced. A guard record, a term, a refusal value, a
-  # property marker or a functor below is not entered (the carrier route's `isPlainNode`). The walk
+  # marker of this library or a functor below is not entered (the carrier route's `isPlainNode`). A property is: what
+  # survives it is judged, as the type judges it after discharge; `vocab.asWritten` leaves it out. So is an aspect carried by its value: the type read what it
+  # made and not what an edit put beside that, and `//` keeps the stamp. What an aspect of another tree declares is not known
+  # here, so nothing of it is refused (`ofTree`). The walk
   # spends the lift's depth budget, so a cyclic body ends where `liftAt` refuses it. Per field it
   # allocates no thunk: the undeclared part is `removeAttrs`, and a value is typed by a primop.
   undeclaredRefusal =
     deep: vocab: anchor: v:
-    let
-      inherit (vocab) declared;
-      # Below an undeclared key (a non-null `nesting`), a first-level scalar is already an orphan leaf,
-      # named from the declared aspect above it, as `orphanLeaf` names it.
-      shallow = vocab.nesting == null;
-      orphanAnchor = if shallow then anchor else vocab.nesting.anchor;
-      opaque =
-        c:
-        (c.__guard or false) == true
-        || (
-          (c ? _type || c ? __lifted || c ? writtenAtClassKey)
-          && (
-            if vocab.closedKeys && !vocab.recursiveClosed then
-              (import ./closed-elements.nix { inherit prelude; }).isFiredElementMarker c
-            else
-              c ? _type
+    # with declared keys alone there is nothing to judge
+    if !(builtins.isAttrs v) || removeAttrs v vocab.declared == { } then
+      null
+    else
+      let
+        inherit (vocab) declared;
+        # Below an undeclared key (a non-null `nesting`), a first-level scalar is already an orphan leaf,
+        # named from the declared aspect above it, as `orphanLeaf` names it.
+        shallow = vocab.nesting == null;
+        orphanAnchor = if shallow then anchor else vocab.nesting.anchor;
+        opaque =
+          c:
+          (c.__guard or false) == true
+          || (
+            (c ? _type || c ? __lifted || c ? writtenAtClassKey)
+            && (
+              if vocab.closedKeys && !vocab.recursiveClosed then
+                (import ./closed-elements.nix { inherit prelude; }).isFiredElementMarker c
+              else
+                c ? _type
+            )
           )
-        )
-        || c ? __functor
-        || T.isTerm c
-        || T.isRefusal c
-        || isTypedAspect c;
-      first = builtins.foldl' (acc: r: if acc == null then r else acc) null;
-      go =
-        gated: depth: run: w:
-        let
-          u = removeAttrs w declared;
-          here = "aspect `${prelude.concatStringsSep "." (anchor ++ run)}`";
-          # a slow path, entered only where some undeclared value is an attrset or the position is deep
-          each =
-            f:
-            first (
-              map (k: if builtins.isAttrs u.${k} && opaque u.${k} then null else f k u.${k}) (
-                builtins.attrNames u
-              )
-            );
-          nest =
-            g: k: c:
-            if builtins.isAttrs c then go g (depth + 1) (run ++ [ k ]) c else null;
-        in
-        if depth > GT.maxLiftDepth || u == { } then
-          null
-        else if gated && !vocab.recursiveClosed then
-          let
-            bad = builtins.attrNames (removeAttrs u vocab.freeformKeys);
-          in
-          if bad != [ ] then
-            closedGateRefusal here (builtins.head bad)
-          else if deep then
-            each (nest false)
-          else
+          || c ? __functor
+          || T.isTerm c
+          || T.isRefusal c
+          || !vocab.typed && isTypedAspect c;
+        first = builtins.foldl' (acc: r: if acc == null then r else acc) null;
+        # A typed aspect met again inside itself ends the descent, as it does in the walk over the tree.
+        enter =
+          gated: seen: depth: run: c:
+          if !(isTypedAspect c) then
+            go gated seen depth run c
+          else if removeAttrs c declared == { } || builtins.elem c.id_hash seen then
             null
-        else if !deep then
-          null
-        else if gated then
-          each (k: c: if builtins.isAttrs c then nest true k c else recursiveGateRefusal here k)
-        else if run == [ ] && shallow && !(builtins.any builtins.isAttrs (builtins.attrValues u)) then
-          null
-        else
-          each (
-            k: c:
-            if builtins.isAttrs c then
-              nest false k c
-            else if c == null || builtins.isFunction c || (run == [ ] && shallow) then
-              null
+          else
+            let
+              r = go gated (seen ++ [ c.id_hash ]) depth run c;
+            in
+            if r != null && ofTree vocab c then r else null;
+        go =
+          gated: seen: depth: run: w:
+          let
+            odd = removeAttrs w declared;
+            typed = odd != { } && isTypedAspect w;
+            listed = gated && typed && isBelowListed vocab w;
+            u =
+              if typed then
+                removeAttrs odd (
+                  # nothing was written there, and where no gate held that was allowed
+                  builtins.filter (k: isForeignData w k || listed && odd.${k} == null) (builtins.attrNames odd)
+                )
+              else
+                odd;
+            here = "aspect `${prelude.concatStringsSep "." (anchor ++ run)}`";
+            # a slow path, entered only where some undeclared value is an attrset or the position is deep
+            each =
+              f:
+              first (
+                map (
+                  k:
+                  first (
+                    map (
+                      c:
+                      if
+                        vocab ? typeRefusal
+                        && (!gated || builtins.isAttrs c)
+                        && vocab.typeRefusal (anchor ++ run ++ [ k ]) c != null
+                      then
+                        vocab.typeRefusal (anchor ++ run ++ [ k ]) c
+                      else if builtins.isAttrs c && opaque c then
+                        null
+                      else
+                        f k c
+                    ) (if vocab ? asWritten then [ u.${k} ] else valuesOf "${here}, key `${k}`" u.${k})
+                  )
+                ) (builtins.attrNames u)
+              );
+            nest =
+              g: k: c:
+              if builtins.isAttrs c then enter g seen (depth + 1) (run ++ [ k ]) c else null;
+          in
+          if depth > GT.maxLiftDepth || u == { } then
+            null
+          else if gated && !vocab.recursiveClosed then
+            let
+              unlisted = removeAttrs u vocab.freeformKeys;
+              bad = builtins.filter (k: !(typed && isInPlace w k unlisted.${k})) (builtins.attrNames unlisted);
+            in
+            if bad != [ ] then
+              closedGateRefusal here (builtins.head bad)
+            else if deep then
+              each (nest false)
             else
-              orphanLeafText vocab orphanAnchor (anchor ++ run ++ [ k ]) c
-          );
-    in
-    if builtins.isAttrs v && !(opaque v) then go vocab.closedKeys 0 [ ] v else null;
+              null
+          else if !deep then
+            null
+          else if gated then
+            each (k: c: if builtins.isAttrs c then nest (!listed) k c else recursiveGateRefusal here k)
+          else if
+            run == [ ]
+            && shallow
+            && !(vocab ? typeRefusal)
+            && !(builtins.any builtins.isAttrs (builtins.attrValues u))
+          then
+            null
+          else
+            each (
+              k: c:
+              if builtins.isAttrs c then
+                nest false k c
+              else if
+                c == null || builtins.isFunction c || (run == [ ] && shallow) || typed && isFirstLevel w
+              then
+                null
+              else
+                orphanLeafText vocab orphanAnchor (anchor ++ run ++ [ k ]) c
+            );
+      in
+      if !(opaque v) then enter vocab.closedKeys [ ] 0 [ ] v else null;
 
   # hasClassContent v : does this class VALUE carry a definition. The has-content fact `classOptions`
   # below makes representable, NAMED here so a consumer composes with it instead of re-deriving it
@@ -2561,7 +2893,7 @@ let
             # a reader that visits the element asks for its key first, and one that only counts the nodes of the tree
             # catches the refusal. Names alone are read, never a value.
             stampedKey =
-              if cnf.closedKeys && !cnf.recursiveClosed && treeLoc == null && _prefix != [ ] then
+              if cnf.closedKeys && treeLoc == null && _prefix != [ ] then
                 builtins.seq locChecked (
                   let
                     declared = builtins.attrNames args.options;
@@ -2569,6 +2901,14 @@ let
                   in
                   if undeclared == [ ] then
                     identity.rawKey config
+                  # below the recursive gate a key may be there, and what stands under it decides
+                  else if cnf.recursiveClosed then
+                    (
+                      let
+                        refusal = undeclaredRefusal true (keyVocab cnf declared) _prefix config;
+                      in
+                      if refusal == null then identity.rawKey config else throw refusal
+                    )
                   else
                     throw (
                       (import ./closed-elements.nix { inherit prelude; }).refusal { inherit declared; }
