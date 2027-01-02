@@ -4,33 +4,28 @@
 # and a guard, so a type of another author that borrows a name and holds sets is no such type. Of a type this does not
 # know nothing is supposed: its option is opened as an undeclared key is.
 let
-  names = builtins.listToAttrs (
-    map
-      (name: {
-        inherit name;
-        value = null;
-      })
-      [
-        "str"
-        "nonEmptyStr"
-        "singleLineStr"
-        "strMatching"
-        "separatedString"
-        "enum"
-        "int"
-        "float"
-        "number"
-        "bool"
-        "path"
-        "package"
-        "listOf"
-      ]
-  );
+  names = {
+    string = null;
+    str = null;
+    nonEmptyStr = null;
+    singleLineStr = null;
+    strMatching = null;
+    separatedString = null;
+    enum = null;
+    int = null;
+    float = null;
+    number = null;
+    bool = null;
+    path = null;
+    package = null;
+    listOf = null;
+  };
   isPlain =
     type:
     let
-      # the constructor's name: a type may be named otherwise, as an enumeration is by its author
-      name = type.functor.name or "";
+      # The constructor's name. A type may be named otherwise, as an enumeration is by its author, and then its functor
+      # says it.
+      name = if names ? ${type.name or ""} then type.name else type.functor.name or "";
     in
     type ? check
     && !(type.check { name = "aspect"; })

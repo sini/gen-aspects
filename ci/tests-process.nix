@@ -1066,7 +1066,7 @@
             case "$depth" in
               # The walk opens no `description` and no `name` of a typed aspect: their declared type holds no aspect.
               # Less than 185688, which opened them.
-              2) first=$thunks; [ "$first" = 178423 ] || die namespace "expected 178423 thunks" ;;
+              2) first=$thunks; [ "$first" = 178425 ] || die namespace "expected 178425 thunks" ;;
               4) step=$((thunks - first)); [ "$step" = 9118 ] || die namespace "expected 9118 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
