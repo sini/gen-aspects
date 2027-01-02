@@ -3411,8 +3411,15 @@ let
                             )
                           );
                         main = set (map (h: h.name) holders);
+                        # `holders` stand in the order of their ids, and what is written first is asked for first
+                        byName = builtins.groupBy (h: h.name) holders;
+                        inTurn =
+                          if cutting || builtins.tail holders == [ ] then
+                            holders
+                          else
+                            builtins.concatMap (name: byName.${name}) st.turn.${n};
                       in
-                      builtins.concatMap inPlace holders
+                      builtins.concatMap inPlace inTurn
                       ++ builtins.concatMap from (builtins.filter (h: !(main ? ${h.by})) inner);
                   byVisits =
                     cutting

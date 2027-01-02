@@ -1096,10 +1096,8 @@
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`). A further 10 for each aspect, and 27 for one with a guard,
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
-          # question which of them stand for whom (`partsAt`). A further 10 for each aspect, and 27 for one with a guard,
-          # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
           # `no-guard` includes the walk's question whether a typed node's `description` is a set, for the aspect and for
-          # its `ns`.
+          # its `ns`. main 45bed848 pins 28288.
           for pin in no-guard:28016 one-guard:9568 two-guards:17896 beside:11376 beside-nested:12048; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
