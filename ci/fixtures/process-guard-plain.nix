@@ -56,8 +56,13 @@ let
   nested = plain // {
     ns.nixos.m = [ "n" ];
   };
+  # an aspect with `n` aspects one below the other, taken by its value beside a guard
+  depth = builtins.fromJSON n;
+  deep = builtins.foldl' (below: _: plain // { ns = below; }) plain (builtins.genList (i: i) depth);
+  taken = arm == "taken-deep";
   definitions =
     {
+      taken-deep = [ ];
       no-guard = [ nested ];
       one-guard = [ g ];
       two-guards = [
@@ -74,7 +79,7 @@ let
       ];
     }
     .${arm};
-  names = builtins.genList (i: "a${toString i}") (builtins.fromJSON n);
+  names = if taken then [ "b" ] else builtins.genList (i: "a${toString i}") (builtins.fromJSON n);
   cnf = {
     nodeKinds = [ "host" ];
     keySemantics.nixos.category = "class";
@@ -91,6 +96,23 @@ let
           }) names
         );
       }) definitions
+      ++ (
+        if taken then
+          [
+            { aspects.a = deep; }
+            (
+              { config, ... }:
+              {
+                aspects.b = merge.mkMerge [
+                  g
+                  config.aspects.a
+                ];
+              }
+            )
+          ]
+        else
+          [ ]
+      )
     )).config.aspects;
   vertices =
     (aspects.instancesFor cnf tree

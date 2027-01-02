@@ -132,6 +132,12 @@ in
         aspect-chain = [ ];
         loc = [ "ed" ];
         tag = "edit";
+        # what its own type says of it (lib/typed-with.nix), and not what was said of the source
+        __typed = {
+          names = [ "nixos" ];
+          left = { };
+          top = true;
+        };
       };
     };
     test-a-name-that-was-written = {
@@ -435,7 +441,8 @@ in
       };
     };
     # Today's answer, and not the wanted one: beside a definition an edit of an aspect with a guard is lost, and nothing says so.
-    test-an-edit-of-a-guarded-source-is-lost-today = {
+    # main gave what the source says, without the edit
+    test-an-edit-of-a-guarded-source-is-refused = {
       expr =
         let
           ed =
@@ -444,12 +451,11 @@ in
               (aspects.guard (aspects.pred.has "host") (mark "g"))
             ] (x: x // mark "edit") (mark "w")).ed;
         in
-        marks (vocab.applyGuard { host = "h"; } ed);
-      expected = [
-        "g"
-        "u"
-        "w"
-      ];
+        builtins.tryEval (marks (vocab.applyGuard { host = "h"; } ed));
+      expected = {
+        success = false;
+        value = false;
+      };
     };
     test-nested-address = {
       expr =

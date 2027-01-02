@@ -784,12 +784,13 @@
           # for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the push-down, rather than testing
           # for a marker first, read 126 / 143 / 77 then, and reds. A definition's undeclared keys were filtered
           # by a function per key; they are now taken with one `removeAttrs`: 9 / 14 / 5 fewer per key.
+          # 3 function calls and 1 primop more per key than 132 and 73: whether the type of an aspect taken by its value put the key there.
           # 2 thunks fewer per key than 112: the binding in `kindOf`, above at guard-success-path; the key is asked twice.
           nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$nestedFamily" in
-            Lix) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6600:26816 nrPrimOpCalls:3636:14752" ;;
-            *) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6336:25344 nrPrimOpCalls:3504:14016" ;;
+            Lix) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6744:27392 nrPrimOpCalls:3684:14944" ;;
+            *) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6480:25920 nrPrimOpCalls:3552:14208" ;;
           esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
@@ -1092,9 +1093,9 @@
             case "$depth" in
               # The walk opens no `description` and no `name` of a typed aspect: their declared type holds no aspect.
               # Less than 185688, which opened them. An aspect that is placed by its value is asked whether it stands where it was
-              # declared (lib/types.nix), 96 of the step.
-              2) first=$thunks; [ "$first" = 178586 ] || die namespace "expected 178586 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9214 ] || die namespace "expected 9214 more thunks" ;;
+              # declared (lib/types.nix), 96 of the step; the rest over 178425 and 9118 is what the type says of each aspect (lib/typed-with.nix).
+              2) first=$thunks; [ "$first" = 179250 ] || die namespace "expected 179250 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9228 ] || die namespace "expected 9228 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1218,7 +1219,9 @@
           # The three shapes with a law of several definitions read one thunk less for each aspect than 17896, 11376 and
           # 12048: the binding in `kindOf`, above at guard-success-path. Those with a guard read 5, 4, 2 and 1 less for each aspect
           # than 9568, 17888, 11368 and 12040: what is asked of a body, there too.
-          for pin in no-guard:26648 one-guard:9528 two-guards:17856 beside:11352 beside-nested:12032; do
+          # `no-guard` reads 13 more for each aspect, which has one nested, than 26648: what the type says of each (lib/typed-with.nix).
+          # `taken-deep` counts the levels of one aspect that is taken beside a guard, not aspects: what an edit wrote is asked of the whole of it once.
+          for pin in no-guard:26752 one-guard:9528 two-guards:17856 beside:11352 beside-nested:12032 taken-deep:17568; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
@@ -1232,7 +1235,12 @@
             done
             d1=$((gp_16 - gp_8)) d2=$((gp_32 - gp_16))
             [ "$d1" -gt 0 ] || die guard-plain "$shape: could not measure, an aspect costs nothing"
-            [ "$d2" = $((2 * d1)) ] || die guard-plain "$shape: not linear, $d1 thunks over 8 aspects, then $d2 over 16"
+            # the walk over the levels is no exact line, so there 1.05 times it; asked at each level it reads 1.23
+            if [ "$shape" = taken-deep ]; then
+              [ $((100 * d2)) -le $((210 * d1)) ] || die guard-plain "$shape: not linear, $d1 thunks over 8 levels, then $d2 over 16"
+            else
+              [ "$d2" = $((2 * d1)) ] || die guard-plain "$shape: not linear, $d1 thunks over 8 aspects, then $d2 over 16"
+            fi
             echo "guard-plain: $shape: $d1 thunks over 8 aspects (pin $p)"
             [ "$d1" = "$p" ] || die guard-plain "$shape: moved: $d1 thunks over 8 aspects, pinned at $p"
           done
@@ -1290,7 +1298,7 @@
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`,
           # and 4 for what a declared option is set to (`option-package`, `option-endless`, and 2 for a package that aborts),
           # and 13 for a missing attribute beside a guard (`process-wrong-aspect.nix`).
-          [ "$ran" = "454" ] || die runner "expected 454 evaluations, ran $ran"
+          [ "$ran" = "457" ] || die runner "expected 457 evaluations, ran $ran"
           echo "tests-process: 67 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

@@ -1587,6 +1587,7 @@ let
             [
               "web"
               [
+                "__typed"
                 "aspect-chain"
                 "loc"
               ]
@@ -2411,5 +2412,6 @@ in
     ;
   inherit metadata;
   mounted = b.mapAttrs (name: expected: is expected actual.${name}) want;
-  size = is [ 342 1368 2736 4116 ] (map (row: b.elemAt row 1) sizes);
+  # 51 more for each aspect than 342: what its type says of it at `meta.__typed` (lib/typed-with.nix)
+  size = is [ 393 1572 3144 4728 ] (map (row: b.elemAt row 1) sizes);
 }

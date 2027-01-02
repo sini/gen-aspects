@@ -196,6 +196,7 @@ in
       "lib/schema.nix"
       "lib/supplied-class.nix"
       "lib/type-refusals.nix"
+      "lib/typed-with.nix"
       "lib/types.nix"
       "lib/walk.nix"
       "flake.nix"

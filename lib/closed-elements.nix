@@ -5,6 +5,7 @@
 { prelude }:
 let
   isWrappedElem = import ./is-wrapped-element.nix;
+  typedWith = import ./typed-with.nix;
   inherit
     (import ./class-functions.nix {
       inherit prelude;
@@ -71,12 +72,13 @@ rec {
           )
         # The names first: the judgement is asked only where one is left over.
         else if
-          removeAttrs e known != { } && GT.undeclaredRefusal false vocab [ ] (removeAttrs e known) != null
+          typedWith.undeclared known e != { }
+          && GT.undeclaredRefusal false vocab [ ] (typedWith.undeclared known e) != null
         then
           throw (
             refusal vocab "${holder}, include position ${
               prelude.concatStringsSep "." (map toString (pos ++ [ i ]))
-            }" (builtins.attrNames (removeAttrs e known))
+            }" (builtins.attrNames (typedWith.undeclared known e))
           )
         else if e ? includes then
           inside (pos ++ [ i ]) e

@@ -121,7 +121,9 @@ let
         # the fold of its module functions says it of them (`judged`: true, or the refusal; lib/module-fold.nix). A firing for one context is read where it is
         # fired. An instance of the relation is fired also for what it leads to, by who reads any other instance, so it hands
         # the question on, and the relation asks it in the one place where it gives an entry out (lib/instance.nix `vertices`).
-        assert args ? instance || !(g ? __judgeOnFire) || g.__judged == null;
+        # An edited one is refused wherever it is fired: its edit took the place of what it says (lib/types.nix `editedGuardWith`).
+        assert
+          args ? instance || !(g ? __judgeOnFire || g.__edits or [ ] != [ ]) || g.__judged or null == null;
         if g ? fragments then
           let
             loc = g.meta.loc or [ "<guard-carrier>" ];
@@ -269,6 +271,7 @@ let
               ${if v ? meta then "meta" else null} = removeAttrs v.meta [
                 "loc"
                 "aspect-chain"
+                "__typed"
                 "sighting"
               ];
             };

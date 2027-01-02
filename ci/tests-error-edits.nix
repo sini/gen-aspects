@@ -37,4 +37,30 @@ in
       expectedError.msg = "^gen-aspects: aspect `b\\.includes\\..*`: it is an edited guard, and its `X` would be lost\\. Write what it adds as an element of its own beside it, `\\[ \\(guard <condition> <body>\\) \\{ … \\} \\]`\\.$";
     };
   };
+  # An edited guard below an undeclared key of a body, and an aspect whose `meta` was taken away.
+  flake.testsError.what-a-type-says-of-an-aspect = {
+    test-below-a-key-of-a-body = {
+      expr =
+        (f.tree {
+          a = f.sources.lone;
+          b = a: [ (f.on { kid = f.edits.misspelt-class a.a; }) ];
+        }).said;
+      expectedError.msg = exactly (lost "b.kid" "`X`" + beside "config.aspects.a");
+    };
+    test-without-its-meta = {
+      expr =
+        (f.tree {
+          a = [
+            ({ lib, ... }: {
+              options.ports.http = args.genMerge.mkOption {
+                type = args.genMerge.types.int;
+                default = 80;
+              };
+            })
+          ];
+          b = a: [ (removeAttrs a.a [ "meta" ]) ];
+        }).values.b.ports;
+      expectedError.msg = "^gen-aspects: aspect `b`: orphan leaf at `b\\.ports\\.http` .* Its `meta` was taken away, for example with `removeAttrs`, and with it what this aspect declares itself\\. Keep `meta`, or declare the key for every aspect\\.$";
+    };
+  };
 }

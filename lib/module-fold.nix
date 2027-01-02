@@ -1255,6 +1255,7 @@ let
               removeAttrs x [
                 "loc"
                 "aspect-chain"
+                "__typed"
                 "_module"
               ]
             else if k == "meta" then
@@ -1265,6 +1266,7 @@ let
                     config.meta = removeAttrs x [
                       "loc"
                       "aspect-chain"
+                      "__typed"
                       "_module"
                     ];
                   }

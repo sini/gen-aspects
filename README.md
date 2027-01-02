@@ -601,9 +601,14 @@ a list, and an element of a copy's list, are refused by who visits them; with no
 not seen, in a copy or written in place. A module function that an edit writes at an undeclared key is applied by nobody,
 so a misspelling in it is not seen. An aspect that is taken as it is says nothing new,
 wherever it is put: one from below a key that `freeformKeys` lists keeps its nested aspects, and only what an edit adds is
-asked for. An aspect of another tree keeps what its own options say: nothing of it is refused here,
-and so a misspelling in an edit of it is not seen. That holds for an aspect of a namespace that is put among `aspects`, also
-where the namespace is this flake's own; put in the namespace itself it is judged.
+asked for. Each aspect says at `meta.__typed` with which options it was typed, those of a module of its own included, and what its
+type left at other keys. So an option that only it declares, or only the tree or the namespace that it comes from, stays one here,
+and a misspelling in an edit of it is refused as in any other. An aspect whose `meta` was taken away, `removeAttrs config.aspects.a [ "meta" ]`,
+is judged by the options of this tree alone, and the refusal says so. One that was made by a gen-aspects without `meta.__typed` is
+served, and an edit of it is not seen.
+
+An edited guard that is put at an undeclared key inside another guard, or beside one, is refused to who uses the aspect above it,
+since nothing below a guard is an aspect of its own. A package that an edit puts at a listed key of a copy in a list stays there.
 
 Beside other definitions of a second name, `aspects.b = config.aspects.a;` adds what `a` says to `b`, whose place, `key` and
 generated `name` and `description` stay its own. Alone it stays a reference to `a`. An edit of a plain `a` adds what the edit
@@ -750,7 +755,8 @@ aspects = gen-aspects.lib;
   A row rejects sources that name an aspect of the tree or an instance that the receiver reaches.
   Reading the whole `vertices` map also checks sources that name instances reached only by peers.
   Fleet fields such as `reaches`, `nestedAt` and `vertices` walk all receivers, even when followed
-  by a lookup. Beside an aspect that is refused they are served, and its vertex too, but for its `entry`:
+  by a lookup. Where a guard is among the definitions of an aspect that is refused they are served, and its vertex too, but for its
+  `entry`; a mistake in an aspect without a guard, or in a copy of one, is refused to who reads them, as it is to who reads the aspect.
   `formals`, `scope` and `parts` say what the aspect was applied to, not that it is right, so read
   `entry` before you act on them. Asking for an element id can require peers to establish the copy number. Exact open
   evidence can depend on another receiver reaching the same holder. Fleet reads can also check
