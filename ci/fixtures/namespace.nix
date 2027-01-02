@@ -1563,8 +1563,11 @@ let
         advice-function =
           is
             [
-              [ "web" ]
-              1
+              [
+                "web"
+                "web/extra"
+              ]
+              0
             ]
             (
               let

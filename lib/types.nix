@@ -701,8 +701,9 @@ let
     );
 
   # Palmer's flat type. One type, dispatch in merge, no recursive type construction.
-  # A union (above) over its two nesting members: the plain aspect submodule, and the element that
-  # coerces a function definition among several to `{ includes = [ f ]; }`.
+  # A union (above) over its one nesting member, the plain aspect submodule. A module function is a definition of its
+  # aspect, as a module is one of a submodule: alone or among several it is applied in the aspect's own fold, so the
+  # aspect's modules run once and the function reads the aspect as all its definitions make it.
   #
   # `nesting` is the position's relation to its nearest DECLARATION SITE, carried by the type rather
   # than read off the path (den-hoag-nwshf). `null`: the position is itself declared, which is every
@@ -718,26 +719,11 @@ let
     let
       sub = aspectSubmoduleAt keyLaws cnf nesting;
     in
-    aspectTypeOver keyLaws cnf nesting [
-      sub
-      (entryCoerced sub (
-        d:
-        if builtins.isFunction d.value then
-          d
-          // {
-            value = {
-              includes = [ d.value ];
-            };
-          }
-        else
-          d
-      ))
-    ];
+    aspectTypeOver keyLaws cnf nesting [ sub ];
   aspectTypeOver =
     keyLaws: cnf: nesting: alternatives:
     let
       sub = builtins.elemAt alternatives 0;
-      coerced = builtins.elemAt alternatives 1;
       isModuleFn = mkIsModuleFn cnf;
       # Arm B (witness 2, den-hoag-sezf §2): a def at a multi-def key is guard-shaped as a guard
       # RECORD (guard.nix, `__guard`). A CONTEXT CLOSURE (a function that is not a module fn) is
@@ -809,11 +795,9 @@ let
               else
                 orphanLeaf loc d.value;
           };
-      # A module function among guard-shaped siblings keeps today's `includes` coercion (F4(b): guard
-      # functions join the carrier, module functions do not), and is applied once, in this evaluation,
-      # as `coerced` applies it beside a plain second definition: each in its own element of the
-      # carrier's `includes`, so its tables are that element's and the root reaches them (S1;
-      # den-hoag-cgobz). A plain definition contributes its POSITIONS (`positionsOf`, den-hoag-3849t):
+      # A module function among guard-shaped siblings is applied where the definitions that fired are folded
+      # (`moduleFunctions`, below), never in this evaluation, where no guard has fired: it has no position here.
+      # A plain definition contributes its POSITIONS (`positionsOf`, den-hoag-3849t):
       # the `includes` list at each of its aspect positions, and a module function at a nested key in
       # the same coercion, one level down. A guard record contributes nothing here.
       carrierCoerced =
@@ -823,9 +807,7 @@ let
           d
           // {
             value =
-              if builtins.isFunction d.value then
-                { includes = [ d.value ]; }
-              else if isGuardRecordDef d || !(builtins.isAttrs d.value) || isDrv d.value then
+              if isGuardRecordDef d || !(builtins.isAttrs d.value) || isDrv d.value then
                 { }
               else
                 positionsOf loc 0 loc d.value;
@@ -874,6 +856,104 @@ let
           "order"
         ];
       isMergeV = v: builtins.isAttrs v && (v._type or null) == "merge";
+      # Where an aspect module may write, the firing folds the definitions with the aspect's own type (lib/guard.nix
+      # `foldedIn`), which takes a module function at a nested key as the definition it is, so it stays where it was
+      # written. Elsewhere the firing keeps its own law, which applies no function, and it is coerced.
+      foldsFunctions = guardVocab.modules.active or false;
+      # Whether a module function stands below `v` at a nested key, which the fold is to take. A value that holds itself is
+      # refused by name where its positions are read (`posVal`), which spends the same depth.
+      holdsFunction =
+        declared: depth: v:
+        if builtins.isFunction v then
+          true
+        else if depth > identityDepth then
+          false
+        else if isContentV v then
+          holdsFunction declared (depth + 1) v.content
+        else if isMergeV v then
+          builtins.any (holdsFunction declared (depth + 1)) v.contents
+        else
+          isPlainNode v
+          && (
+            let
+              below = removeAttrs v declared;
+            in
+            below != { } && builtins.any (holdsFunction declared (depth + 1)) (builtins.attrValues below)
+          );
+      isForFold =
+        { value, ... }:
+        builtins.isFunction value
+        ||
+          foldsFunctions
+          && builtins.isAttrs value
+          && (value.__guard or false) != true
+          && !(isDrv value)
+          && holdsFunction guardVocab.declared 0 value;
+      # WHAT STANDS FOR THE MODULE FUNCTIONS IN THE CARRIER AS IT IS DECLARED. gen-rules registers a closure in a function's
+      # result with the aspect the function is applied in, and reads the carrier's typed elements to find it. So each
+      # function has an element here, applied by itself with no guard fired. It is content of nobody: the fragment that
+      # holds them is switched off, and the firing takes the functions themselves. So what such a closure reads of `config`
+      # is no instance's, and is refused; where the closures themselves depend on it, none is registered.
+      standingFor =
+        loc: defs:
+        let
+          applied =
+            at: d:
+            builtins.mapAttrs
+              (
+                _: v:
+                let
+                  r = builtins.tryEval v;
+                in
+                if r.success then r.value else { }
+              )
+              (merge.evalModuleTree { prefix = at; } (
+                sub.getSubModules
+                ++ [
+                  {
+                    _file = d.file or "<unknown-file>";
+                    config._module.args.name = prelude.last at;
+                    imports = [
+                      (moduleAccount.applied {
+                        visible = builtins.mapAttrs (
+                          k: v:
+                          if k == "name" then
+                            v
+                          else
+                            throw "gen-aspects: aspect `${prelude.concatStringsSep "." at}`: a function at a class key or in the list that a module function of this aspect returns reads `config.${k}`. The aspect has definitions with a guard, and the closure is registered before any of them fires, so it would read a value that is no instance's. Write that function in a definition of its own, or read the value in the module function's own content."
+                        );
+                        returned = v: v;
+                      } d.value)
+                    ];
+                  }
+                ]
+              )).config;
+          standing =
+            at: d:
+            let
+              v = d.value;
+            in
+            if builtins.isFunction v then
+              [ (applied at d) ]
+            else if !foldsFunctions then
+              [ ]
+            else if isContentV v then
+              standing at (d // { value = v.content; })
+            else if isMergeV v then
+              builtins.concatMap (value: standing at (d // { inherit value; })) v.contents
+            else if isPlainNode v then
+              builtins.concatMap (k: standing (at ++ [ k ]) (d // { value = v.${k}; })) (
+                builtins.attrNames (removeAttrs v guardVocab.declared)
+              )
+            else
+              [ ];
+        in
+        {
+          kind = "unconditional";
+          coerced = true;
+          ofFunctions = true;
+          body = merge.mkIf false { includes = builtins.concatMap (standing loc) defs; };
+        };
       # a nested value's positions: a module function is coerced, a property is projected through
       # keeping its wrapper, a plain node recurses, and anything else has none. Every call spends one
       # unit of `identityDepth`, property wrappers included (a wrapper holding itself is a cycle with no
@@ -882,6 +962,8 @@ let
         root: depth: loc: x:
         if depth > identityDepth then
           throw (positionsDepthRefusal root)
+        else if foldsFunctions && builtins.isFunction x then
+          { }
         else if isCoercible x then
           { includes = [ x ]; }
         else if isContentV x then
@@ -966,6 +1048,8 @@ let
                   refused ((import ./type-refusals.nix { inherit prelude; }).functorClosureRefusal (root ++ run))
                 else if isClosureDef { value = x; } then
                   refused ((import ./type-refusals.nix { inherit prelude; }).bareClosureRefusal cnf (root ++ run))
+                else if foldsFunctions then
+                  x
                 else
                   # a module function is a position (`posVal`)
                   { }
@@ -1033,9 +1117,17 @@ let
                 orEmpty
                 mintAspectId
                 ;
+              # A module function is judged where it is applied, so the definitions beside it are judged without it.
               leaf =
                 loc: defs:
-                if builtins.any (d: builtins.isAttrs d.value) defs then
+                if builtins.any (d: builtins.isFunction d.value) defs then
+                  (
+                    let
+                      others = builtins.filter (d: !(builtins.isFunction d.value)) defs;
+                    in
+                    if others == [ ] then { } else judged loc others
+                  )
+                else if builtins.any (d: builtins.isAttrs d.value) defs then
                   merge.types.anything.merge loc defs
                 else
                   merge.mergeDefaultOption loc defs;
@@ -1064,6 +1156,11 @@ let
                 )
               else
                 false;
+            judged = judgedLaw {
+              inherit (guardVocab) classKeys declared;
+              inherit keyLaws;
+              ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
+            };
             # Forces every undeclared key; whether a property stands among them. A typed aspect met again inside
             # itself ends the descent, as it does in the walk, and any other value holding itself is refused as
             # `positionsOf` refuses it.
@@ -1099,21 +1196,14 @@ let
             null
           else
             builtins.seq (enter [ ] [ ] (
-              judgedLaw
-                {
-                  inherit (guardVocab) classKeys declared;
-                  inherit keyLaws;
-                  ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
-                }
-                loc
-                (
-                  prelude.reverseList (
-                    map (p: {
-                      file = if p.file == null then "<unknown>" else p.file;
-                      value = p.f.body;
-                    }) open
-                  )
+              judged loc (
+                prelude.reverseList (
+                  map (p: {
+                    file = if p.file == null then "<unknown>" else p.file;
+                    value = p.f.body;
+                  }) open
                 )
+              )
             )) null;
       # The position its module functions are applied at declares `includes` alone, typed as every
       # aspect's is, and imports no aspect module, so the coerced definitions are the list's only
@@ -1165,9 +1255,11 @@ let
             mkGuardCarrier (m: m.mergeDefs.threaded ev loc) loc defs;
         };
       };
-      # Each definition becomes a fragment, in order. The typed positions of every module function and
-      # plain definition form ONE unconditional `coerced` fragment, placed at the first definition that
-      # is not a guard record, and only when there is a position; each plain definition also keeps its
+      # Each definition becomes a fragment, in order. The module functions are one unconditional fragment that says
+      # nothing (`standingFor`): a function is a definition that always holds, so the aspect is there whichever guard
+      # fires. The typed positions of the plain definitions form ONE
+      # unconditional `coerced` fragment, placed at the first definition that is not a guard record, and only
+      # when there is a position; each plain definition also keeps its
       # remainder as an unconditional fragment, minted over the definition as written (`decl`). A carrier
       # carried by value splices its own fragments.
       mkGuardCarrier =
@@ -1192,7 +1284,14 @@ let
             inherit (guardVocab) classKeys;
             inherit keyLaws;
             # the vocabulary of the position, with the type's account of its modules
-            vocab = guardVocab;
+            vocab =
+              if split ? functions then
+                guardVocab // { modules = moduleAccount.withFunctions cnf guardVocab split.functions; }
+              else
+                guardVocab;
+            # The module functions among the definitions, as written. The firing mounts them in the aspect's fold beside its
+            # modules (lib/module-fold.nix), so each reads the aspect as one instance has it, guards that fired included.
+            ${if split ? functions then "moduleFunctions" else null} = split.functions;
             # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
             ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
             # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
@@ -1224,6 +1323,9 @@ let
                         }
                       ]
                   );
+                # and its module functions with it
+                ${if d.value ? meta.moduleFunctions then "functions" else null} =
+                  acc.functions or [ ] ++ d.value.meta.moduleFunctions;
                 # A carrier carried by value that holds something to judge brings its plain definitions with it,
                 # to be judged among these under one priority. Its guard records and typed positions are no
                 # plain definition.
@@ -1259,6 +1361,7 @@ let
               // {
                 # the definitions that are no guard, as `judgePlain` reads them; absent until there is one
                 plain = acc.plain or [ ] ++ part;
+                ${if builtins.isFunction d.value then "functions" else null} = acc.functions or [ ] ++ [ d ];
                 # one of them holds an undeclared key, so there is something to judge
                 ${
                   if
@@ -1276,17 +1379,25 @@ let
                 fs =
                   acc.fs
                   ++ (
+                    if !(acc ? plain) && builtins.any isForFold defs then
+                      [
+                        {
+                          f = standingFor loc defs;
+                          file = null;
+                        }
+                      ]
+                    else
+                      [ ]
+                  )
+                  ++ (
                     if
                       acc ? plain
                       || !(builtins.any (
                         d:
-                        builtins.isFunction d.value
-                        || (
-                          !(isGuardRecordDef d)
-                          && builtins.isAttrs d.value
-                          && !(isDrv d.value)
-                          && positionsOf loc 0 loc d.value != { }
-                        )
+                        !(isGuardRecordDef d)
+                        && builtins.isAttrs d.value
+                        && !(isDrv d.value)
+                        && positionsOf loc 0 loc d.value != { }
                       ) defs)
                     then
                       [ ]
@@ -1296,9 +1407,8 @@ let
                           f = {
                             kind = "unconditional";
                             coerced = true;
-                            # identity: a typed fragment of plain definitions alone repeats what their `decl`s mint, so
-                            # only one holding a module function's element is opaque
-                            ofFunctions = builtins.any (d: builtins.isFunction d.value) defs;
+                            # identity: it repeats what the definitions' `decl`s mint; only one of functions is opaque
+                            ofFunctions = false;
                             body = positionsData (fold (carrierCoerced loc) defs);
                           };
                           file = null;
@@ -1358,7 +1468,7 @@ let
           else if builtins.any isGuardRecordDef defs then
             { member = carrierType; }
           else
-            { member = coerced; }
+            { member = sub; }
         else
           let
             v = (builtins.head defs).value;
@@ -1496,21 +1606,7 @@ let
     let
       sub = includeEntryCoerced (aspectSubmodule keyLaws cnf) stampUnnamed;
     in
-    merge.either (aspectTypeOver keyLaws cnf null [
-      sub
-      (entryCoerced sub (
-        d:
-        if builtins.isFunction d.value then
-          d
-          // {
-            value = {
-              includes = [ d.value ];
-            };
-          }
-        else
-          d
-      ))
-    ]) (aspectSubmodule keyLaws cnf);
+    merge.either (aspectTypeOver keyLaws cnf null [ sub ]) (aspectSubmodule keyLaws cnf);
 
   # Closed-key typo-gate (design decision 2, opt-in). With `cnf.closedKeys` on, an UNDECLARED aspect key
   # (declared class/channel/facet/structural keys are handled by the submodule `options` and never reach

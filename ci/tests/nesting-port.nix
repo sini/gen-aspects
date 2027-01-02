@@ -101,7 +101,7 @@ in
   };
 
   # Item 2: a union states its member choice once. `aspectType` picks the plain submodule for one
-  # attrset, the coercing member for several, and no member for a guard fn; `gatedFreeformKey` picks
+  # attrset and for several definitions alike, and no member for a guard fn; `gatedFreeformKey` picks
   # by the key (`loc`), so one definition gives a member at a listed key and none elsewhere;
   # `includesElem` reads a bare module through its own member and passes a keyRef through.
   flake.tests.nesting-port.test-each-union-chooses-its-member = {
@@ -131,8 +131,7 @@ in
             )
           )
         );
-        # The coercing member reads a function among several as `{ includes = [ f ]; }` in its
-        # tree's entry, where the plain member reads it as a module.
+        # A function among several is read as a module, as it is alone.
         atMultiEntry =
           let
             f =
@@ -141,7 +140,7 @@ in
             m = at.choose [ "a" ] (def { } ++ def f);
           in
           {
-            coercing = builtins.attrNames ((m.nests.entry (builtins.head (def f))).config or { });
+            several = builtins.attrNames ((m.nests.entry (builtins.head (def f))).config or { });
             plain = builtins.attrNames ((sub.nests.entry (builtins.head (def f))).config or { });
           };
         atGuardFn = member (at.choose [ "a" ] (def guardFn));
@@ -169,7 +168,7 @@ in
         nesting = true;
       };
       atMultiEntry = {
-        coercing = [ "includes" ];
+        several = [ ];
         plain = [ ];
       };
       atGuardFn = null;

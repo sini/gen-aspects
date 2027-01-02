@@ -4039,6 +4039,100 @@ in
             exactly "gen-aspects.instancesFor: aspect `y`: every definition of it is a function of a coordinate this scope does not bind, so each is applied for the entities below it, and a module mounted into every aspect (`cnf.aspectModules`, a keySemantics facet's `module`, or the schema's definitions module) writes content into the aspect itself. That content reaches no definition's instance and would be dropped; write it as a definition of the aspect instead. For `includes`, write the list in a definition at this scope or in an aspect listed by the descendant."
           );
     };
+  # A module function beside a guard (lib/module-fold.nix `reader`, lib/types.nix `standingFor`): what it can't be told.
+  flake.testsError.module-functions-beside-a-guard =
+    let
+      cnf.keySemantics.nixos.category = "class";
+      vocab = aspects.mkGuardVocab cnf;
+      has = aspects.guard (aspects.pred.has "host");
+      carrier =
+        defs:
+        (mkSchemaEval {
+          inherit (cnf) keySemantics;
+          modules = map (x: { config.aspects = { inherit x; }; }) ([ (has { description = "G"; }) ] ++ defs);
+        }).config.aspects.x;
+      fired = defs: vocab.applyGuard { host = "h"; } (carrier defs);
+      content =
+        path:
+        exactly "gen-aspects: aspect `x`: a module function of this aspect reads the content of `${path}`, an aspect that carries a guard of its own. That guard fires on its own, so its content is not known where the function is applied. Read it from a context function, or give `${path}` a definition without a guard.";
+      reads = f: [
+        { sub = has { description = "S"; }; }
+        ({ config, ... }: { includes = [ { description = f config; } ]; })
+      ];
+      entity = n: genIdentity.hashIdentity "entity" [ "name" ] (_: n);
+      t = (genAlgebra.term genIdentity.hashIdentity).term;
+    in
+    {
+      test-the-content-of-a-guarded-nested-aspect =
+        thrown (builtins.head (fired (reads (c: c.sub.description))).includes).description
+          (content "sub");
+      test-or-does-not-read-it-as-absent =
+        thrown (builtins.head (fired (reads (c: c.sub.description or "none"))).includes).description
+          (content "sub");
+      # the element that holds the closures of a function's result is applied with no guard fired
+      test-a-closure-in-the-result-asks =
+        thrown
+          (builtins.head
+            (builtins.head
+              (builtins.head (
+                builtins.filter (f: f.ofFunctions or false)
+                  (carrier [ ({ config, ... }: { includes = [ { description = config.description; } ]; }) ]).fragments
+              )).body.content.includes
+            ).includes
+          ).description
+          (
+            exactly "gen-aspects: aspect `x`: a function at a class key or in the list that a module function of this aspect returns reads `config.description`. The aspect has definitions with a guard, and the closure is registered before any of them fires, so it would read a value that is no instance's. Write that function in a definition of its own, or read the value in the module function's own content."
+          );
+      # two users who differ, and a function at the host that asks
+      test-what-differs-between-two-users =
+        let
+          values =
+            (mkSchemaEval {
+              inherit (cnf) keySemantics;
+              modules = [
+                {
+                  config.aspects.x = aspects.guard (aspects.pred.has "user") {
+                    description = t.concat [
+                      (t.lit "for ")
+                      (t.readCtx "user" [ ])
+                    ];
+                  };
+                }
+                { config.aspects.x = { config, ... }: { nixos.marks = [ config.description ]; }; }
+              ];
+            }).config.aspects;
+          at = parent: key: n: {
+            inherit parent key;
+            identity = entity n;
+            marked = false;
+            bindings = { };
+          };
+          r =
+            aspects.instancesFor cnf values
+              {
+                suppliers = {
+                  ${entity "h1"}.host = "h1";
+                  ${entity "u1"}.user = "u1";
+                  ${entity "u2"}.user = "u2";
+                };
+                containment = {
+                  h1 = at null "host" "h1";
+                  u1 = at "h1" "user" "u1";
+                  u2 = at "h1" "user" "u2";
+                };
+                cuts = { };
+              }
+              {
+                a = {
+                  members = [ "x" ];
+                  sources.host = entity "h1";
+                };
+              };
+        in
+        thrown (map (i: r.vertices.${i}.entry.nixos or null) r.reaches.a.x) (
+          exactly "gen-aspects: aspect `x`: a module function of this aspect, or a module mounted into every aspect would write one thing at `nixos' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity."
+        );
+    };
   # The set derived from the suppliers (ci/tests/supplied-names.nix): what each refusal names.
   flake.testsError.supplied-names =
     let

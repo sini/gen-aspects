@@ -16,6 +16,44 @@ let
 
   # ── what the modules can write, read from their keys ──
   isFunctionModule = m: builtins.isFunction m || builtins.isAttrs m && m ? __functor;
+  # The module function `f` as it is mounted for an aspect: `visible` is what it reads of its aspect, `returned` what becomes
+  # of each set of definitions it returns. The loader hands a function on as an import of its own (gen-rules), so what it
+  # imports in place is taken alike.
+  applied =
+    { visible, returned }:
+    let
+      result =
+        m:
+        if isFunctionModule m then
+          reading m
+        else if !(builtins.isAttrs m) then
+          m
+        else if m ? config || m ? options || m ? imports then
+          m
+          // {
+            ${if m ? config then "config" else null} = returned m.config;
+            ${if m ? imports then "imports" else null} = map result m.imports;
+          }
+        else
+          returned m;
+      reading = f: {
+        __functionArgs = prelude.functionArgs f;
+        __functor =
+          _: args:
+          result (
+            f (
+              args
+              // builtins.mapAttrs (_: visible) (
+                builtins.intersectAttrs {
+                  config = null;
+                  aspect = null;
+                } args
+              )
+            )
+          );
+      };
+    in
+    reading;
   inert =
     classKeys: m:
     builtins.isAttrs m
@@ -91,8 +129,41 @@ let
   # `includes` or a nested key, so that the places of an aspect's list are known only once it is folded; and the aspect
   # type at a position. Built once per `cnf`. null where no module can write, unless that is for the schema to say,
   # which is not read before an aspect is.
-  of =
-    cnf0:
+  of = cnf: make false cnf;
+  # The account of an aspect among whose definitions beside a guard are module functions (`functions`, `{ file; value; }`):
+  # they may write as a module may, and ask as one. They are no modules of the aspects in its list, so they stand in
+  # its record beside the account (lib/types.nix `mkGuardCarrier`).
+  withFunctions =
+    cnf: vocab: functions:
+    let
+      base = if vocab.modules == null then make true cnf else vocab.modules;
+      keys = keysOf vocab.declared (map (d: d.value) functions);
+    in
+    base
+    // {
+      active = true;
+      listens = true;
+      writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
+      places = !keys.success || keys.value.places || base.places;
+    };
+  # every key that the modules `all` write or declare, and whether one is `includes` or a nested key, beside the `names` that
+  # an aspect has without them
+  keysOf =
+    names: all:
+    builtins.tryEval (
+      let
+        modules = builtins.concatMap spread all;
+        declared = builtins.concatMap (m: builtins.attrNames (m.options or { })) modules;
+        touched = builtins.concatMap writtenBy modules ++ declared;
+        known = names ++ [ "_module" ] ++ declared;
+      in
+      builtins.deepSeq touched {
+        inherit touched;
+        places = builtins.any (k: k == "includes" || !(builtins.elem k known)) touched;
+      }
+    );
+  make =
+    always: cnf0:
     let
       cnf = cnf0 // {
         __modules = self;
@@ -107,19 +178,7 @@ let
         ++ map (e: e.module) (builtins.filter (e: (e.category or null) == "facet" && e ? module) entries);
       ownInert = builtins.all (inert classKeys) own;
       all = own ++ prelude.optional (cnf.schemaDefs != null) cnf.schemaDefs.module;
-      # every key that a module writes or declares
-      keys = builtins.tryEval (
-        let
-          modules = builtins.concatMap spread all;
-          declared = builtins.concatMap (m: builtins.attrNames (m.options or { })) modules;
-          touched = builtins.concatMap writtenBy modules ++ declared;
-          known = structural ++ builtins.attrNames cnf.keySemantics ++ [ "_module" ] ++ declared;
-        in
-        builtins.deepSeq touched {
-          inherit touched;
-          places = builtins.any (k: k == "includes" || !(builtins.elem k known)) touched;
-        }
-      );
+      keys = keysOf (structural ++ builtins.attrNames cnf.keySemantics) all;
       element = aspectSubmoduleAt laws cnf null;
       self = if ownInert && cnf0.schemaDefs == null then null else account;
       account = {
@@ -149,11 +208,16 @@ let
             aspectSubmoduleAt laws (cnf // { inherit (vocab) closedKeys; }) vocab.nesting;
       };
     in
-    self;
+    if always then account else self;
 in
 {
   # `hasClassContent` for the fold (lib/module-fold.nix), which is handed this record
-  inherit of hasClassContent;
+  inherit
+    of
+    withFunctions
+    applied
+    hasClassContent
+    ;
   # The account a record carries, null where none of its modules can write anything. A function written at a class key is
   # a part of its aspect, so no module is for it.
   accountOf =

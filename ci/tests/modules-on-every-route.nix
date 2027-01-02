@@ -281,6 +281,23 @@ let
     desk = has "d" (p // { defs.x = defs; });
     pen = has "p0" (p // { defs.x = defs; });
   };
+  fn = { lib, ... }: m "f";
+  # the marks at the desk, of a plain aspect too, which is no instance
+  held = p: if (treeOf p).values.x.__guard or false then has "d" p else twin' "T" p;
+  besideFunctions = {
+    alone = [ ];
+    plain = [ (m "b") ];
+    guard = [ (on (m "b")) ];
+    desk = [ (perDesk (m "b")) ];
+    pen = [ (perPen (m "b")) ];
+    function = [ ({ config, ... }: m "b") ];
+    offGuard = [ (off (m "b")) ];
+    three = [
+      (m "p")
+      (on (m "b"))
+    ];
+    listed = [ (on { includes = [ (m "b") ]; }) ];
+  };
   reads = { config, ... }: { T.marks = [ "am ${config.description}" ]; };
   reads' = { name, config, ... }: { T.marks = mkIf (name == "a") [ "am ${config.description}" ]; };
 in
@@ -2418,21 +2435,407 @@ in
         "u"
       ];
     };
-    # A function of the module arguments beside a guard is a child of the aspect, with the modules in both, and it reads
-    # its own keys: what it gives today.
-    test-a-module-function-beside-a-guard = {
-      expr = has "d" {
-        modules = [ class ];
-        defs.x = [
-          ({ config, ... }: { T.marks = [ "f ${builtins.substring 0 6 config.description}" ]; })
-          (on { description = "B"; })
+    # ── a module function is a definition of its aspect ──
+    # Whatever stands beside it, the modules run once. RED (gen-aspects c370f812): the function was an element of the
+    # list with the modules in it, so each row but `alone` held "am" once more.
+    test-a-module-function-beside-every-kind = {
+      expr = builtins.mapAttrs (
+        _: defs:
+        held {
+          modules = [ class ];
+          defs.x = defs ++ [ fn ];
+        }
+      ) besideFunctions;
+      expected = {
+        alone = [
+          "am"
+          "f"
+        ];
+        plain = [
+          "am"
+          "b"
+          "f"
+        ];
+        guard = [
+          "am"
+          "b"
+          "f"
+        ];
+        desk = [
+          "am"
+          "b"
+          "f"
+        ];
+        pen = [
+          "am"
+          "b"
+          "b"
+          "f"
+        ];
+        function = [
+          "am"
+          "b"
+          "f"
+        ];
+        offGuard = [
+          "am"
+          "f"
+        ];
+        three = [
+          "am"
+          "b"
+          "f"
+          "p"
+        ];
+        listed = [
+          "am"
+          "am"
+          "b"
+          "f"
         ];
       };
+    };
+    # A module with a `key`, and one at a path, is one module however often it is mounted; two without a key are two.
+    test-a-module-function-and-a-module-mounted-twice =
+      let
+        keyed = class // {
+          key = "K";
+        };
+        atPath = builtins.toFile "m.nix" ''{ T.marks = [ "am" ]; }'';
+        unkeyed = class;
+        rows =
+          module:
+          builtins.mapAttrs (
+            _: defs:
+            builtins.length (
+              builtins.filter (x: x == "am") (held {
+                modules = [
+                  module
+                  module
+                ];
+                defs.x = defs ++ [ fn ];
+              })
+            )
+          ) { inherit (besideFunctions) plain guard desk; };
+        all = n: {
+          plain = n;
+          guard = n;
+          desk = n;
+        };
+      in
+      {
+        expr = {
+          keyed = rows keyed;
+          atPath = rows atPath;
+          unkeyed = rows unkeyed;
+        };
+        expected = {
+          keyed = all 1;
+          atPath = all 1;
+          unkeyed = all 2;
+        };
+      };
+    # It reads its aspect as all the definitions make it, those that fired included. RED (gen-aspects c370f812): "f Aspect ["
+    test-a-module-function-reads-what-fired = {
+      expr =
+        let
+          asks = { config, ... }: { T.marks = [ "f ${config.description}" ]; };
+          say = d: { description = d; };
+          at = defs: held { defs.x = defs ++ [ asks ]; };
+        in
+        {
+          plain = at [ (say "B") ];
+          guard = at [ (on (say "B")) ];
+          desk = at [ (perDesk (say "B")) ];
+          reads = at [ ({ desk, ... }: say "B ${desk}") ];
+          forced = at [
+            (say "P")
+            (on { description = mkForce "B"; })
+          ];
+          outranked = at [
+            { description = mkDefault "P"; }
+            (on (say "B"))
+          ];
+          function = at [ ({ lib, ... }: say "B") ];
+          off = at [ (off (say "B")) ];
+          # a value that is the same for both pens
+          pens = at [ (perPen (say "B")) ];
+          # and one that differs is refused, where a pen alone has its own
+          differ = at [ ({ pen, ... }: say pen) ];
+          ofOne = has "p0" {
+            defs.x = [
+              ({ pen, ... }: say pen)
+              asks
+            ];
+          };
+        };
+      expected =
+        let
+          b = [ "f B" ];
+        in
+        {
+          plain = b;
+          guard = b;
+          desk = b;
+          reads = [ "f B d" ];
+          forced = b;
+          outranked = b;
+          function = b;
+          off = [ "f Aspect x" ];
+          pens = b;
+          differ = "refused";
+          ofOne = [ "f p0" ];
+        };
+    };
+    # A list that depends on what fired (den-hoag-z86nb F3). RED (gen-aspects c370f812): `says` read [ ]
+    test-a-module-function-lists-by-what-fired = {
+      expr =
+        let
+          lists = { config, ... }: { includes = if config.description == "G" then [ "zed" ] else [ ]; };
+          visited =
+            d:
+            has "d" {
+              defs = {
+                x = [
+                  (perDesk { description = d; })
+                  lists
+                ];
+                zed = [ (on (m "z")) ];
+              };
+            };
+        in
+        {
+          says = visited "G";
+          saysNot = visited "H";
+        };
+      expected = {
+        says = [ "z" ];
+        saysNot = [ ];
+      };
+    };
+    # A nested aspect with a guard of its own says nothing of its content where the function is applied. Its keys are
+    # there and refuse, so that `or` does not read them as absent. RED (gen-aspects c370f812): "none" in each
+    # but `name`; `inner` and `inBody` the key a plain part, or the guard itself, writes below it.
+    test-a-module-function-and-a-guarded-nested-aspect = {
+      expr =
+        let
+          at =
+            f: nested:
+            has "d" {
+              defs.x = nested ++ [
+                (on { description = "B"; })
+                ({ config, ... }: { T.marks = [ (f config) ]; })
+              ];
+            };
+          sub = [ { sub = on { description = "S"; }; } ];
+        in
+        {
+          name = at (c: c.sub.name) sub;
+          content = at (c: c.sub.description or "none") sub;
+          bare = at (c: c.sub.description) sub;
+          inner = held {
+            defs.x = [
+              {
+                sub = genMerge.mkMerge [
+                  (on { description = "S"; })
+                  { inner.description = "I"; }
+                ];
+              }
+              (on { description = "B"; })
+              ({ config, ... }: m (config.sub.inner.description or "none"))
+            ];
+          };
+          inBody = at (c: c.sub.inner.description or "none") [ { sub = on { inner.description = "I"; }; } ];
+          # without a guard of its own it is read as it is
+          plain = at (c: c.sub.inner.description) [ { sub.inner.description = "I"; } ];
+          fired = at (c: c.sub.description) [ (on { sub.description = "S"; }) ];
+        };
+      expected = {
+        name = [ "sub" ];
+        content = "refused";
+        bare = "refused";
+        inner = "refused";
+        inBody = "refused";
+        plain = [ "I" ];
+        fired = [ "S" ];
+      };
+    };
+    # A module function at a nested key is a definition of the aspect there. RED (gen-aspects c370f812): "am" twice
+    test-a-module-function-at-a-nested-key = {
+      expr =
+        let
+          nested =
+            defs:
+            tried (
+              sort (
+                marksAt "T"
+                  (builtins.head (
+                    entriesAt "d" {
+                      modules = [ class ];
+                      defs.x = defs;
+                    }
+                  )).sub
+              )
+            );
+        in
+        {
+          guard = nested [
+            { sub = fn; }
+            (on (m "b"))
+          ];
+          besidePlain = nested [
+            { sub = fn; }
+            { sub = m "p"; }
+            (on { sub = m "b"; })
+          ];
+          forced = nested [
+            { sub = mkForce fn; }
+            { sub = m "p"; }
+            (on (m "b"))
+          ];
+          off = nested [
+            { sub = mkIf false fn; }
+            { sub = m "p"; }
+            (on (m "b"))
+          ];
+        };
+      expected = {
+        guard = [
+          "am"
+          "f"
+        ];
+        besidePlain = [
+          "am"
+          "b"
+          "f"
+          "p"
+        ];
+        forced = [
+          "am"
+          "f"
+        ];
+        off = [
+          "am"
+          "p"
+        ];
+      };
+    };
+    # An aspect written by its value beside a function keeps what both say, the modules once for each of the two.
+    test-a-module-function-beside-an-aspect-by-value = {
+      expr =
+        let
+          other =
+            (treeOf {
+              modules = [ class ];
+              defs.x = [ (m "o") ];
+            }).values.x;
+        in
+        has "d" {
+          modules = [ class ];
+          defs.x = [
+            other
+            (on { description = "B"; })
+            fn
+          ];
+        };
       expected = [
         "am"
         "am"
-        "f Aspect"
+        "f"
+        "o"
       ];
+    };
+    # A carrier of a guard and a function, placed by its value beside another definition, brings the function with it.
+    test-a-carrier-by-value-brings-its-functions = {
+      expr =
+        let
+          carrier =
+            (treeOf {
+              defs.x = [
+                (on (m "b"))
+                fn
+              ];
+            }).values.x;
+        in
+        has "d" {
+          modules = [ class ];
+          defs.x = [
+            carrier
+            (m "p")
+          ];
+        };
+      expected = [
+        "am"
+        "b"
+        "f"
+        "p"
+      ];
+    };
+    # What a function writes and nobody asks for is not read, beside a guard too.
+    test-what-a-module-function-writes-stays-unread = {
+      expr =
+        builtins.mapAttrs
+          (
+            _: f:
+            has "d" {
+              modules = [ class ];
+              defs.x = [
+                (on (m "b"))
+                f
+              ];
+            }
+          )
+          {
+            otherClass = { lib, ... }: m "f" // { U.marks = throw "unread"; };
+            description = { lib, ... }: m "f" // { description = throw "unread"; };
+            nested = { lib, ... }: m "f" // { sub = throw "unread"; };
+            inAnOffGuard = { lib, ... }: m "f";
+          };
+      expected =
+        let
+          v = [
+            "am"
+            "b"
+            "f"
+          ];
+        in
+        {
+          otherClass = v;
+          description = v;
+          nested = v;
+          inAnOffGuard = v;
+        };
+    };
+    # The account of an aspect whose modules write nothing speaks where a function is among its definitions, for that aspect alone.
+    test-a-module-function-speaks-for-its-aspect-alone = {
+      expr =
+        let
+          speaks = defs: (treeOf { defs.x = defs; }).values.x.meta.vocab.modules.active or false;
+        in
+        {
+          function = speaks [
+            (on (m "b"))
+            fn
+          ];
+          without = speaks [
+            (on (m "b"))
+            (m "p")
+          ];
+          child = has "d" {
+            defs.x = [
+              (on { includes = [ (m "c") ]; })
+              fn
+            ];
+          };
+        };
+      expected = {
+        function = true;
+        without = false;
+        child = [
+          "c"
+          "f"
+        ];
+      };
     };
   };
 }

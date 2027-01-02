@@ -178,7 +178,14 @@ rec {
         else if typeOf v == "merge" && v ? __lift then
           if v.__authored then authored (builtins.head v.contents) else merge.mkMerge [ ]
         else if typeOf v == "merge" then
-          v // { contents = map authored v.contents; }
+          # beside what was written, a list of such functions alone is the door's
+          v
+          // {
+            contents = map (
+              c:
+              if builtins.isList c && c != [ ] && builtins.all isLifted c then merge.mkMerge [ ] else authored c
+            ) v.contents;
+          }
         else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
           v // { content = authored v.content; }
         else

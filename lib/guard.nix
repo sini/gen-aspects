@@ -71,7 +71,7 @@ let
 
   moduleFold = import ./module-fold.nix {
     inherit prelude merge;
-    inherit (moduleAccount) hasClassContent;
+    inherit (moduleAccount) hasClassContent applied;
   };
 
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
@@ -93,7 +93,8 @@ let
           GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
         else
           {
-            value = f.body;
+            # the module functions of the aspect say nothing here: they are mounted in its fold (lib/types.nix `standingFor`)
+            value = if f.ofFunctions or false then { } else f.body;
             inherit (args) scope;
           };
       # `{ value; scope; }`: the firing's value, and its instantiation scope (lib/guard-term.nix
@@ -242,6 +243,19 @@ let
           # A body that is no attribute set, or that is an aspect of its own, is handed on as it is.
           foldable =
             d: builtins.isAttrs d.value && !(d.value ? _type) && !(d.value ? id_hash && d.value ? key);
+          asDefinition =
+            v:
+            removeAttrs v [
+              "key"
+              "id_hash"
+            ]
+            // {
+              ${if v ? meta then "meta" else null} = removeAttrs v.meta [
+                "loc"
+                "aspect-chain"
+                "sighting"
+              ];
+            };
           at' = g.meta.loc or [ "<guard>" ];
           foldOf =
             loc:
@@ -260,6 +274,17 @@ let
             in
             if builtins.all foldable defs then
               foldOf loc (prelude.reverseList defs) // { inherit said; }
+            # Beside other definitions an aspect written by its value is one of this aspect's, without what its own type said of
+            # its identity. Alone it is the aspect it was.
+            else if
+              builtins.length defs != 1 && builtins.all (d: builtins.isAttrs d.value && !(d.value ? _type)) defs
+            then
+              foldOf loc (
+                prelude.reverseList (map (d: if foldable d then d else d // { value = asDefinition d.value; }) defs)
+              )
+              // {
+                inherit said;
+              }
             else
               {
                 entry = said;
@@ -471,6 +496,7 @@ let
             modules = moduleAccount.accountOf g;
             vocab = moduleAccount.vocabOf g;
             loc = g.meta.loc or [ "<guard>" ];
+            meta = g.meta or { };
           } g.__place;
         in
         {

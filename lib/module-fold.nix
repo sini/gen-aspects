@@ -8,6 +8,7 @@
   prelude,
   merge,
   hasClassContent,
+  applied,
 }:
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
@@ -32,10 +33,14 @@ let
   # ── the fold ──
   # An element that was placed or judged before (a typed aspect, a guard, one of this library's own elements, what a
   # function written at a class key fired to) keeps its place and is no element for the type: it is handed through whole.
-  held = e: {
-    __includeElement = true;
-    fired = e;
-  };
+  # Whoever reads the list in the fold (`config.includes`) reads the element as it is.
+  held =
+    e:
+    e
+    // {
+      __includeElement = true;
+      fired = e;
+    };
   isHeld = e: builtins.isAttrs e && e ? fired && (e.__includeElement or false) == true && !(e ? tag);
   hold = map (
     e:
@@ -82,7 +87,10 @@ let
   release =
     { modules, vocab }@at:
     e:
-    if isHeld e then
+    # an aspect that a module function read and put into its list
+    if builtins.isAttrs e && e ? __unmasked then
+      release at e.__unmasked
+    else if isHeld e then
       unplaced (classFunctions.unmarked e.fired)
     # A guard that a module writes here is no declaration of the tree. It is a part of the instance, decided for each who
     # reads it, as a function in a fired list is (lib/instance.nix `innerAt`).
@@ -204,8 +212,10 @@ let
       v;
 
   refusal =
-    loc: k:
-    throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module mounted into every aspect would write one thing at `${k}' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity.";
+    type: loc: k:
+    throw "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module ${
+      if type ? __withFunctions then "function of this aspect, or a module " else ""
+    }mounted into every aspect would write one thing at `${k}' for one entity below this scope and another for the next. The module writes into the aspect once for whoever reads it. What it writes depends on a definition that is a function for those entities, or is outranked by one for some of them alone. Make that definition say the same for all of them, or list the aspect at each entity.";
 
   # The elements of a definition's list as the aspect type reads them: an aspect written there mounts the modules as any
   # other. For the definitions of a part whose own modules stand elsewhere.
@@ -273,6 +283,132 @@ let
     else
       refused;
 
+  # ── the module functions of a guarded aspect ──
+  # The aspect's type at its place. The module functions among its definitions (`meta.moduleFunctions`, lib/types.nix
+  # `mkGuardCarrier`) are mounted beside its modules, for this aspect alone: none of those in its list has them.
+  # `given`: the other definitions that are held, as written.
+  mounting =
+    modules: vocab: meta: given:
+    if meta ? moduleFunctions then
+      (
+        let
+          type = modules.typeAt vocab;
+          reading = reader vocab meta given;
+        in
+        type
+        // {
+          __withFunctions = true;
+          getSubModules =
+            type.getSubModules
+            ++ [
+              {
+                options.__lifted = merge.mkOption {
+                  inherit (((modules.typeAt vocab).getSubOptions (meta.loc or [ "<guard>" ])).includes) type;
+                  default = [ ];
+                };
+              }
+            ]
+            ++ map (d: {
+              _file = d.file or "<unknown-file>";
+              imports = [ (reading d.value) ];
+            }) meta.moduleFunctions;
+        }
+      )
+    else
+      modules.typeAt vocab;
+  # A module function as it is mounted. What it returns is a definition as any other, so a function at a class key is kept
+  # apart from its list (`__lifted`, as `taken` does for what is written). In `config` an aspect with a guard of its own is a
+  # record that says none of its content, which `or` would read as absent: its keys are there, and refuse.
+  reader =
+    vocab: meta: given:
+    let
+      loc = meta.loc or [ "<guard>" ];
+      at = prelude.concatStringsSep "." loc;
+      nested =
+        v:
+        builtins.attrNames (
+          if builtins.isAttrs v then removeAttrs v (vocab.declared ++ [ "_module" ]) else { }
+        );
+      # read from what is written, since the names of `config` are not known before the function is applied
+      names = builtins.concatMap (d: nested d.value) given;
+      bodyOf =
+        g:
+        if (g.body.__bodyTerm or null) == "Attrs" then
+          g.body.attrs
+        else if g ? kind && g.kind == "unconditional" then
+          g.body
+        else
+          { };
+      saidIn =
+        g:
+        if g ? fragments then
+          builtins.concatMap (f: nested (bodyOf (if f.kind == "record" then f.guard else f))) g.fragments
+        else
+          nested (bodyOf g);
+      masked =
+        path: e:
+        if !(builtins.isAttrs e) then
+          e
+        else if isGuard e then
+          e
+          // prelude.genAttrs (builtins.filter (k: !(builtins.elem k unmasked)) vocab.declared ++ saidIn e) (
+            _:
+            throw "gen-aspects: aspect `${at}`: a module function of this aspect reads the content of `${prelude.concatStringsSep "." path}`, an aspect that carries a guard of its own. That guard fires on its own, so its content is not known where the function is applied. Read it from a context function, or give `${prelude.concatStringsSep "." path}` a definition without a guard."
+          )
+          // {
+            __unmasked = e;
+          }
+        else if isTyped e then
+          e
+          // builtins.mapAttrs (k: masked (path ++ [ k ])) (removeAttrs e (vocab.declared ++ [ "_module" ]))
+          // {
+            __unmasked = e;
+          }
+        else
+          e;
+      # what a guard record says itself
+      unmasked = [
+        "name"
+        "key"
+        "id_hash"
+        "meta"
+      ];
+      visible =
+        config:
+        config
+        // prelude.genAttrs names (k: masked [ k ] config.${k})
+        // {
+          includes = prelude.imap0 (
+            i:
+            masked [
+              "includes"
+              (toString i)
+            ]
+          ) config.includes;
+        };
+      returned =
+        v:
+        let
+          t = typeOf v;
+        in
+        if t == "merge" then
+          v // { contents = map returned v.contents; }
+        else if t == "if" || t == "override" || t == "order" then
+          v // { content = returned v.content; }
+        else if builtins.isAttrs v && v ? includes then
+          v
+          // {
+            includes =
+              let
+                list = classFunctions.listAlone v.includes;
+              in
+              if list == null then merge.mkMerge [ ] else list;
+            __lifted = classFunctions.liftedIn v.includes;
+          }
+        else
+          v;
+    in
+    applied { inherit visible returned; };
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =
@@ -516,7 +652,7 @@ let
           kept = map (e: if floor != null && floor < e.rank then e // { defs = [ ]; } else e) (
             map (e: if e.rank == null then e // { rank = 9999; } else e) each
           );
-          refused = refusal loc k;
+          refused = refusal type loc k;
           first = builtins.head kept;
           others = builtins.tail kept;
           content = map (d: removeAttrs d [ "file" ]);
@@ -724,6 +860,7 @@ let
             builtins.attrNames (
               removeAttrs plain.options [
                 "_module"
+                "__lifted"
                 "key"
                 "id_hash"
                 "meta"
@@ -782,7 +919,7 @@ let
           without = map (d: d // { value = removeAttrs d.value [ k ]; });
           values = map (ds: (evaluated (marked (givenHere ++ classed (without ds)))).config.${k}) belowHere;
         in
-        agreed (refusal loc k) (builtins.head values) (builtins.tail values);
+        agreed (refusal type loc k) (builtins.head values) (builtins.tail values);
     in
     k:
     if settledAt ? ${k} then
@@ -816,7 +953,7 @@ let
     }:
     defs:
     let
-      type = modules.typeAt vocab;
+      type = mounting modules vocab meta defs;
       kind = modules.kindAt vocab;
       # an aspect's record publishes a key that its reader imports as the modules that set it, one placed in a list as
       # it is written
@@ -875,6 +1012,15 @@ let
             e:
             if classFunctions.isForced (ranksSafely kind rankOf (classFunctions.classOf e)) then { } else held e
           ) functions;
+      # What a module function returned was placed in this fold, as what a module writes, so it is no element to hold.
+      listed =
+        if meta ? moduleFunctions then
+          includes
+          ++ map (
+            e: if classFunctions.isForced (ranksSafely kind rankOf (classFunctions.classOf e)) then { } else e
+          ) plain.config.__lifted
+        else
+          includes;
       # A key whose option the reader declares, or that is read by importing it, keeps the form the firing publishes
       # (README, "Consume a typed channel or facet at its option").
       published =
@@ -913,7 +1059,7 @@ let
           (
             k: x:
             if k == "includes" then
-              map (release { inherit modules vocab; }) includes
+              map (release { inherit modules vocab; }) listed
             else if k == "meta" && !asModules then
               removeAttrs x [
                 "loc"
@@ -947,6 +1093,7 @@ let
           (
             removeAttrs plain.config [
               "_module"
+              "__lifted"
               "key"
               "id_hash"
             ]
@@ -955,7 +1102,7 @@ let
     {
       inherit entry;
       rankOf = ranksSafely kind rankOf;
-      lifted = map (e: if isHeld e then classFunctions.classOf e.fired else null) includes;
+      lifted = map (e: classFunctions.classOf (if isHeld e then e.fired else e)) listed;
     };
   # WHAT THE MODULES WRITE INTO AN ASPECT THAT STANDS FOR SEVERAL ENTITIES AND NOT FOR THE READER ITSELF: once, whoever
   # it is for. `each`: the definitions of each entity as written (`together`, with none held here). What the definitions
@@ -965,12 +1112,13 @@ let
       modules,
       vocab,
       loc,
+      meta,
     }:
     each:
     let
       name = prelude.last loc;
       kind = modules.kindAt vocab;
-      type = modules.typeAt vocab;
+      type = mounting modules vocab meta [ ];
       alone = merge.evalModuleTree { prefix = loc; } (baseOf type loc name);
       besides = together {
         inherit
@@ -1030,6 +1178,7 @@ let
           (
             removeAttrs alone.config [
               "_module"
+              "__lifted"
               "key"
               "id_hash"
               "name"
