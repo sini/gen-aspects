@@ -797,7 +797,10 @@ rec {
               edited =
                 if
                   builtins.attrNames r.given != builtins.attrNames registered
-                  || writtenLook r.given sites != writtenLook registered localSites.${r.target}
+                  || (
+                    (sites != [ ] || localSites.${r.target} != [ ])
+                    && writtenLook r.given sites != writtenLook registered localSites.${r.target}
+                  )
                 then
                   editedRefusal id at r.target (
                     if cutKeys == [ ] then
@@ -805,7 +808,7 @@ rec {
                     else
                       "a visible edit in a tree with a declared cut key"
                   )
-                else if cutsOf r.target r.given != cutsOf r.target registered then
+                else if cutKeys != [ ] && cutsOf r.target r.given != cutsOf r.target registered then
                   editedRefusal id at r.target "an edit of its cuts"
                 else
                   null;
@@ -855,6 +858,12 @@ rec {
           + "Declare the changed aspect separately, for example `aspects.fresh.nixos.marks = [ \"new\" ];`, then include `config.aspects.fresh`."
         );
       suppliedSites =
+        holder: at: target: given:
+        if given.includes or [ ] == [ ] && !isGuardLeaf given then
+          [ ]
+        else
+          suppliedSitesIn holder at target given;
+      suppliedSitesIn =
         holder: at: target: given:
         let
           elems = includesOfValue target given;
