@@ -1415,7 +1415,7 @@ let
                 ${
                   if
                     acc ? edited
-                    || d.value ? fragments && (d.value ? __edited || import ./edited-copy.nix d.value != [ ])
+                    || d.value ? fragments && (d.value ? __edited || (import ./edited-copy.nix).fields d.value != [ ])
                   then
                     "edited"
                   else
@@ -1610,7 +1610,11 @@ let
                   file = (builtins.head defs).file or "<unknown>";
                 };
                 # an edit is no definition of it: refused where the aspect is read
-                ${if import ./edited-copy.nix v == [ ] then null else "__judged"} = mkGuardCarrier {
+                ${if (import ./edited-copy.nix).fields v == [ ] then null else "__edited"} = [
+                  v
+                ]
+                ++ v.__edited or [ ];
+                ${if (import ./edited-copy.nix).fields v == [ ] then null else "__judged"} = mkGuardCarrier {
                   ask = "copied";
                   copies = [ v ];
                   judged = v.__judged or null;

@@ -818,6 +818,124 @@ in
           };
         };
       };
+    # Ways by which an edited copy is not placed under a second name: inside a copy of its plain parent, returned by a module function,
+    # and as a copy of a copy whose `meta` was written over. Each beside the same without an edit.
+    test-an-edited-copy-by-other-ways =
+      let
+        f' =
+          { lib, ... }:
+          mkMerge [
+            (on (m "g"))
+            (m "r")
+          ];
+        read =
+          copies:
+          (run {
+            x = [ ];
+            more = {
+              box = m "box" // {
+                kid = f';
+              };
+              fn = mkMerge [
+                (m "p")
+                f'
+              ];
+              hand = mkMerge [
+                (m "p")
+                (on (m "g"))
+              ];
+              one = on (m "g");
+            };
+            inherit copies;
+          }).at
+            "h";
+        inParent =
+          edit:
+          read (a: {
+            ed = a.box // {
+              kid = a.box.kid // edit a.box.kid;
+            };
+            x = on { includes = [ "ed/kid" ]; };
+          });
+        returned =
+          of: edit:
+          read (a: {
+            x = f (a.${of} // edit);
+          });
+        mergedAgain =
+          edit:
+          read (a: {
+            v = a.fn // edit;
+            x = mkMerge [
+              a.v
+              (m "n")
+            ];
+          });
+      in
+      {
+        expr = {
+          inParent = builtins.mapAttrs (_: inParent) {
+            none = _: { };
+            description = _: { description = "e"; };
+            nested = _: { sub = m "e"; };
+            meta = k: {
+              meta = k.meta // {
+                tag = "e";
+              };
+            };
+          };
+          returned = {
+            none = returned "fn" { };
+            meta = returned "fn" { meta.tag = "e"; };
+          };
+          returnedByHand = {
+            none = returned "hand" { };
+            class = returned "hand" (m "e");
+            description = returned "hand" { description = "e"; };
+            one = returned "one" (m "e");
+            oneNone = returned "one" { };
+          };
+          mergedAgain = {
+            none = mergedAgain { };
+            meta = mergedAgain { meta = { }; };
+          };
+        };
+        expected = {
+          inParent = {
+            none = [
+              "g"
+              "r"
+            ];
+            description = "refused";
+            nested = "refused";
+            meta = "refused";
+          };
+          # one with module functions of its own is refused without an edit too
+          returned = {
+            none = "refused";
+            meta = "refused";
+          };
+          returnedByHand = {
+            none = [
+              "g"
+              "p"
+            ];
+            class = "refused";
+            description = "refused";
+            one = "refused";
+            oneNone = [ "g" ];
+          };
+          mergedAgain = {
+            none = [
+              "g"
+              "n"
+              "p"
+              "r"
+            ];
+            meta = "refused";
+          };
+        };
+      };
     # A module function that throws, or whose form hangs on the aspect, can't say where nobody reads the aspect whether it returns a guard. The
     # graph and the other definitions are there without it, and who reads the aspect is refused: no guard is left out.
     test-a-function-that-cannot-be-told-leaves-the-graph = {

@@ -147,7 +147,34 @@ let
             # (`guard.nix` `applyGuardIn`) judges those definitions (lib/types.nix `judgePlain`). The value in the
             # tree is unmarked, and a direct read of a good key of it is served.
             (
-              if v ? __judged then
+              # One inside a copy of its parent was not placed there, so its edit is asked for here (lib/edited-copy.nix).
+              # A `meta` that nobody wrote over and that names no returned guard answers it: no edit of such a copy is refused.
+              if
+                prefix != [ ]
+                && v ? fragments
+                && !(v ? meta.vocab && !(v.meta ? returned))
+                && !((import ./edited-copy.nix).unedited v)
+              then
+                [
+                  (
+                    node
+                    // {
+                      value = v // {
+                        __judgeOnFire = true;
+                        __judged =
+                          if (import ./edited-copy.nix).lostIn v != [ ] then
+                            throw (
+                              (import ./edited-copy.nix).editedText (builtins.concatStringsSep "." path) v (
+                                (import ./edited-copy.nix).lostIn v
+                              )
+                            )
+                          else
+                            v.__judged or null;
+                      };
+                    }
+                  )
+                ]
+              else if v ? __judged then
                 [
                   (
                     node

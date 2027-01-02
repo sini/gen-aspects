@@ -547,7 +547,14 @@ in
                       same.${k}
                   ) known;
             in
-            if guard.meta.moduleFunctions or [ ] != [ ] then
+            if !(isWritten guard) && (import ./edited-copy.nix).lost guard != [ ] then
+              # an edited copy that the function returned: nobody places it, so it is asked here
+              throw (
+                (import ./edited-copy.nix).editedText (prelude.concatStringsSep "." loc) guard (
+                  (import ./edited-copy.nix).lost guard
+                )
+              )
+            else if guard.meta.moduleFunctions or [ ] != [ ] then
               throw "gen-aspects: ${here}: a module function of this aspect returns an aspect that has a guard and module functions of its own, which are mounted only where they are definitions. Write that aspect as a definition of its own."
             else if !(isWritten guard) then
               # known as it is
@@ -661,29 +668,19 @@ in
           );
         };
       # COPIES OF ASPECTS, carried by value and edited (lib/edited-copy.nix), `judged` what is judged of them otherwise. An edit of one
-      # of whose guards a module function returned is refused by name: it is no definition, and nobody would read it. An empty list
+      # that `lostIn` tells is refused by name: it is no definition, and nobody would read it. An empty list
       # or set says nothing.
       copied =
         { copies, judged, ... }:
         loc: _:
         let
-          # THE ONE CONDITION: of which copies an edit is refused
-          concerned = v: builtins.any (f: f ? returnedAs || f ? guard.__returned) v.fragments;
-          lost =
-            v:
-            if concerned v then
-              builtins.filter (k: k == "meta" || v.${k} != { } && v.${k} != [ ]) (import ./edited-copy.nix v)
-            else
-              [ ];
+          lost = (import ./edited-copy.nix).lostIn;
           first = builtins.head (builtins.filter (v: lost v != [ ]) copies);
-          source = prelude.concatStringsSep "." (first.meta.loc or [ "role" ]);
         in
         if builtins.all (v: lost v == [ ]) copies then
           judged
         else
-          throw "gen-aspects: ${aspectAt loc}: it is an edited copy of an aspect of which a module function returns a guard, and its ${
-            prelude.concatStringsSep ", " (map (k: "`${k}`") (lost first))
-          } would be lost. Write what it adds as a definition beside the copy, `mkMerge [ config.aspects.${source} { … } ]`.";
+          throw ((import ./edited-copy.nix).editedText (prelude.concatStringsSep "." loc) first (lost first));
       # THE ASPECT OF DEFINITIONS WITHOUT A GUARD AMONG THEM, one of whose module functions returned one: `merged` is what they
       # make as they are, in which the guard has left its tag. It is the aspect that the definitions as they stand make.
       # An evaluation holds one tree at a place, and that of `merged` is taken, so this one has an evaluation of its own.
