@@ -472,9 +472,14 @@
           # same sources read different totals outside this runner (Determinate by 20480 over 24 aspects).
           successFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
+          # One thunk less for each aspect than 13986 and 47952: `kindOf` (lib/types.nix) told the kind of a key through a
+          # binding of its own, which said nothing. It answers the same. Who asks it: the law of several definitions
+          # (lib/content-law.nix), where guards fire and where the plain definitions beside one are judged; the body of
+          # a lone guard (`oneAt`); and the fold with the aspect's modules (`kindAt`, lib/module-account.nix). A path
+          # below the aspect costs `oneAt` one thunk for each nested key, which this pays.
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:13986:47952 nrFunctionCalls:10612:36384 nrPrimOpCalls:12145:41640" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:13979:47928 nrFunctionCalls:10612:36384 nrPrimOpCalls:12145:41640" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -770,18 +775,19 @@
           # what one more nested aspect key costs an ordinary carrier, which holds no residual property, over
           # 16 / 64 / 256 keys, on three counters, pinned EXACTLY per evaluator family, as gen-merge's
           # redeclaration-cost pins are: any growth reds, and so does a fall, which re-anchors the pin. Each pin is
-          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 112 per
+          # the counter's rise over 48 keys, then over 192 (thunks, function calls, primop calls). Thunks are 110 per
           # key on all three. Nix and Determinate: 125 calls and 70 primop calls per key. Lix: its call figures grow
           # by about 1% over the range (main's do too), so the later slope is also held within 2% of the first.
           # At the original gate, Nix read 119 / 137 / 74 per key. The receiver added 3 / 3 / 2, under the 5 / 11 / 5 admitted
           # for it (gate of den-hoag-8swh0, OQ-A2). Reading every winner through the push-down, rather than testing
           # for a marker first, read 126 / 143 / 77 then, and reds. A definition's undeclared keys were filtered
           # by a function per key; they are now taken with one `removeAttrs`: 9 / 14 / 5 fewer per key.
+          # 2 thunks fewer per key than 112: the binding in `kindOf`, above at guard-success-path; the key is asked twice.
           nestedFamily=$(nix-instantiate --version | sed -n 1p | sed -nE 's/^nix-instantiate \((Determinate|Lix|Nix)[ ,)].*/\1/p')
           [ -n "$nestedFamily" ] || die guard-nested-carrier "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           case "$nestedFamily" in
-            Lix) nestedPins="nrThunks:5760:23040 nrFunctionCalls:6600:26816 nrPrimOpCalls:3636:14752" ;;
-            *) nestedPins="nrThunks:5760:23040 nrFunctionCalls:6336:25344 nrPrimOpCalls:3504:14016" ;;
+            Lix) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6600:26816 nrPrimOpCalls:3636:14752" ;;
+            *) nestedPins="nrThunks:5664:22656 nrFunctionCalls:6336:25344 nrPrimOpCalls:3504:14016" ;;
           esac
           nestedAt() {
             rm -f "$TMPDIR/stats"
@@ -1098,7 +1104,9 @@
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
           # `no-guard` includes the walk's question whether a typed node's `description` is a set, for the aspect and for
           # its `ns`. main 45bed848 pins 28288.
-          for pin in no-guard:28016 one-guard:9568 two-guards:17896 beside:11376 beside-nested:12048; do
+          # The three shapes with a law of several definitions read one thunk less for each aspect than 17896, 11376 and
+          # 12048: the binding in `kindOf`, above at guard-success-path.
+          for pin in no-guard:28016 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
