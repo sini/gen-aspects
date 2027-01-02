@@ -651,8 +651,38 @@ let
       )
     else
       rankOf k;
+  isOption = o: builtins.isAttrs o && (o._type or null) == "option";
+  statedOpt = opt: prov: opt.isDefined && !(prov.defaulted or false);
+  statedNode =
+    opt: prov:
+    if isOption opt then
+      statedOpt opt prov
+    else if builtins.isAttrs opt then
+      builtins.any (sub: statedNode opt.${sub} (prov.${sub} or { })) (builtins.attrNames opt)
+    else
+      false;
   # Whether anybody defines `k`; an option's own default is no definition.
-  stated = r: k: r.options.${k}.isDefined && !(r.provenance.${k}.defaulted or false);
+  stated = r: k: statedNode r.options.${k} (r.provenance.${k} or { });
+  groupImports =
+    path: optNode: provNode:
+    if isOption optNode then
+      if statedOpt optNode provNode then
+        let
+          rank = optNode.highestPrio;
+          ranked = v: if rank == 100 then v else merge.mkOverride rank v;
+        in
+        map (d: {
+          _file = d.file;
+          config = prelude.setAttrByPath path (ranked d.value);
+        }) optNode.definitionsWithLocations
+      else
+        [ ]
+    else if builtins.isAttrs optNode then
+      builtins.concatMap (sub: groupImports (path ++ [ sub ]) optNode.${sub} (provNode.${sub} or { })) (
+        builtins.attrNames optNode
+      )
+    else
+      [ ];
   # A value's definitions at the priority `p` as the strongest there can be, and no others.
   raised =
     p: v:
@@ -1117,8 +1147,17 @@ let
       {
         value = whole.config.${k};
         option = whole.options.${k};
+        provenance = whole.provenance.${k} or { };
         inherit (settledAt.${k}) rank;
         stated = settledAt.${k}.rank != null;
+      }
+    else if !(isOption (plain.options.${k} or null)) && (kind k == "module" || kind k == "typed") then
+      {
+        value = here.config.${k};
+        option = here.options.${k};
+        provenance = here.provenance.${k} or { };
+        rank = null;
+        stated = stated here k;
       }
     else if kind k == "nested" && modules.listens && modules.writes k then
       {
@@ -1218,33 +1257,51 @@ let
         k:
         let
           b = if alone then null else besides k;
-          o =
-            if b == null then
-              options.${k} // { stated = stated plain k; }
-            else
-              b.option // { inherit (b) stated; };
-          ds = o.definitionsWithLocations;
-          rank = rankOf k;
-          ranked = v: if rank == 100 then v else merge.mkOverride rank v;
+          opt = if b == null then options.${k} else b.option;
         in
-        if kind k == "typed" then
-          if !o.stated then
-            merge.mkMerge [ ]
-          else if builtins.length ds == 1 then
+        if !(isOption opt) then
+          if asModules then
+            let
+              cfg = if b == null then plain.config.${k} else b.value;
+              extra = builtins.attrNames (removeAttrs cfg (builtins.attrNames opt));
+              checked = builtins.foldl' (acc: u: builtins.seq (builtins.deepSeq cfg.${u} null) acc) true extra;
+            in
+            builtins.seq checked {
+              imports = groupImports [ k ] opt (
+                (if b == null then plain.provenance.${k} or { } else b.provenance or { })
+              );
+            }
+          else
+            at k
+        else
+          let
+            o =
+              if b == null then
+                opt // { stated = statedOpt opt (plain.provenance.${k} or { }); }
+              else
+                opt // { inherit (b) stated; };
+            ds = o.definitionsWithLocations;
+            rank = rankOf k;
+            ranked = v: if rank == 100 then v else merge.mkOverride rank v;
+          in
+          if kind k == "typed" then
+            if !o.stated then
+              merge.mkMerge [ ]
+            else if builtins.length ds == 1 then
+              ranked (builtins.head ds).value
+            else
+              ranked (merge.mkMerge (map (d: merge.mkDefinition { inherit (d) file value; }) ds))
+          else if asModules then
+            {
+              imports = map (d: {
+                _file = d.file;
+                config.${k} = ranked d.value;
+              }) (if o.stated then ds else [ ]);
+            }
+          else if o.stated && builtins.length ds == 1 then
             ranked (builtins.head ds).value
           else
-            ranked (merge.mkMerge (map (d: merge.mkDefinition { inherit (d) file value; }) ds))
-        else if asModules then
-          {
-            imports = map (d: {
-              _file = d.file;
-              config.${k} = ranked d.value;
-            }) (if o.stated then ds else [ ]);
-          }
-        else if o.stated && builtins.length ds == 1 then
-          ranked (builtins.head ds).value
-        else
-          at k;
+            at k;
       entry =
         builtins.mapAttrs
           (
@@ -1356,18 +1413,30 @@ let
         k:
         let
           b = at k;
-          ds = if b.stated then b.option.definitionsWithLocations else [ ];
-          ranked = v: if b.rank == 100 then v else merge.mkOverride b.rank v;
         in
-        if kind k == "typed" then
-          ranked (merge.mkMerge (map (d: merge.mkDefinition { inherit (d) file value; }) ds))
+        if !(isOption b.option) then
+          let
+            cfg = alone.config.${k};
+            extra = builtins.attrNames (removeAttrs cfg (builtins.attrNames b.option));
+            checked = builtins.foldl' (acc: u: builtins.seq (builtins.deepSeq cfg.${u} null) acc) true extra;
+          in
+          builtins.seq checked {
+            imports = groupImports [ k ] b.option (alone.provenance.${k} or { });
+          }
         else
-          {
-            imports = map (d: {
-              _file = d.file;
-              config.${k} = ranked d.value;
-            }) ds;
-          };
+          let
+            ds = if b.stated then b.option.definitionsWithLocations else [ ];
+            ranked = v: if b.rank == 100 then v else merge.mkOverride b.rank v;
+          in
+          if kind k == "typed" then
+            ranked (merge.mkMerge (map (d: merge.mkDefinition { inherit (d) file value; }) ds))
+          else
+            {
+              imports = map (d: {
+                _file = d.file;
+                config.${k} = ranked d.value;
+              }) ds;
+            };
     in
     {
       entry =
