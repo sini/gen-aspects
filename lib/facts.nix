@@ -52,6 +52,7 @@
   algebra,
   hashIdentity,
   declaredOptions,
+  plainOptions,
   # A list of references whose value a function's result wrote under a priority or a condition: the
   # list the module system makes of it (`cutsOf`).
   mergedList,
@@ -265,10 +266,12 @@ rec {
       skipped = k: k == "includes" || cnf.keySemantics ? ${k} && catOf k != null;
       # The options an aspect of this cnf declares, by name; asked only in a tree that does not open.
       declared = declaredOptions cnf;
+      # The options that the walk never opens, by their declared type (lib/plain-options.nix).
+      plain = plainOptions cnf;
       # A key that does not open is unknown. Of a declared option that is its reader's affair alone, the identity aside.
       # Under the closed-key gate no other key may fail: its refusal may say that its NAME is none.
       mayFail = _: k: k != "key" && k != "id_hash" && declared ? ${k};
-      walked = walkSkipping cnf.closedKeys mayFail skipped aspects;
+      walked = walkSkipping plain cnf.closedKeys mayFail skipped aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       byEdge = builtins.partition (e: e ? edge) walked;
       entries = byEdge.wrong;
@@ -322,7 +325,7 @@ rec {
       elementFault =
         elem:
         let
-          fault = faultIn mayFail skipped (
+          fault = faultIn plain mayFail skipped (
             k: k == "meta" || k == "key" || k == "id_hash" || isGuardLeaf elem && isGuardField k
           ) elem;
         in

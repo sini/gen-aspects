@@ -4515,17 +4515,20 @@ in
         ).nodes;
     in
     {
-      test-present-limit-two-functions-that-build-a-description-from-each-other = {
+      # Nothing that `tryEval` catches stands in either: a text that nobody reads is not opened.
+      test-two-functions-that-build-a-description-from-each-other = {
         expr = nodes two;
-        # the message alone: the class of this error differs between evaluator builds
-        expectedError.msg = "infinite recursion encountered";
+        expected = [
+          "ed"
+          "ed/sub"
+        ];
       };
-      test-present-limit-a-description-that-aborts = {
+      test-a-description-that-aborts = {
         expr = nodes [
           { nixos = { }; }
           ({ lib, ... }: { description = abort "a description that aborts"; })
         ];
-        expectedError.msg = "a description that aborts";
+        expected = [ "ed" ];
       };
       test-one-function-builds-its-description-from-a-plain-text = {
         expr = nodes [

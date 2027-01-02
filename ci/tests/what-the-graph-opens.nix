@@ -1,5 +1,5 @@
-# WHAT THE GRAPH OPENS. A nested aspect is a node wherever it stands, under `description` too, which is read as text
-# only where it is no set.
+# WHAT THE GRAPH OPENS. A nested aspect is a node at every undeclared key. An option whose declared type is a text holds
+# none, and is not opened: an aspect that an edit puts under `description` is no node there.
 #
 # The `present-limit` cells pin what this version refuses and nixpkgs and the earlier main serve. A limit is not a
 # rule: the refusal is there to be lifted. Beside each stands the nearest form that is served, and must stay so.
@@ -112,7 +112,7 @@ let
 in
 {
   flake.tests.what-the-graph-opens = {
-    test-an-edited-aspect-under-description-is-a-node = {
+    test-an-edited-aspect-under-description-is-no-node = {
       expr = read (treeOf [
         {
           aspects.q = m "q";
@@ -127,29 +127,26 @@ in
       expected = {
         nodes = [
           "ed"
-          "ed/description"
           "n"
           "q"
         ];
-        under = [ "ed/description" ];
+        under = [ ];
       };
     };
-    test-one-of-a-foreign-tree-too = {
+    test-one-of-a-foreign-tree-neither = {
       expr = beside (foreign.z // { description = foreign.z.sub; });
       expected = {
         nodes = [
           "ed"
-          "ed/description"
           "ed/sub"
           "q"
         ];
         under = [
-          "ed/description"
           "ed/sub"
         ];
       };
     };
-    test-one-under-an-untyped-set-too = {
+    test-one-below-an-untyped-set-neither = {
       expr = beside {
         name = "ed";
         grp = base.n // {
@@ -160,26 +157,21 @@ in
         nodes = [
           "ed"
           "ed/grp"
-          "ed/grp/description"
-          "ed/grp/description/sub"
           "q"
         ];
         under = [
           "ed/grp"
-          "ed/grp/description"
-          "ed/grp/description/sub"
         ];
       };
     };
-    test-a-guard-under-description-is-a-node = {
+    test-a-guard-under-description-is-no-node = {
       expr = beside (base.n // { description = guard (pred.has "host") (m "g"); });
       expected = {
         nodes = [
           "ed"
-          "ed/description"
           "q"
         ];
-        under = [ "ed/description" ];
+        under = [ ];
       };
     };
     test-an-aspect-without-a-description-is-read = {

@@ -50,7 +50,10 @@ let
   cnfModule = import ./cnf.nix;
   # THE WALK, built once (lib/walk.nix) over the type's typed-value test, so `flatten` and
   # `graphFacts` read one classification (ADR-0013).
-  walker = (import ./walk.nix).walkWith { inherit (types) isTypedAspect; };
+  walker = (import ./walk.nix).walkWith {
+    inherit (types) isTypedAspect;
+    plain = types.ownPlainOptions;
+  };
   factsModule = import ./facts.nix {
     inherit
       prelude
@@ -61,6 +64,7 @@ let
       ;
     inherit (identity) hashIdentity;
     declaredOptions = cnf: (types.aspectSubmodule cnf).getSubOptions [ ];
+    inherit (types) plainOptions;
     mergedList =
       loc: value:
       merge.mergeDefs loc (merge.types.listOf merge.types.raw) [

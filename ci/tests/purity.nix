@@ -190,6 +190,7 @@ in
       "lib/namespace.nix"
       "lib/occurrence.nix"
       "lib/path.nix"
+      "lib/plain-options.nix"
       "lib/preorder.nix"
       "lib/schema.nix"
       "lib/supplied-class.nix"

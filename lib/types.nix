@@ -39,6 +39,14 @@ let
   };
   canTake = import ./can-take.nix { inherit prelude; };
   isDrv = import ./is-derivation.nix;
+  # the options every aspect has that are text, as the submodule declares them (`aspectSubmoduleAt`)
+  textOptions = {
+    name = t.str;
+    description = t.str;
+  };
+  ownPlainOptions = (import ./plain-options.nix).plainIn (
+    builtins.mapAttrs (_: type: [ { inherit type; } ]) textOptions
+  );
 
   # The identity inputs are written by the type and by nothing else (ADR-0016 r5: one minting
   # authority). `key` and `id_hash` are the type's computed values, and a write that differs from
@@ -2629,13 +2637,13 @@ let
               name = merge.mkOption {
                 description = "Aspect name";
                 default = name;
-                type = t.str;
+                type = textOptions.name;
               };
 
               description = merge.mkOption {
                 description = "Aspect description";
                 default = "Aspect ${name}";
-                type = t.str;
+                type = textOptions.description;
               };
 
               # Not `readOnly`: a readOnly option counts its default as a setting, as nixpkgs does, so a write
@@ -2955,6 +2963,8 @@ in
     mintAspectId
     ;
   inherit moduleAccount;
+  inherit ownPlainOptions;
+  plainOptions = cnf: ownPlainOptions ++ moduleAccount.plainOptions cnf;
   structuralKeys = nativeStructuralKeys;
   # For the ci-side cell on the refusal (`ci/tests/nested-include-identity.nix`), NOT re-exported from
   # `lib/default.nix`: no published route reaches `unnamedSite` without an address.

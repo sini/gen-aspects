@@ -13,7 +13,11 @@
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
   path = import ./path.nix;
-  walker = (import ./walk.nix).walkWith { isTypedAspect = isTyped; };
+  walker = (import ./walk.nix).walkWith {
+    isTypedAspect = isTyped;
+    # asked of undeclared keys alone, and below one of whatever stands there
+    plain = [ ];
+  };
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
   isGuard = e: (e.__guard or false) == true;
   isTyped = e: e ? id_hash && e ? key;

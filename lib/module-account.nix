@@ -184,6 +184,32 @@ let
       writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
       places = !keys.success || keys.value.places || base.places;
     };
+  # The options that the aspect modules of `cnf` and its facets' modules declare with a plain type, read from the modules
+  # as they stand. Where one does not say without its arguments what it declares, none is known.
+  plainOptions =
+    cnf:
+    let
+      modules = modulesOf cnf;
+      declared = builtins.tryEval (
+        let
+          all = builtins.concatMap spread modules;
+          options = builtins.zipAttrsWith (_: os: os) (map (m: m.options or { }) all);
+        in
+        builtins.seq options options
+      );
+    in
+    if modules != [ ] && declared.success then
+      (import ./plain-options.nix).plainIn (removeAttrs declared.value structural)
+    else
+      [ ];
+  modulesOf =
+    cnf:
+    cnf.aspectModules
+    ++ map (e: e.module) (
+      builtins.filter (e: builtins.isAttrs e && (e.category or null) == "facet" && e ? module) (
+        builtins.attrValues cnf.keySemantics
+      )
+    );
   # every key that the modules `all` write or declare, and whether one is `includes` or a nested key, beside the `names` that
   # an aspect has without them
   keysOf =
@@ -268,6 +294,7 @@ in
     applied
     guardReturned
     hasClassContent
+    plainOptions
     ;
   # The account a record carries, null where none of its modules can write anything. A function written at a class key is
   # a part of its aspect, so no module is for it.
