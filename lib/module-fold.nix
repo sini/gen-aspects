@@ -13,6 +13,7 @@
 let
   classFunctions = import ./class-functions.nix { inherit prelude merge; };
   path = import ./path.nix;
+  walker = (import ./walk.nix).walkWith { isTypedAspect = isTyped; };
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
   isGuard = e: (e.__guard or false) == true;
   isTyped = e: e ? id_hash && e ? key;
@@ -293,7 +294,7 @@ let
       (
         let
           type = modules.typeAt vocab;
-          reading = reader vocab meta given;
+          reading = reader false vocab meta given;
         in
         type
         // {
@@ -320,7 +321,7 @@ let
   # apart from its list (`__lifted`, as `taken` does for what is written). In `config` an aspect with a guard of its own is a
   # record that says none of its content, which `or` would read as absent: its keys are there, and refuse.
   reader =
-    vocab: meta: given:
+    telling: vocab: meta: given:
     let
       loc = meta.loc or [ "<guard>" ];
       at = prelude.concatStringsSep "." loc;
@@ -408,7 +409,126 @@ let
         else
           v;
     in
-    applied { inherit visible returned loc; };
+    applied {
+      inherit visible loc;
+      returned = if telling then v: { __said = [ { says = v; } ]; } else returned;
+    };
+  # What each module function of an aspect said, whole, one `{ says; }` for a set of definitions: it is applied once more, to the
+  # arguments it has in the evaluated aspect `plain`. So it is paid by who asks (`stands`), not by every aspect with a
+  # function.
+  saidIn =
+    vocab: meta: given: plain:
+    let
+      args = plain._module.args // {
+        inherit (plain) config options;
+      };
+      told =
+        m:
+        if builtins.isFunction m || m ? __functor then
+          told (
+            m (
+              args
+              // builtins.mapAttrs (k: _: args.${k} or (throw "gen-aspects: unread")) (prelude.functionArgs m)
+            )
+          )
+        else if builtins.isAttrs m then
+          m.config.__said or m.__said or [ ] ++ builtins.concatMap told (m.imports or [ ])
+        else
+          told (import m);
+    in
+    builtins.concatMap (d: told (reader true vocab meta given d.value)) meta.moduleFunctions;
+  # WHETHER WHAT THE MODULE FUNCTIONS OF AN ASPECT SAY STANDS: true, or the refusal. A plain definition is judged where it is written
+  # (lib/types.nix `judgePlain`), and a function's here, where it is applied. Nobody reads a misspelt key, so each undeclared
+  # one is opened as the walk over the tree opens it in a plain aspect (lib/walk.nix), and the aspect's own type refuses.
+  # `config` is the aspect as all of them make it. One with no undeclared key is asked nothing more, and a key that holds
+  # nothing but sets down to declared keys is right as it is written.
+  #
+  # Where a key doesn't open, and only there, what the functions wrote decides (`saidIn`):
+  # - a value that throws by itself is no mistake of a name, and nobody reads it: it stays unread;
+  # - so does a key that is said under a false condition alone;
+  # - what a guard that fired says there is not asked here: the functions are asked alone (`without k`).
+  # A closed gate refuses the name, whatever the value does.
+  judged =
+    vocab: defs: config: said: without:
+    let
+      undeclared = removeAttrs config (
+        vocab.declared
+        ++ [
+          "_module"
+          "__lifted"
+        ]
+      );
+    in
+    undeclared == { }
+    || builtins.all (stands vocab defs config said without) (builtins.attrNames undeclared);
+  stands =
+    vocab: defs: config: said: without: k:
+    let
+      opened =
+        v:
+        builtins.all (n: (n.value.__judged or null) == null) (
+          walker.walkSkipping (k: builtins.elem k vocab.declared) { ${k} = v; }
+        );
+      # `test` of each value in `v` whose condition holds; `odd` for a condition that is no boolean, which the type refuses
+      each =
+        odd: test: v:
+        let
+          t = typeOf v;
+        in
+        if t == "merge" then
+          builtins.all (each odd test) v.contents
+        else if t == "if" then
+          if builtins.isBool v.condition then !v.condition || each odd test v.content else odd
+        else if t == "override" || t == "order" then
+          each odd test v.content
+        else
+          test v;
+      below = f: v: builtins.all f (builtins.attrValues (removeAttrs v vocab.declared));
+      isSet = v: plainSet v && !(v ? outPath) && !(v ? __bodyTerm) && !(v ? left);
+      right = each false (v: isSet v && builtins.intersectAttrs ownFields v == { } && below right v);
+      # opens a value as far as `opened` does, so that what it throws is its own
+      written = each true (v: !(isSet v) || below written v);
+      # the sets of definitions in what a function returned, those under a condition that `holds`
+      setsIn =
+        holds: v:
+        let
+          t = typeOf v;
+        in
+        if t == "merge" then
+          builtins.concatMap (setsIn holds) v.contents
+        else if t == "if" then
+          if holds v.condition then setsIn holds v.content else [ ]
+        else if t == "override" || t == "order" then
+          setsIn holds v.content
+        else if builtins.isAttrs v && t == null then
+          [ v ]
+        else
+          [ ];
+      says = holds: builtins.filter (v: v ? ${k}) (builtins.concatMap (d: setsIn holds d.says) said);
+      here = says (c: c == true);
+      given = builtins.filter (d: d.value ? ${k}) defs;
+      byName = vocab.closedKeys && !vocab.recursiveClosed && !(builtins.elem k vocab.freeformKeys);
+      is =
+        test:
+        (builtins.tryEval test) == {
+          success = true;
+          value = true;
+        };
+    in
+    given != [ ] && !(vocab.modules.writes k)
+    || !byName && is (here != [ ] && builtins.all (v: right v.${k}) (here ++ map (d: d.value) given))
+    || is (opened config.${k})
+    || is (
+      here == [ ] && says (_: true) != [ ] || !byName && !(is (builtins.all (v: written v.${k}) here))
+    )
+    || opened (if given == [ ] then config.${k} else (without k).${k} or null);
+  # fields that the type of an aspect decides about whoever reads them
+  ownFields = {
+    id_hash = null;
+    key = null;
+    meta = null;
+    name = null;
+  };
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =
@@ -1100,7 +1220,18 @@ let
           );
     in
     {
-      inherit entry;
+      entry =
+        if meta ? moduleFunctions then
+          assert judged vocab defs plain.config (saidIn vocab meta defs plain) (
+            k:
+            (merge.evalModuleTree { prefix = loc; } (
+              baseOf type loc name
+              ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
+            )).config
+          );
+          entry
+        else
+          entry;
       rankOf = ranksSafely kind rankOf;
       lifted = map (e: classFunctions.classOf (if isHeld e then e.fired else e)) listed;
     };
