@@ -689,6 +689,9 @@ let
       // {
         inherit nests;
         mergeDefs = {
+          # The fold below is the submodule's own over coerced definitions. Without this gen-merge takes it for a
+          # rewritten check, and closes the type again at each build.
+          completed = sub.mergeDefs.completed;
           __functor =
             _: loc: defs:
             sub.mergeDefs loc (map coerce defs);

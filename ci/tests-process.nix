@@ -1066,7 +1066,7 @@
             case "$depth" in
               # The walk opens no `description` and no `name` of a typed aspect: their declared type holds no aspect.
               # Less than 185688, which opened them.
-              2) first=$thunks; [ "$first" = 178425 ] || die namespace "expected 178425 thunks" ;;
+              2) first=$thunks; [ "$first" = 178593 ] || die namespace "expected 178593 thunks" ;;
               4) step=$((thunks - first)); [ "$step" = 9118 ] || die namespace "expected 9118 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
@@ -1186,11 +1186,11 @@
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`). A further 10 for each aspect, and 27 for one with a guard,
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
-          # `no-guard` reads 162 thunks less for each aspect than 27944: the walk opens neither the `description` nor the
+          # `no-guard` reads 158 thunks less for each aspect than 27944: the walk opens neither the `description` nor the
           # `name` of the aspect and of its `ns`, by their declared type.
           # The three shapes with a law of several definitions read one thunk less for each aspect than 17896, 11376 and
           # 12048: the binding in `kindOf`, above at guard-success-path.
-          for pin in no-guard:26648 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
+          for pin in no-guard:26680 one-guard:9568 two-guards:17888 beside:11368 beside-nested:12040; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
