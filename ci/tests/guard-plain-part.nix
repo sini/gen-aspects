@@ -638,12 +638,43 @@ in
       ];
       expected = served;
     };
-    test-a-function-beside-a-set-is-coerced = {
+    test-a-function-beside-a-set-is-a-definition = {
       expr = row recursive typo [
-        (good // { typo = fn; })
+        (good // { typo = { config, ... }: { description = "f"; }; })
         { typo.chan.any = "k"; }
       ];
       expected = served;
+    };
+    # So two values for one channel are a conflict, as two sets with them are. Beside a guard it is told where the key is
+    # folded, and no module can write here, so the function keeps its own element there.
+    test-a-function-and-a-set-with-one-channel-conflict = {
+      expr =
+        let
+          r = row recursive typo [
+            (good // { typo = fn; })
+            { typo.chan.any = "k"; }
+          ];
+          twin = row recursive typo [
+            (good // { typo.chan.any = "f"; })
+            { typo.chan.any = "k"; }
+          ];
+        in
+        {
+          function = r.alone;
+          set = twin.alone;
+        };
+      expected = {
+        function = refused.alone // {
+          nodes = "served";
+          sites = "served";
+          minted = "served";
+        };
+        set = refused.alone // {
+          nodes = "served";
+          sites = "served";
+          minted = "served";
+        };
+      };
     };
     # Two strings at a first-level key: the aspect type joins them, so the aspect is served. A direct
     # read of the key beside a guard is the content law's, which refuses the two as a conflict.

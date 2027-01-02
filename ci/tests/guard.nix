@@ -622,7 +622,7 @@ in
       };
     };
 
-  flake.tests.guard.test-guard-multidef-module-functions-still-coerce-to-includes =
+  flake.tests.guard.test-guard-multidef-module-functions-are-definitions =
     let
       eval = mkSchemaEval {
         modules = [
@@ -644,8 +644,24 @@ in
       };
     in
     {
-      expr = builtins.length eval.config.aspects.modfn.includes;
-      expected = 2;
+      expr = {
+        inherit (eval.config.aspects.modfn) includes;
+        both =
+          (genMerge.evalModuleTree { } [
+            {
+              options.a = genMerge.mkOption { type = genMerge.types.str; };
+              options.b = genMerge.mkOption { type = genMerge.types.str; };
+            }
+            eval.config.aspects.modfn.classOne
+          ]).config;
+      };
+      expected = {
+        includes = [ ];
+        both = {
+          a = "1";
+          b = "2";
+        };
+      };
     };
 
   # a defunctionalized guard record flattens as a LEAF, never recursed
@@ -817,16 +833,13 @@ in
       };
     };
 
-  # den-hoag-cgobz: a module function written beside a guard record at one key is applied once, in
-  # this evaluation, as `coerced` applies it beside a plain second definition (the T4 shape): its
-  # fragment is UNCONDITIONAL, marked `coerced`, and holds the applied `includes` element in place of
-  # the function. RED (measured at gen-aspects 6c9ea4e): the fragment held the raw function, so no
-  # fragment was `coerced` (GA1 read `[ ]`) and firing the carrier handed the function onward.
-  flake.tests.guard.test-guard-multidef-module-function-is-one-applied-element =
+  # A module function beside a guard record is a definition of the aspect: it is applied where the definitions that
+  # fired are folded, and reads what they say. In the carrier as it is declared it stands in a fragment that is switched
+  # off, with one element for the closures in its result, which a framework registers there (gen-rules).
+  # RED (gen-aspects c370f812): it was an element of `includes`, and read the description of that element.
+  flake.tests.guard.test-guard-multidef-module-function-reads-what-fired =
     let
       gv = aspects.mkGuardVocab { };
-      # gen-aspects' `isTypedAspect` is not exported; the predicate is stated here.
-      isApplied = v: builtins.isAttrs v && v ? id_hash && v ? key && !(v.__guard or false);
       carrier =
         (mkSchemaEval {
           modules = [
@@ -835,40 +848,56 @@ in
               config.aspects.main =
                 { config, ... }:
                 {
-                  description = "Y";
-                  includes = [ { description = "T"; } ];
+                  includes = [ { description = "T ${config.description}"; } ];
                 };
             }
           ];
         }).config.aspects.main;
+      standing = builtins.filter (f: f.coerced or false) carrier.fragments;
+      fired = gv.applyGuard { } carrier;
     in
     {
-      expr = map (f: builtins.length f.body.includes == 1 && builtins.all isApplied f.body.includes) (
-        builtins.filter (f: f.coerced or false) carrier.fragments
-      );
-      expected = [ true ];
+      expr = {
+        standing = map (f: {
+          inherit (f) ofFunctions;
+          on = f.body.condition;
+          elements = map (e: e ? id_hash) f.body.content.includes;
+          # no guard has fired there, so what asks is refused
+          asks = map (
+            e: (builtins.tryEval (builtins.deepSeq (map (i: i.description) e.includes) true)).success
+          ) f.body.content.includes;
+        }) standing;
+        inherit (fired) description;
+        includes = map (i: i.description) fired.includes;
+      };
+      expected = {
+        standing = [
+          {
+            ofFunctions = true;
+            on = false;
+            elements = [ true ];
+            asks = [ false ];
+          }
+        ];
+        description = "G";
+        includes = [ "T G" ];
+      };
     };
 
-  # GA2 and GA3 (den-hoag-cgobz): the carrier's applied element equals the element the T4 shape (the
-  # same function beside a plain definition, no carrier) produces, read as its description and its own
-  # includes' descriptions. A framework aspect module writing `includes` at `main` reaches no carrier
-  # (F4(a): a carrier is not an aspect submodule) and applies INSIDE each element, as in T4; so the
-  # elements stay the functions' own, in definition order, under `mkIf`, `mkBefore` and `mkAfter`.
-  # RED for the `mkIf` and `mkBefore` rows: a carrier position evaluated as a whole aspect submodule,
-  # whose `includes` the aspect module also writes, indexes COMMON as the function's element.
-  flake.tests.guard.test-guard-multidef-module-function-element-equals-t4 =
+  # What a carrier of a guard and module functions fires to is what the same definitions are without the guard, with a
+  # framework's aspect module writing `includes` at `main`, under `mkIf`, `mkBefore` and `mkAfter`.
+  flake.tests.guard.test-guard-multidef-module-functions-equal-their-plain-twin =
     let
       gv = aspects.mkGuardVocab { };
       y = d: {
         config.aspects.main =
           { config, ... }:
           {
-            description = d;
-            includes = [ { description = "T-${d}"; } ];
+            includes = [ { description = "T-${d}-${config.description}"; } ];
           };
       };
       x.config.aspects.main = gv.vocab.always { description = "G"; };
-      p.config.aspects.main.description = "P";
+      p.config.aspects.main.description = "G";
       common = wrap: { name, ... }: {
         includes = genMerge.mkIf (name == "main") (wrap [ { description = "COMMON"; } ]);
       };
@@ -878,86 +907,48 @@ in
           inherit modules;
           aspectModules = extra;
         }).config.aspects.main;
-      view = e: [ e.description ] ++ map (i: i.description) e.includes;
-      carrierEls =
-        a:
-        map view (builtins.concatMap (f: if f.coerced or false then f.body.includes else [ ]) a.fragments);
-      t4Els =
-        a:
-        map view (
-          builtins.filter (
-            e:
-            builtins.elem e.description [
-              "Y"
-              "Y2"
-            ]
-          ) a.includes
-        );
-      row = extra: {
-        carrier = carrierEls (
-          eval extra [
-            x
-            (y "Y")
-          ]
-        );
-        t4 = t4Els (
-          eval extra [
-            p
-            (y "Y")
-          ]
-        );
+      vocabOf = extra: aspects.mkGuardVocab { aspectModules = extra; };
+      view = e: builtins.sort builtins.lessThan (map (i: i.description) e.includes);
+      row = extra: functions: {
+        guard = view ((vocabOf extra).applyGuard { } (eval extra ([ x ] ++ functions)));
+        plain = view (eval extra ([ p ] ++ functions));
       };
-      fired = gv.applyGuard { } (eval [ ] [ x (y "Y") ]);
+      same = v: {
+        guard = v;
+        plain = v;
+      };
     in
     {
       expr = {
-        # GA2: firing the carrier hands the applied element onward, beside the record's body
-        firedDescription = fired.description;
-        fired = map view fired.includes;
-        firedT4 = t4Els (eval [ ] [ p (y "Y") ]);
-        # GA3
-        mkIf = row [ (common (l: l)) ];
-        mkBefore = row [ (common genMerge.mkBefore) ];
-        mkAfter = row [ (common genMerge.mkAfter) ];
-        twoFunctions = {
-          carrier = carrierEls (eval [ (common (l: l)) ] [ x (y "Y") (y "Y2") ]);
-          t4 = t4Els (eval [ (common (l: l)) ] [ p (y "Y") (y "Y2") ]);
-        };
+        alone = row [ ] [ (y "Y") ];
+        mkIf = row [ (common (l: l)) ] [ (y "Y") ];
+        mkBefore = row [ (common genMerge.mkBefore) ] [ (y "Y") ];
+        mkAfter = row [ (common genMerge.mkAfter) ] [ (y "Y") ];
+        twoFunctions =
+          row
+            [ (common (l: l)) ]
+            [
+              (y "Y")
+              (y "Y2")
+            ];
       };
       expected =
         let
-          one = [
-            [
-              "Y"
-              "T-Y"
-            ]
+          one = same [
+            "COMMON"
+            "T-Y-G"
           ];
-          both = {
-            carrier = one;
-            t4 = one;
-          };
         in
         {
-          firedDescription = "G";
-          fired = one;
-          firedT4 = one;
-          mkIf = both;
-          mkBefore = both;
-          mkAfter = both;
-          twoFunctions = {
-            carrier = one ++ [
-              [
-                "Y2"
-                "T-Y2"
-              ]
-            ];
-            t4 = one ++ [
-              [
-                "Y2"
-                "T-Y2"
-              ]
-            ];
-          };
+          alone = same [ "T-Y-G" ];
+          mkIf = one;
+          mkBefore = one;
+          mkAfter = one;
+          twoFunctions = same [
+            "COMMON"
+            "T-Y-G"
+            "T-Y2-G"
+          ];
         };
     };
 

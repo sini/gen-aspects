@@ -1691,9 +1691,8 @@ in
       };
     };
 
-  # ★ A SPLIT ASPECT'S COERCED PART IS CONTENT. `aspectType` turns a function definition that is one
-  # of several definitions of an aspect into `{ includes = [ f ]; }`; that element is static content
-  # and its own includes resolve. A guard element is an anonymous parametric node, an edge; a guard
+  # ★ A MODULE FUNCTION AMONG SEVERAL DEFINITIONS IS ONE OF THEM: what it includes is the node's own, as it is
+  # where the function stands alone. A guard element is an anonymous parametric node, an edge; a guard
   # CARRIER placed by value (a split aspect's value) stays SEALED (den-hoag-42j86 OQ2). A split whose second
   # definition is `{ host, ... }:` makes the node itself a guard leaf, with no include sites.
   flake.tests.graph-facts.test-include-sites-split-aspect-shapes =
@@ -1721,8 +1720,7 @@ in
               };
           }
         ];
-        # CONTROL: the same function as the ONLY definition has no inline site; its include is the
-        # node's own.
+        # CONTROL: the same function as the ONLY definition.
         singleConfigFn = sites [
           ssh
           {
@@ -1755,14 +1753,8 @@ in
       expected = {
         splitConfigFn = [
           {
-            kind = "content";
-            target = "p/includes/[\"a:4\",\"aspects\",\"p\",\"includes\",0]";
-            sites = [
-              {
-                kind = "local";
-                target = "ssh";
-              }
-            ];
+            kind = "local";
+            target = "ssh";
           }
         ];
         singleConfigFn = [
