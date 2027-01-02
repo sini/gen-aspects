@@ -47,6 +47,37 @@ let
       inherit (a.ed) key description;
       marks = marks a.ed;
     };
+  classes = {
+    never-written = {
+      __absent = true;
+    };
+    written-null = null;
+    forced-null = genMerge.mkForce null;
+    default-null = genMerge.mkDefault null;
+    conditional-null = genMerge.mkIf true null;
+    forced-content = genMerge.mkForce { marks = [ "u" ]; };
+  };
+  # x with one of them, beside w: taken by its value, and included by its name
+  beside =
+    class:
+    let
+      as = evaluate [ (if class ? __absent then { } else { nixos = class; }) ] (x: x) (mark "w");
+      named = evaluate [ (if class ? __absent then { } else { nixos = class; }) ] (_: { }) (
+        mark "w" // { includes = [ "x" ]; }
+      );
+    in
+    {
+      taken = marks as.ed;
+      named =
+        builtins.sort builtins.lessThan
+          (genMerge.evalModuleTree { } (
+            [ { options.marks = option; } ]
+            ++ builtins.filter (m: m != null) [
+              named.ed.nixos
+              named.x.nixos
+            ]
+          )).config.marks;
+    };
   check = x: ed: expected: {
     expr = (evaluate [ x ] (x: x) ed).ed.description;
     inherit expected;
@@ -112,22 +143,122 @@ in
       expr = marks (evaluate [ { description = "no class"; } ] (x: x) (mark "w")).ed;
       expected = [ "w" ];
     };
-    # A limit: in the value a `null` that somebody wrote is the one that nobody did. Two plain definitions are refused here.
-    test-a-written-null-is-not-seen = {
+    # A priority on a whole class ends at its aspect: what x says of the class is settled in x, and a `null` is that x gives
+    # nothing. So the value taken says what an include of x by name does.
+    test-a-class-says-what-its-include-says = {
+      expr = builtins.mapAttrs (_: class: (beside class).taken) classes;
+      expected = builtins.mapAttrs (_: class: (beside class).named) classes;
+    };
+    test-what-they-say = {
+      expr = builtins.mapAttrs (_: class: (beside class).taken) classes;
+      expected = {
+        never-written = [ "w" ];
+        written-null = [ "w" ];
+        forced-null = [ "w" ];
+        default-null = [ "w" ];
+        conditional-null = [ "w" ];
+        forced-content = [
+          "u"
+          "w"
+        ];
+      };
+    };
+    test-what-they-say-below = {
+      expr = builtins.mapAttrs (
+        _: class: marks (evaluate [ { sub.nixos = class; } ] (x: x) { sub = mark "w"; }).ed.sub
+      ) (removeAttrs classes [ "never-written" ]);
+      expected = {
+        written-null = [ "w" ];
+        forced-null = [ "w" ];
+        default-null = [ "w" ];
+        conditional-null = [ "w" ];
+        forced-content = [
+          "u"
+          "w"
+        ];
+      };
+    };
+    # To empty the class in ed, say it in ed, or in the edit of what it takes.
+    test-a-forced-null-in-the-receiver-empties-it = {
       expr = {
-        taken = marks (evaluate [ { ${className} = null; } ] (x: x) (mark "w")).ed;
-        plain =
-          (builtins.tryEval
-            (evaluate [
-              (mark "w")
-              { ${className} = null; }
-            ] (x: x) { }).x.${className}
-          ).success;
+        written = (evaluate [ (mark "u") ] (x: x) { nixos = genMerge.mkForce null; }).ed.nixos;
+        edited = (evaluate [ (mark "u") ] (x: x // { nixos = genMerge.mkForce null; }) (mark "w")).ed.nixos;
       };
       expected = {
-        taken = [ "w" ];
-        plain = false;
+        written = null;
+        edited = null;
       };
+    };
+    # A class that is broken is refused where it is read, and nothing else of the aspect with it, in both orders of the definitions.
+    test-a-broken-class-is-refused-alone = {
+      expr =
+        let
+          read =
+            x: own: order:
+            let
+              definitions = [
+                ({ config, ... }: { aspects.ed = config.aspects.x; })
+                { aspects.ed = mark "w"; }
+              ]
+              ++ map (d: { aspects.ed = d; }) own;
+              as =
+                (genMerge.evalModuleTree { } (
+                  [
+                    {
+                      options.aspects =
+                        (aspects.mkAspectSchema {
+                          keySemantics = {
+                            nixos.category = "class";
+                            home.category = "class";
+                          };
+                        }).mkAspectOption
+                          { };
+                    }
+                    { aspects = { inherit x; }; }
+                  ]
+                  ++ order definitions
+                )).config.aspects;
+            in
+            {
+              nixos = marks as.ed;
+              includes = builtins.length as.ed.includes;
+              home = (builtins.tryEval (builtins.seq as.ed.home true)).success;
+            };
+          reverse = builtins.foldl' (acc: d: [ d ] ++ acc) [ ];
+          both = x: own: [
+            (read x own (ds: ds))
+            (read x own reverse)
+          ];
+          broken = throw "a broken class";
+          forced.home = genMerge.mkForce { };
+        in
+        {
+          type = both (mark "u" // { home = 3; }) [ ];
+          source = both (mark "u" // { home = broken; }) [ ];
+          receiver = both (mark "u") [ { home = broken; } ];
+          outranked = both (mark "u" // { home = broken; }) [ forced ];
+        };
+      expected =
+        let
+          served = home: {
+            nixos = [
+              "u"
+              "w"
+            ];
+            includes = 0;
+            inherit home;
+          };
+          twice = x: [
+            x
+            x
+          ];
+        in
+        {
+          type = twice (served false);
+          source = twice (served false);
+          receiver = twice (served false);
+          outranked = twice (served true);
+        };
     };
     # Alone the value is the reference that it was.
     test-alone-it-keeps-its-place = {

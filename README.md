@@ -578,9 +578,13 @@ of its own.
 
 Beside other definitions of a second name, `aspects.b = config.aspects.a;` adds what `a` says to `b`, whose place, `key` and
 generated `name` and `description` stay its own. Alone it stays a reference to `a`. An edit of a plain `a` adds what the edit
-says, and is refused where the same text in two definitions is. Two things can't be told from the value. A class or a channel
-that `a` writes as `null` counts as not written. The default of an option that an aspect module declares counts as written,
-so another value for it in `b` is in conflict: force one with `mkForce`.
+says, and is refused where the same text in two definitions is.
+
+What `a` says of a class is settled in `a`. A priority on a whole class ends there, so `b` gets what including `a` by name gives:
+`null`, under `mkForce` too, is that `a` gives the class nothing, and what `b` writes stays. A channel without an
+option of its own reads the same. To empty a class of `b`, write
+`mkForce null` in `b`. nixpkgs refuses a `null` beside content here, also one that nobody wrote. The default of an option that
+an aspect module declares counts as written, so another value for it in `b` is in conflict: force one with `mkForce`.
 
 Declare a changed aspect separately, for example `aspects.fresh.nixos.marks = [ "new" ];`, then include
 `config.aspects.fresh`.

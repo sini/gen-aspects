@@ -1506,8 +1506,8 @@ let
                             # and where it is declared does not, at its nested aspects too. Alone it stays the reference it is. What the type itself
                             # wrote into it is told from what somebody wrote by the type's own rule, never by the field's name: a `key`, an `id_hash`,
                             # a `meta.loc` or an `aspect-chain` that its declared path does not give is a definition like any other, and refused as one.
-                            # A `name` and a `description` that are not the generated ones are definitions, and a class or a channel that is `null`
-                            # was not written. Each is asked where its option is read, and not where another definition forces it, so what loses
+                            # A `name` and a `description` that are not the generated ones are definitions. What the value says of a class is settled
+                            # in its aspect, so one that is `null` there is given nothing, as an include by name gives nothing. Each is asked where its option is read, and not where another definition forces it, so what loses
                             # stays unread.
                             takenBeside =
                               {
@@ -1550,8 +1550,24 @@ let
                                       else
                                         v._type == "merge" && builtins.any forces v.contents
                                     );
+                                  # Who takes an aspect gives no priority unless by an edit, so the definitions written here are asked first and mostly
+                                  # alone. One that refuses forces nothing, and is refused where its key is read.
+                                  ranked = builtins.partition (o: isTypedAspect o.value) defs;
                                   outranked =
-                                    k: builtins.any (o: builtins.isAttrs o.value && o.value ? ${k} && forces o.value.${k}) defs;
+                                    k:
+                                    let
+                                      forcing =
+                                        o:
+                                        builtins.isAttrs o.value
+                                        && o.value ? ${k}
+                                        && (
+                                          let
+                                            t = builtins.tryEval (forces o.value.${k});
+                                          in
+                                          t.success && t.value
+                                        );
+                                    in
+                                    builtins.any forcing ranked.wrong || builtins.any forcing ranked.right;
                                   # A plain value loses to one that is forced, and is not opened there. An edit may have given this one a priority.
                                   loses =
                                     k:
@@ -1598,26 +1614,21 @@ let
                                       e
                                   );
                                   # A function at a class key stands in the list and is part of its class: a forced list leaves it, and a forced class
-                                  # takes it. The elements are looked at only where something may be forced.
+                                  # takes it. No other class is opened for the list: one that is broken is refused where it is read.
                                   listed =
                                     if !(builtins.isList value.includes) then
                                       value.includes
-                                    else if
-                                      functions
-                                      || outranked "includes"
-                                      || builtins.any (k: isClass k && outranked k) (builtins.attrNames cnf.keySemantics)
-                                    then
+                                    else
                                       let
                                         split = builtins.partition (e: classKeyOf e == null) elements;
+                                        stays = e: !(outranked (classKeyOf e));
                                       in
                                       if split.wrong == [ ] then
                                         elements
+                                      else if functions || outranked "includes" then
+                                        merge.liftedMerge (split.right != [ ]) split.right (builtins.filter stays split.wrong)
                                       else
-                                        merge.liftedMerge (split.right != [ ]) split.right (
-                                          builtins.filter (e: !(outranked (classKeyOf e))) split.wrong
-                                        )
-                                    else
-                                      elements;
+                                        builtins.filter (e: classKeyOf e == null || stays e) elements;
                                 in
                                 d
                                 // {
