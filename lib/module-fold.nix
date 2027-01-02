@@ -409,10 +409,13 @@ let
         else
           v;
     in
-    applied {
-      inherit visible loc;
-      returned = if telling then v: { __said = [ { says = v; } ]; } else returned;
-    };
+    if telling then
+      applied {
+        inherit visible loc;
+        returned = v: { __said = [ { says = v; } ]; };
+      }
+    else
+      applied { inherit visible returned loc; };
   # What each module function of an aspect said, whole, one `{ says; }` for a set of definitions: it is applied once more, to the
   # arguments it has in the evaluated aspect `plain`. So it is paid by who asks (`stands`), not by every aspect with a
   # function. Whoever comes to record in the fold itself what a function said, keeps that one record and drops this.
@@ -437,10 +440,10 @@ let
           told (import m);
     in
     builtins.concatMap (d: told (reader true vocab meta given d.value)) meta.moduleFunctions;
-  # WHETHER WHAT THE MODULE FUNCTIONS OF AN ASPECT SAY STANDS: true, or the refusal. A plain definition is judged where it is written
+  # WHETHER WHAT THE MODULE FUNCTIONS OF AN ASPECT SAY AT THE UNDECLARED KEY `k` STANDS: true, or the refusal. A plain definition is judged where it is written
   # (lib/types.nix `judgePlain`), and a function's here, where it is applied. Nobody reads a misspelt key, so each undeclared
   # one is opened as the walk over the tree opens it in a plain aspect (lib/walk.nix), and the aspect's own type refuses.
-  # `config` is the aspect as all of them make it. One with no undeclared key is asked nothing more, and a key that holds
+  # `config` is the aspect as all of them make it. One with no undeclared key is not asked (`fold`), and a key that holds
   # nothing but sets down to declared keys is right as it is written.
   #
   # Where a key doesn't open, and only there, what the functions wrote decides (`saidIn`):
@@ -448,19 +451,6 @@ let
   # - so does a key that is said under a false condition alone;
   # - what a guard that fired says there is not asked here: the functions are asked alone (`without k`).
   # A closed gate refuses the name, whatever the value does.
-  judged =
-    vocab: defs: config: said: without:
-    let
-      undeclared = removeAttrs config (
-        vocab.declared
-        ++ [
-          "_module"
-          "__lifted"
-        ]
-      );
-    in
-    undeclared == { }
-    || builtins.all (stands vocab defs config said without) (builtins.attrNames undeclared);
   stands =
     vocab: defs: config: said: without: k:
     let
@@ -1220,15 +1210,16 @@ let
           );
     in
     {
+      # The names alone say that there is nothing to judge.
       entry =
-        if meta ? moduleFunctions then
-          assert judged vocab defs plain.config (saidIn vocab meta defs plain) (
+        if meta ? moduleFunctions && removeAttrs entry vocab.declared != { } then
+          assert builtins.all (stands vocab defs plain.config (saidIn vocab meta defs plain) (
             k:
             (merge.evalModuleTree { prefix = loc; } (
               baseOf type loc name
               ++ map (d: type.nests.entry (d // { value = removeAttrs d.value [ k ]; })) given
             )).config
-          );
+          )) (builtins.attrNames (removeAttrs entry vocab.declared));
           entry
         else
           entry;
