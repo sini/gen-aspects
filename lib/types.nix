@@ -1530,11 +1530,17 @@ let
             let
               checked = GT.checkGuardIn guardVocab loc cnf "aspect `${prelude.concatStringsSep "." loc}`" v;
               file = (builtins.head defs).file or "<unknown>";
-              meta = (v.meta or { }) // {
-                inherit (guardVocab) classKeys declared;
-                inherit loc file;
-                inherit keyLaws;
-              };
+              meta =
+                (v.meta or { })
+                // {
+                  inherit (guardVocab) classKeys declared;
+                  inherit loc file;
+                  inherit keyLaws;
+                }
+                # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
+                // (
+                  if cnf.providerPrefix == [ ] && !(v ? meta.origin) then { } else { origin = cnf.providerPrefix; }
+                );
               body = checked.__served.value;
             in
             {
@@ -1940,51 +1946,74 @@ let
 
   kindOf =
     meta: k:
-    let
-      kind = meta.keyLaws.${k} or (if builtins.elem k (meta.classKeys or [ ]) then "class" else null);
-    in
-    if kind == "class" then
+    if
+      (meta.keyLaws.${k} or null) == "class"
+      || !(meta ? keyLaws.${k}) && builtins.elem k (meta.classKeys or [ ])
+    then
       "class"
     else if k == "includes" then
       "includes"
-    else if kind == "typed" then
-      "typed"
-    else if kind == "raw" then
-      "raw"
-    else if kind == "cut" then
-      "cut"
+    # "typed", "raw" or "cut"
+    else if meta ? keyLaws.${k} && meta.keyLaws.${k} != "module" then
+      meta.keyLaws.${k}
     else if k == "name" || k == "description" then
       "str"
     else if k == "key" || k == "id_hash" then
       "written"
-    else if kind == "module" || builtins.elem k (meta.vocab.declared or meta.declared or [ ]) then
+    else if meta ? keyLaws.${k} || builtins.elem k (meta.vocab.declared or meta.declared or [ ]) then
       "module"
     else
       "nested";
+  # The body of a guard that is the one definition of its aspect, in the form its firing publishes. Its strings and the
+  # fields the type writes pass the law that several definitions pass, each where it is read; a plain string is its own
+  # merge. A body with both `key` and `id_hash` is an aspect written by its value and keeps its own.
   oneAt =
-    meta: v:
-    if builtins.isAttrs v && !(v ? __mint) && !(v ? _type) then
-      builtins.mapAttrs (
-        k: x:
-        let
-          kd = kindOf meta k;
-        in
-        if kd == "module" then
-          {
-            imports = [
+    let
+      law = import ./content-law.nix {
+        inherit
+          prelude
+          merge
+          classContentType
+          kindOf
+          orEmpty
+          mintAspectId
+          ;
+        leaf = merge.types.anything.merge;
+      };
+      # `run`: the path below the aspect
+      below =
+        run: meta: v:
+        if builtins.isAttrs v && !(v ? __mint) && !(v ? _type) then
+          builtins.mapAttrs (
+            k: x:
+            let
+              kd = kindOf meta k;
+            in
+            if kd == "module" then
               {
-                _file = meta.file or "<unknown>";
-                config.${k} = x;
+                imports = [
+                  {
+                    _file = meta.file or "<unknown>";
+                    config.${k} = x;
+                  }
+                ];
               }
-            ];
-          }
-        else if kd == "nested" then
-          oneAt meta x
+            else if kd == "nested" then
+              below (run ++ [ k ]) meta x
+            else if kd == "str" && !(builtins.isString x) || kd == "written" && !(v ? key && v ? id_hash) then
+              (law meta (meta.loc ++ run) [
+                {
+                  file = meta.file or "<unknown>";
+                  value.${k} = x;
+                }
+              ]).${k}
+            else
+              x
+          ) v
         else
-          x
-      ) v
-    else
-      v;
+          v;
+    in
+    below [ ];
 
   withLaws = make: cnf: make (keyLawsOf cnf) (withModules cnf { });
   # THE MODULES A GUARDED ASPECT MOUNTS, told once per construction (lib/module-account.nix): the type states them beside

@@ -4483,4 +4483,47 @@ in
         expectedError.msg = "written by the aspect type; remove the definition";
       };
     };
+
+  # What one guard writes is refused with the text that two guards of the aspect have.
+  flake.testsError.one-guard-laws =
+    let
+      fired =
+        bodies:
+        gv.applyGuard { } (
+          (genMerge.evalModuleTree { } (
+            [ { options.aspects = (aspects.mkAspectSchema { }).mkAspectOption { }; } ]
+            ++ map (body: { config.aspects.ed = gv.vocab.always body; }) bodies
+          )).config.aspects.ed
+        );
+      both = name: body: get: msg: {
+        "test-${name}-one" = {
+          expr = get (fired [ body ]);
+          expectedError.msg = msg;
+        };
+        "test-${name}-two" = {
+          expr = get (fired [
+            body
+            { }
+          ]);
+          expectedError.msg = msg;
+        };
+      };
+      written =
+        at: exactly "gen-aspects: the option `${at}' is written by the aspect type; remove the definition.";
+      from = msg: "^" + lib.escapeRegex msg;
+    in
+    both "key" { key = "other"; } (x: x.key) (written "ed.key")
+    // both "forced-id-hash" { id_hash = genMerge.mkForce "other"; } (x: x.id_hash) (
+      written "ed.id_hash"
+    )
+    // both "nested-key" { sub.low.key = "ed"; } (x: x.sub.low.key) (written "ed.sub.low.key")
+    // both "string-of-another-type" { description = 3; } (x: x.description) (
+      from "gen-merge: a definition for option `ed.description' is not of the expected type"
+    )
+    // both "string-of-two-values" {
+      description = genMerge.mkMerge [
+        "x"
+        "y"
+      ];
+    } (x: x.description) (from "gen-merge: the option `ed.description' has conflicting definitions:");
 }
