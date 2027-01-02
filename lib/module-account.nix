@@ -10,6 +10,7 @@
   mintAspectId,
   # the names of the options every aspect has
   structural,
+  undeclaredRefusal,
 }:
 let
   typeOf = v: if builtins.isAttrs v then v._type or null else null;
@@ -161,6 +162,30 @@ let
     // {
       active = true;
       listens = true;
+      # What is wrong with the undeclared key `k` that one of them wrote as `v`, or null: what the check of a guard says of such a key
+      # (lib/types.nix `undeclaredRefusal`), and of a context function there, what its type says.
+      refusalAt =
+        loc: k: v:
+        let
+          closure =
+            run: v:
+            if builtins.isFunction v then
+              if (import ./can-take.nix { inherit prelude; }).atLeast cnf.moduleArgs v then
+                null
+              else
+                (import ./type-refusals.nix { inherit prelude; }).bareClosureRefusal cnf (loc ++ run)
+            else if !(builtins.isAttrs v) || v ? _type || v ? __functor || v ? __guard || v ? id_hash then
+              null
+            else
+              builtins.foldl' (acc: n: if acc == null then closure (run ++ [ n ]) v.${n} else acc) null (
+                builtins.attrNames (removeAttrs v vocab.declared)
+              );
+          r = undeclaredRefusal true vocab loc { ${k} = v; };
+        in
+        if r != null then r else closure [ k ] v;
+      # whether one of them writes an undeclared key. One whose keys are not known without its arguments may.
+      undeclared =
+        !keys.success || builtins.any (k: !(builtins.elem k vocab.declared)) keys.value.touched;
       writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
       places = !keys.success || keys.value.places || base.places;
     };

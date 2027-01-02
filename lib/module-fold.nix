@@ -302,6 +302,12 @@ let
             type.getSubModules
             ++ [
               {
+                ${if vocab.modules.undeclared or false then "options" else null}.__said = merge.mkOption {
+                  type = merge.types.listOf merge.types.raw;
+                  default = [ ];
+                };
+              }
+              {
                 options.__lifted = merge.mkOption {
                   inherit (((modules.typeAt vocab).getSubOptions (meta.loc or [ "<guard>" ])).includes) type;
                   default = [ ];
@@ -408,7 +414,59 @@ let
         else
           v;
     in
-    applied { inherit visible returned loc; };
+    applied {
+      inherit visible loc;
+      # what it said, whole, where it may hold a key that nobody reads (`judged`)
+      returned =
+        if vocab.modules.undeclared or false then
+          v:
+          merge.mkMerge [
+            (returned v)
+            # in a set: the list would merge a property
+            { __said = [ { says = v; } ]; }
+          ]
+        else
+          returned;
+    };
+  # `value` of a fold in which the module functions of the aspect said `said`, if no undeclared key of theirs is a mistake: an orphan
+  # leaf, a key that a closed gate refuses, a context function. Nobody reads a misspelt key, so it is asked here, with the `config`
+  # that the fold has. What throws when it is looked at is not told from a mistake, and stays unread.
+  judged =
+    loc: vocab: said: value:
+    let
+      holds =
+        c:
+        (builtins.tryEval (c == true)) == {
+          success = true;
+          value = true;
+        };
+      setsIn =
+        v:
+        let
+          t = typeOf v;
+        in
+        if !(holds (builtins.isAttrs v)) || isGuard v then
+          [ ]
+        else if t == "merge" then
+          builtins.concatMap setsIn v.contents
+        else if t == "if" then
+          if holds v.condition then setsIn v.content else [ ]
+        else if t == "override" || t == "order" then
+          setsIn v.content
+        else if t == null then
+          [ v ]
+        else
+          [ ];
+      wrong = builtins.filter (r: r.success && r.value != null) (
+        builtins.concatMap (
+          s:
+          map (k: builtins.tryEval (vocab.modules.refusalAt loc k s.${k})) (
+            builtins.attrNames (removeAttrs s vocab.declared)
+          )
+        ) (builtins.concatMap (d: setsIn d.says) said)
+      );
+    in
+    if wrong == [ ] then value else throw (builtins.head wrong).value;
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =
@@ -861,6 +919,7 @@ let
               removeAttrs plain.options [
                 "_module"
                 "__lifted"
+                "__said"
                 "key"
                 "id_hash"
                 "meta"
@@ -1094,13 +1153,18 @@ let
             removeAttrs plain.config [
               "_module"
               "__lifted"
+              "__said"
               "key"
               "id_hash"
             ]
           );
     in
     {
-      inherit entry;
+      entry =
+        if meta ? moduleFunctions && vocab.modules.undeclared or false then
+          judged loc vocab plain.config.__said entry
+        else
+          entry;
       rankOf = ranksSafely kind rankOf;
       lifted = map (e: classFunctions.classOf (if isHeld e then e.fired else e)) listed;
     };
@@ -1179,6 +1243,7 @@ let
             removeAttrs alone.config [
               "_module"
               "__lifted"
+              "__said"
               "key"
               "id_hash"
               "name"
