@@ -336,6 +336,68 @@ in
         written = "refused";
       };
     };
+    # An aspect that comes by a namespace brings the names that were declared for it there, and keeps them under a second name in
+    # the same namespace here. What an edit adds is no such name.
+    test-what-an-imported-aspect-declares = {
+      expr =
+        let
+          inherit (args) genMerge;
+          schema = args.aspects.mkAspectSchema { keySemantics.T.category = "class"; };
+          run =
+            from: modules:
+            (genMerge.evalModuleTree { } (
+              [
+                { options.schema = schema.schemaOption; }
+                (schema.mkAspectModule { })
+                (schema.mkNamespace {
+                  name = "tools";
+                  inherit from;
+                })
+              ]
+              ++ modules
+            )).config.tools;
+          far =
+            run
+              [ ]
+              [
+                {
+                  config.schema.aspect.options.opt = genMerge.mkOption {
+                    type = genMerge.types.raw;
+                    default = null;
+                  };
+                }
+                {
+                  tools.web = m "W" // {
+                    opt.enable = true;
+                    kid = m "k" // {
+                      opt.enable = true;
+                    };
+                  };
+                }
+              ];
+          b = put: (run [ far ] [ ({ config, ... }: { tools.b = put config.tools.web; }) ]).b;
+        in
+        {
+          second-name = f.caught (b (web: web)).opt.enable;
+          second-name-nested = f.caught (b (web: web)).kid.opt.enable;
+          with-a-class = f.caught (b (web: web // m "n")).opt.enable;
+          below-a-key =
+            f.caught
+              (b (web: {
+                foo = web;
+              })).foo.opt.enable;
+          misspelt = f.caught (b (web: web // words.misspelt)).X;
+          misspelt-below = f.caught (b (web: web // { kid = web.kid // words.misspelt; })).kid.X;
+        };
+      expected = {
+        second-name = true;
+        second-name-nested = true;
+        with-a-class = true;
+        below-a-key = true;
+        misspelt = "refused";
+        misspelt-below = "refused";
+      };
+    };
     test-control-the-copies-are-served = {
       expr = table (
         gate: way:
