@@ -1,7 +1,12 @@
 # WHAT THE GRAPH OPENS. A nested aspect is a node wherever it stands, under `description` too, which is read as text
-# only where it is no set. A nested key or class that throws stops the graph, whoever writes it.
+# only where it is no set.
+#
+# The `present-limit` cells pin what this version refuses and nixpkgs and the earlier main serve. A limit is not a
+# rule: the refusal is there to be lifted. Beside each stands the nearest form that is served, and must stay so.
 {
   aspects,
+  genAlgebra,
+  genIdentity,
   genMerge,
   mkSchemaEval,
   ...
@@ -40,13 +45,15 @@ let
       inherit (base) q;
       inherit ed;
     };
-  nodesOf =
-    defs:
+  nodesIn =
+    over: defs:
     let
-      inherit (aspects.graphFacts cnf (treeOf (map (d: { aspects.ed = d; }) defs))) nodes;
+      tree = (mkSchemaEval (over // { modules = map (d: { aspects.ed = d; }) defs; })).config.aspects;
+      inherit (aspects.graphFacts over tree) nodes;
       r = builtins.tryEval (builtins.deepSeq nodes nodes);
     in
     if r.success then r.value else "refused";
+  nodesOf = nodesIn cnf;
   # the same body from a plain definition beside a module function, from two plain sets, from the function alone, and
   # from the function beside a guard
   ways =
@@ -76,6 +83,32 @@ let
       (m "p")
       ({ lib, ... }: body)
     ];
+  # a context function, registered as the framework's door registers one (../fixtures/closure-door.nix)
+  door = import ../fixtures/closure-door.nix {
+    inherit aspects;
+    T = genAlgebra.term genIdentity.hashIdentity;
+  } { f = { host, ... }: { T = boom; }; };
+  writtenContextFunction = nodesIn (cnf // { inherit (door) ref; }) [
+    (m "p")
+    ({ lib, ... }: { sub = door.nodes.f; })
+  ];
+  # an aspect module declares `tier`
+  nodesWithTier = nodesIn (
+    cnf
+    // {
+      aspectModules = [
+        {
+          options.tier = genMerge.mkOption {
+            type = genMerge.types.str;
+            default = "e";
+          };
+        }
+      ];
+    }
+  );
+  tierA = m "p" // {
+    tier = "a";
+  };
 in
 {
   flake.tests.what-the-graph-opens = {
@@ -153,7 +186,7 @@ in
       expr = (read { q = removeAttrs base.q [ "description" ]; }).nodes;
       expected = [ "q" ];
     };
-    test-a-thrown-nested-key-or-class-stops-the-graph = {
+    test-present-limit-a-nested-key-or-class-that-throws = {
       expr = {
         key = ways { sub = boom; };
         class = ways { sub.T = boom; };
@@ -172,12 +205,12 @@ in
           class = v;
         };
     };
-    # the ways out the README gives
-    test-a-throw-inside-the-class-or-behind-a-guard-is-served = {
+    # the ways out the README gives: the throw inside the class or an option of it, or in a context function
+    test-a-throw-inside-the-class-or-in-a-context-function-is-served = {
       expr = {
         inClass = written { sub.T = _: { marks = boom; }; };
         inOption = written { sub.T.marks = boom; };
-        behindGuard = written { sub = guard (pred.has "host") { T.marks = boom; }; };
+        inContextFunction = writtenContextFunction;
       };
       expected =
         let
@@ -189,8 +222,66 @@ in
         {
           inClass = v;
           inOption = v;
-          behindGuard = v;
+          inContextFunction = v;
         };
+    };
+    # a guard around the throw is no way out; beside it, the same guard around a value that does not throw is served
+    test-present-limit-a-guard-around-a-throwing-nested-key-or-class = {
+      expr = {
+        key = written { sub = guard (pred.has "host") boom; };
+        class = written { sub = guard (pred.has "host") { T = boom; }; };
+        served = written { sub = guard (pred.has "host") (m "s"); };
+      };
+      expected = {
+        key = "refused";
+        class = "refused";
+        served = [
+          "ed"
+          "ed/sub"
+        ];
+      };
+    };
+    test-present-limit-two-values-for-an-option-nobody-reads = {
+      expr = {
+        option = nodesWithTier [
+          tierA
+          ({ lib, ... }: { tier = "b"; })
+        ];
+        name = nodesOf [
+          (m "p" // { name = "a"; })
+          ({ lib, ... }: { name = "b"; })
+        ];
+        optionThatThrows = nodesWithTier [
+          (m "p")
+          ({ lib, ... }: { tier = boom; })
+        ];
+        plainTwin = nodesWithTier [
+          tierA
+          { tier = "b"; }
+        ];
+        forced = nodesWithTier [
+          tierA
+          ({ lib, ... }: { tier = genMerge.mkForce "b"; })
+        ];
+        writtenOnce = nodesWithTier [
+          tierA
+          ({ lib, ... }: m "f")
+        ];
+        besideGuard = nodesWithTier [
+          (guard (pred.has "host") (m "g"))
+          tierA
+          ({ lib, ... }: { tier = "b"; })
+        ];
+      };
+      expected = {
+        option = "refused";
+        name = "refused";
+        optionThatThrows = "refused";
+        plainTwin = "refused";
+        forced = [ "ed" ];
+        writtenOnce = [ "ed" ];
+        besideGuard = [ "ed" ];
+      };
     };
   };
 }

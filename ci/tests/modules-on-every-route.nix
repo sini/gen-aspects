@@ -3159,5 +3159,32 @@ in
         ];
       };
     };
+    # A PRESENT LIMIT, not a rule: a module function that returns a guard beside a forced class is refused, where the
+    # forced class outranks the guard anyway and the earlier main serves it. Served, and to stay so: the guard as a
+    # definition of its own, and a context function.
+    test-present-limit-a-module-function-returns-a-guard-beside-a-forced-class =
+      let
+        forced.T = mkForce { marks = [ "F" ]; };
+        with' =
+          d:
+          has "d" {
+            defs.x = [
+              forced
+              d
+            ];
+          };
+      in
+      {
+        expr = {
+          returned = with' ({ lib, ... }: on (m "g"));
+          ownDefinition = with' (on (m "g"));
+          contextFunction = with' (perDesk (m "g"));
+        };
+        expected = {
+          returned = "refused";
+          ownDefinition = [ "F" ];
+          contextFunction = [ "F" ];
+        };
+      };
   };
 }

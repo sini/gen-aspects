@@ -4092,7 +4092,8 @@ in
           (
             exactly "gen-aspects: aspect `x`: a function at a class key or in the list that a module function of this aspect returns reads `config.description`. The aspect has definitions with a guard, and the closure is registered before any of them fires, so it would read a value that is no instance's. Write that function in a definition of its own, or read the value in the module function's own content."
           );
-      # a guard that a module function returns: beside a guard, beside a set, and alone
+      # a guard that a module function returns: beside a guard, beside a set, and alone. The refusal is a PRESENT
+      # LIMIT of this version, not a rule (modules-on-every-route's `present-limit` cell has its program).
       test-a-function-returns-a-guard-beside-a-guard =
         thrown (fired [ ({ lib, ... }: has { description = "R"; }) ]).description
           guardReturned;
@@ -4288,10 +4289,10 @@ in
           "g.sub.includes.0.deep needs user from different suppliers";
     };
 
-  # THE TRADE, chosen (den-hoag-z86nb). The graph opens a `description` that is a set, so it asks each one whether it
-  # is. One that recurses without end stops the graph although nobody reads it: `tryEval` does not catch it. nixpkgs
-  # serves the plain twin while nobody reads the two values. The other way, a node that stands under `description`
-  # vanished without a word.
+  # A PRESENT LIMIT, not a rule: the graph opens a `description` that is a set, so it asks each one whether it is.
+  # One that recurses without end or aborts stops the graph today although nobody reads it, since `tryEval` does not
+  # catch it. nixpkgs and the earlier main serve it. Beside them, what is served and must stay so: one function's
+  # `description` built from a plain text.
   flake.testsError.what-the-graph-opens =
     let
       cnf.keySemantics.nixos.category = "class";
@@ -4306,14 +4307,35 @@ in
         ({ config, ... }: { sub.description = "y-${config.description}"; })
       ];
     in
+    let
+      nodes =
+        defs:
+        (aspects.graphFacts cnf
+          (mkSchemaEval (cnf // { modules = map (d: { aspects.ed = d; }) defs; })).config.aspects
+        ).nodes;
+    in
     {
-      test-two-functions-that-build-a-description-from-each-other-recurse = {
-        expr =
-          (aspects.graphFacts cnf
-            (mkSchemaEval (cnf // { modules = map (d: { aspects.ed = d; }) two; })).config.aspects
-          ).nodes;
+      test-present-limit-two-functions-that-build-a-description-from-each-other = {
+        expr = nodes two;
         # the message alone: the class of this error differs between evaluator builds
         expectedError.msg = "infinite recursion encountered";
+      };
+      test-present-limit-a-description-that-aborts = {
+        expr = nodes [
+          { nixos = { }; }
+          ({ lib, ... }: { description = abort "a description that aborts"; })
+        ];
+        expectedError.msg = "a description that aborts";
+      };
+      test-one-function-builds-its-description-from-a-plain-text = {
+        expr = nodes [
+          (builtins.head two)
+          ({ lib, ... }: { sub.description = "s"; })
+        ];
+        expected = [
+          "ed"
+          "ed/sub"
+        ];
       };
       test-nixpkgs-serves-the-plain-twin-while-nobody-reads-it = {
         expr =
@@ -4335,6 +4357,29 @@ in
             ];
           }).config.marks;
         expected = [ "served" ];
+      };
+    };
+
+  # `id_hash` is the type's to write. A module function that writes it is refused by name.
+  flake.testsError.a-written-id-hash =
+    let
+      cnf.keySemantics.nixos.category = "class";
+    in
+    {
+      test-by-a-module-function = {
+        expr =
+          (aspects.graphFacts cnf
+            (mkSchemaEval (
+              cnf
+              // {
+                modules = [
+                  { aspects.ed.nixos = { }; }
+                  { aspects.ed = { lib, ... }: { id_hash = "x"; }; }
+                ];
+              }
+            )).config.aspects
+          ).nodes;
+        expectedError.msg = "written by the aspect type; remove the definition";
       };
     };
 }
