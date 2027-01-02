@@ -303,11 +303,54 @@ in
         ];
     };
   inherit option;
-  # `value` of a fold that told `told`, if no guard is lost in it
+  # `value` of a fold that told `told`, if no guard is lost in it and nothing that a function returned is a mistake: its guards, on or
+  # off, and what stands beside them. A misspelt key is read by nobody, so it is judged here, with the `config` that the fold has.
+  # One whose value throws is not told from it, and stays unread.
   complete =
-    loc: told: value:
+    loc: vocab: told: value:
+    let
+      # the sets of definitions in a result; what throws when it is looked at holds none
+      holds =
+        c:
+        (builtins.tryEval (c == true)) == {
+          success = true;
+          value = true;
+        };
+      setsIn =
+        v:
+        let
+          t = typeOf v;
+        in
+        if !(holds (builtins.isAttrs v)) then
+          [ ]
+        else if isGuard v then
+          if isWritten v then setsIn v.body else [ ]
+        else if t == "merge" then
+          builtins.concatMap setsIn v.contents
+        else if t == "if" then
+          if holds v.condition then setsIn v.content else [ ]
+        else if t == "override" || t == "order" then
+          setsIn v.content
+        else if t == null && !(v ? __bodyTerm) then
+          [ v ]
+        else
+          [ ];
+      wrong = builtins.filter (r: r.success && r.value != null) (
+        builtins.concatMap (
+          t:
+          builtins.concatMap (
+            s:
+            map (k: builtins.tryEval (vocab.modules.refusalAt loc k s.${k})) (
+              builtins.attrNames (removeAttrs s vocab.declared)
+            )
+          ) (setsIn t.says)
+        ) told
+      );
+    in
     if builtins.any (t: t.lost) told then
       throw "gen-aspects: ${aspectAt loc}: a module function of this aspect returns a guard to who reads it that it did not return where the aspect was declared. Write the guard as a definition of its own."
+    else if wrong != [ ] then
+      throw (builtins.head wrong).value
     else
       value;
   # What a fold told, by tag.

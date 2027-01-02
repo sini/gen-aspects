@@ -1158,7 +1158,7 @@ let
       );
       told = returnedGuards.toldIn whole.told;
     in
-    whole // { entry = returnedGuards.complete args.loc whole.told whole.entry; };
+    whole // { entry = returnedGuards.complete args.loc args.vocab whole.told whole.entry; };
   # WHAT THE MODULES WRITE INTO AN ASPECT THAT STANDS FOR SEVERAL ENTITIES AND NOT FOR THE READER ITSELF: once, whoever
   # it is for. `each`: the definitions of each entity as written (`together`, with none held here). What the definitions
   # write is not in it: they stand in the entities' own instances.

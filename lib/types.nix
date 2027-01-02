@@ -2111,6 +2111,7 @@ let
       }
     );
   moduleAccount = import ./module-account.nix {
+    inherit undeclaredRefusal;
     inherit
       prelude
       kindOf
