@@ -4145,7 +4145,7 @@ in
             ];
           }).config.aspects.x.includes
           (
-            exactly "gen-aspects: aspect `x`: a module function that stands in this list returns a guard. Write the guard into the list, or a context function, `{ host, ... }: { … }`."
+            exactly "gen-aspects: aspect `x`: a module function that stands in this list returns a guard. Define the function as an aspect of its own and write its name into the list. A function that returns the guard alone can be replaced by the guard itself, if no module mounted into every aspect writes into that element."
           );
       test-a-context-function-in-a-returned-guard =
         thrown
