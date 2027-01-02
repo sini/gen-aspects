@@ -326,6 +326,36 @@ in
         ]).nodes;
       expected = [ "us" ];
     };
+    # The same list for who searches an authored aspect before it is merged. The order of the names is not promised.
+    test-the-names-are-published = {
+      expr =
+        let
+          names = aspectModules: lib.sort lib.lessThan (aspects.plainOptions { inherit aspectModules; });
+        in
+        {
+          none = names [ ];
+          text = names [ (option text) ];
+          raw = names [ (option genMerge.types.raw) ];
+          # a module that says nothing without its arguments hides what the others declare
+          unread = names [
+            (option text)
+            ({ config, ... }: if config.name == "x" then { } else option text)
+          ];
+        };
+      expected =
+        let
+          own = [
+            "description"
+            "name"
+          ];
+        in
+        {
+          none = own;
+          text = own ++ [ "tier" ];
+          raw = own;
+          unread = own;
+        };
+    };
     # In a set that the type did not stamp, `description` is a key like any other.
     test-in-a-set-of-no-type-it-is-a-key = {
       expr =

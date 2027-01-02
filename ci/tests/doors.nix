@@ -52,6 +52,7 @@ let
     "aspectOrFn"
     "mkIsModuleFn"
     "keyCategory"
+    "plainOptions"
     "mkAspectSchema"
     "graphFacts"
     "projectionFacts"

@@ -53,6 +53,7 @@ let
       aspectOrFn
       mkIsModuleFn
       keyCategory
+      plainOptions
       mkAspectSchema
       mkGuardVocab
       graphFacts
