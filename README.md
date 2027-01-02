@@ -530,8 +530,8 @@ counts: a class written anew, or one written where the source leaves that declar
 inside a losing copy with the same include targets. The copy's list can hold the elements of
 its source's list in any arrangement: moved, left out, repeated, or changed themselves, as in
 `map (e: e // { nixos.marks = [ "new" ]; }) role.includes`. A value with a `name` that the copy changed is another value
-than the one its source has. A new inline aspect or function there needs its own declaration, and an edit of a function or a
-guard in the list is refused.
+than the one its source has. A new inline aspect or function there, or in the list of an element there, needs its own
+declaration, and an edit of a function or a guard in the list is refused.
 
 A function at a class key, which gen-rules moves into the list, is part of its class. A copy that keeps both has both.
 One that writes that class anew or takes it away and keeps the list, or writes the list anew and keeps the class, is refused by name

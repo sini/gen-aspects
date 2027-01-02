@@ -32,6 +32,15 @@ let
               let
                 a = config.aspects;
                 edited = a.role // mark "new";
+                # content written anew in the list of an element of the copy's list, which has a name or not
+                parts = builtins.elem change [
+                  "inline-in-named"
+                  "inline-in-unnamed"
+                  "function-in-named"
+                  "function-in-unnamed"
+                ];
+                added =
+                  if builtins.substring 0 8 change == "function" then (_: mark "inline-fn") else mark "inline";
                 copy =
                   if change == "visible" then
                     a.role // { includes = [ a.extra ]; }
@@ -39,6 +48,11 @@ let
                     a.role // { includes = [ (mark "inline") ]; }
                   else if change == "function" then
                     a.role // { includes = [ (_: mark "inline-fn") ]; }
+                  else if parts then
+                    a.role
+                    // {
+                      includes = map (e: e // { includes = e.includes ++ [ added ]; }) a.role.includes;
+                    }
                   else if change == "poison" then
                     a.role // { includes = throw "losing list"; }
                   else if change == "keys" then
@@ -55,7 +69,19 @@ let
                   extra = fired "extra" [ ];
                   leaf = mark "leaf";
                   role = mark "role" // {
-                    includes = [ "leaf" ];
+                    includes =
+                      if parts then
+                        [
+                          (
+                            mark "part"
+                            // {
+                              ${if builtins.match ".*-unnamed" change == null then "name" else null} = "part";
+                              includes = [ "leaf" ];
+                            }
+                          )
+                        ]
+                      else
+                        [ "leaf" ];
                   };
                   left.includes = [ edited ];
                   box.includes = [ copy ];
