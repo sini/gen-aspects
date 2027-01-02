@@ -110,7 +110,11 @@ let
         if prefix == [ ] then
           builtins.attrNames aspect
         else
-          builtins.filter (k: !(skip k)) (builtins.attrNames aspect);
+          # The description of an aspect is text, never a nested aspect, so it is read by nobody here: two definitions
+          # that give it two values refuse who reads it, not the graph.
+          builtins.filter (k: !(skip k)) (
+            builtins.attrNames (if isTypedAspect aspect then removeAttrs aspect [ "description" ] else aspect)
+          );
 
       collectEntries =
         skip: prefix: ancestors: aspect:

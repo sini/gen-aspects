@@ -2859,6 +2859,145 @@ in
           twoSets = [ "i" ];
         };
     };
+    # What such a function stands for is no part of the list that a module function asks for, among plain definitions too, and
+    # the list is otherwise as it is written: its number, its order and its values. RED (gen-aspects 3eb4cf6f): "1" and
+    # "function" where main had it right.
+    test-a-module-function-asks-for-the-list-as-written = {
+      expr =
+        let
+          z = {
+            # as the door hands it
+            includes = [
+              (
+                on (m "z")
+                // {
+                  writtenAtClassKey = "T";
+                  writtenAlone = true;
+                }
+              )
+            ];
+          };
+          at =
+            f: defs:
+            (classMarks
+              (treeOf {
+                defs.x = defs ++ [ ({ config, ... }: { T.marks = [ (f config.includes) ]; }) ];
+                defs.a = [ (m "a") ];
+                defs.b = [ (m "b") ];
+              }).values.x.T
+            );
+          show =
+            l:
+            "str:"
+            + builtins.concatStringsSep "," (
+              map (e: if builtins.isString e then e else e.description or "function") l
+            );
+          both = {
+            includes = [
+              "b"
+              { description = "I"; }
+              "a"
+            ];
+          };
+          rows = defs: {
+            length = at (l: toString (builtins.length l)) defs;
+            values = at show defs;
+            empty = at (l: if l == [ ] then "empty" else "not empty") defs;
+            elem = at (l: if builtins.elem "a" l then "has a" else "no a") defs;
+          };
+        in
+        {
+          none = rows [ z ];
+          ofAFunction = rows [ ({ lib, ... }: z) ];
+          beside = rows [
+            z
+            both
+          ];
+        };
+      expected =
+        let
+          none = {
+            length = [ "0" ];
+            values = [ "str:" ];
+            empty = [ "empty" ];
+            elem = [ "no a" ];
+          };
+        in
+        {
+          inherit none;
+          ofAFunction = none;
+          beside = {
+            length = [ "3" ];
+            values = [ "str:b,I,a" ];
+            empty = [ "not empty" ];
+            elem = [ "has a" ];
+          };
+        };
+    };
+    # Two descriptions refuse who reads one. The graph and the aspect's content are served, where a function gives one of
+    # them, where two sets do, and where one throws. RED (gen-aspects 3eb4cf6f): refused in each but `alike`.
+    test-two-descriptions-refuse-their-reader-alone = {
+      expr =
+        let
+          say = d: m d // { description = d; };
+          at =
+            defs:
+            let
+              t = treeOf {
+                defs.x = defs;
+                defs.y = [ (m "y") ];
+              };
+            in
+            {
+              nodes = tried t.facts.nodes;
+              marks = tried (sort (classMarks t.values.x.T));
+              description = tried t.values.x.description;
+            };
+        in
+        {
+          function = at [
+            (say "A")
+            ({ lib, ... }: say "B")
+          ];
+          sets = at [
+            (say "A")
+            (say "B")
+          ];
+          throws = at [
+            (m "A")
+            ({ lib, ... }: m "B" // { description = throw "unread"; })
+          ];
+          forced = at [
+            (say "A")
+            ({ lib, ... }: m "B" // { description = mkForce "B"; })
+          ];
+          alike = at [
+            (say "A")
+            ({ lib, ... }: m "B" // { description = "A"; })
+          ];
+        };
+      expected =
+        let
+          served = description: {
+            inherit description;
+            nodes = [
+              "x"
+              "y"
+            ];
+            marks = [
+              "A"
+              "B"
+            ];
+          };
+        in
+        {
+          function = served "refused";
+          sets = served "refused";
+          throws = served "refused";
+          forced = served "B";
+          alike = served "A";
+        };
+    };
     # gen-rules registers the closures in a function's result in an option that it mounts into every aspect, and looks for
     # them in the carrier as it is declared. Each function stands there by itself, one at a nested key too; one that asks
     # what its aspect says to know them has none there, and takes none from another.
@@ -2874,7 +3013,7 @@ in
             sort (
               map (e: toString (attrNames e.table)) (
                 concatMap (f: f.body.content.includes) (
-                  builtins.filter (f: f.ofFunctions or false)
+                  builtins.filter (f: f ? fires)
                     (treeOf {
                       modules = [ table ] ++ modules;
                       defs.x = [ (on { description = "B"; }) ] ++ defs;

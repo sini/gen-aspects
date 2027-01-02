@@ -94,7 +94,7 @@ let
         else
           {
             # the module functions of the aspect say nothing here: they are mounted in its fold (lib/types.nix `standingFor`)
-            value = if f.ofFunctions or false then { } else f.body;
+            value = f.fires or f.body;
             inherit (args) scope;
           };
       # `{ value; scope; }`: the firing's value, and its instantiation scope (lib/guard-term.nix

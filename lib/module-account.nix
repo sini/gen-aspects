@@ -16,12 +16,30 @@ let
 
   # ── what the modules can write, read from their keys ──
   isFunctionModule = m: builtins.isFunction m || builtins.isAttrs m && m ? __functor;
+  guardReturned =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module function of this aspect returns a guard. A function of the module arguments is a definition that always holds, so it can't be one that a guard decides. Write the guard as a definition of its own, `guard <condition> { … }`, or write a context function, `{ host, ... }: { … }`.";
   # The module function `f` as it is mounted for an aspect: `visible` is what it reads of its aspect, `returned` what becomes
   # of each set of definitions it returns. The loader hands a function on as an import of its own (gen-rules), so what it
   # imports in place is taken alike.
   applied =
-    { visible, returned }:
+    {
+      visible,
+      returned,
+      loc,
+    }:
     let
+      # A guard says whether a definition is there, and one of the module arguments always is.
+      definition =
+        v:
+        if builtins.isAttrs v && (v.__guard or false) == true then
+          throw (guardReturned loc)
+        else if typeOf v == "merge" then
+          v // { contents = map definition v.contents; }
+        else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
+          v // { content = definition v.content; }
+        else
+          v;
       result =
         m:
         if isFunctionModule m then
@@ -31,11 +49,11 @@ let
         else if m ? config || m ? options || m ? imports then
           m
           // {
-            ${if m ? config then "config" else null} = returned m.config;
+            ${if m ? config then "config" else null} = returned (definition m.config);
             ${if m ? imports then "imports" else null} = map result m.imports;
           }
         else
-          returned m;
+          returned (definition m);
       reading = f: {
         __functionArgs = prelude.functionArgs f;
         __functor =
@@ -216,6 +234,7 @@ in
     of
     withFunctions
     applied
+    guardReturned
     hasClassContent
     ;
   # The account a record carries, null where none of its modules can write anything. A function written at a class key is

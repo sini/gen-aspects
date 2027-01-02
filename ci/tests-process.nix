@@ -474,7 +474,7 @@
           [ -n "$successFamily" ] || die guard-success-path "could not measure: no evaluator family of Nix, Determinate and Lix in '$(nix-instantiate --version | sed -n 1p)'"
           # The three families read the same figures at this lock; a family that parts re-anchors its own arm.
           case "$successFamily" in
-            Determinate | Lix | Nix) successPins="nrThunks:14077:48264 nrFunctionCalls:10619:36408 nrPrimOpCalls:12152:41664" ;;
+            Determinate | Lix | Nix) successPins="nrThunks:13986:47952 nrFunctionCalls:10612:36384 nrPrimOpCalls:12145:41640" ;;
           esac
           successAt() {
             rm -f "$TMPDIR/stats"
@@ -1058,8 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              2) first=$thunks; [ "$first" = 185623 ] || die namespace "expected 185623 thunks" ;;
-              4) step=$((thunks - first)); [ "$step" = 9116 ] || die namespace "expected 9116 more thunks" ;;
+              2) first=$thunks; [ "$first" = 182891 ] || die namespace "expected 182891 thunks" ;;
+              4) step=$((thunks - first)); [ "$step" = 9118 ] || die namespace "expected 9118 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
           done
@@ -1094,7 +1094,7 @@
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`).
-          for pin in no-guard:27856 one-guard:9352 two-guards:17680 beside:11264 beside-nested:11936; do
+          for pin in no-guard:27384 one-guard:9352 two-guards:17680 beside:11160 beside-nested:11832; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"

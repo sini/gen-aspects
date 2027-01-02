@@ -408,7 +408,7 @@ let
         else
           v;
     in
-    applied { inherit visible returned; };
+    applied { inherit visible returned loc; };
   # The aspect's own submodule, evaluated at its place as its type evaluates it. Its options say who defined what. An
   # element's stamp is written by its include member, so a guard at such a place states its own.
   baseOf =

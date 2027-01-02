@@ -147,10 +147,12 @@ The nested names are an open vocabulary, the spellings of this library's own rec
 
 - `config` is the aspect as all its definitions make it. Beside a guard or a context function it is the aspect as the reader of the instance has it: what fired is in it, for each host its own.
 - The modules mounted into every aspect run once for the aspect, not once more for the function.
-- Two functions that write different values for one option are in conflict, as two sets are.
+- `config.includes` is the list as it is written. A function at a class key, which stands in the list once it is lowered, is not in what a module function among several definitions reads there.
+- Two definitions that write different values for one option are in conflict, a function as well as a set. Who reads that option is refused, and the rest of the aspect and the graph are served: nobody else reads a `description`. Write the value once, or force one with `mkForce`.
+- A module function that returns a guard is refused by name: it always holds, and a guard may not. Write the guard as a definition of its own.
 - **Two functions that each read what the other writes have no answer.** Nix stops with "infinite recursion encountered", as it does for two such modules in nixpkgs, and `tryEval` does not catch it. Write one of the two values without reading the other.
 - Where the definitions beside it say something else for each of two users, and the function asks for it, a host that reads the aspect for both is refused by name. Each user has its own answer.
-- A nested aspect with a guard of its own fires by itself. A function beside a guard that reads its content through `config` is refused by name, with `or` too; its `name` is there.
+- A nested aspect with a guard of its own fires by itself. A function beside a guard that reads its content through `config` is refused by name, with `or` too, where a plain definition or a guard gives that nested aspect; its `name` is there. Where a module function or a module mounted into every aspect writes it, and in an aspect with no guard of its own, `config.sub.description or "none"` gives "none": don't read it that way.
 - A context function inside what a module function returns, at a class key or in its list, is registered before any guard fires. Beside a guard it can't read `config`, and is refused by name if it does. Write it as a definition of its own.
 - At a nested key of a plain definition beside a guard, a function is a definition of the nested aspect where a module mounted into every aspect can write something. Where none can, it is an element of the nested aspect's `includes`, and reads that element.
 
@@ -291,8 +293,9 @@ guard, nor whether `greeting` is named or written in its list. If the host lists
   asks: there the definitions stand apart.
 - **A function written at a class key is content of its class**, although it stands in `includes` once it is lowered. It stays
   where another definition forces the list, and a definition that writes only such a function makes no list. It ranks at
-  its class key: who forces that key takes it away. Among plain definitions alone that holds where one of them is a module function, and else only where the framework says
-  `retainsLifts = true` at the aspects' path (gen-rules), and there a forced class key does not take the function away.
+  its class key: who forces that key takes it away. Among plain definitions alone it is otherwise. The function stays where
+  the list is forced if one of the definitions is a module function, or if the framework says `retainsLifts = true` at the
+  aspects' path (gen-rules), and in neither case does a forced class key take it away.
 - **A condition that nothing decides for one who asks is refused**, also where it is true for another one. One that is false
   for somebody changes nothing for the others.
 

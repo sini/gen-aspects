@@ -4052,6 +4052,15 @@ in
           modules = map (x: { config.aspects = { inherit x; }; }) ([ (has { description = "G"; }) ] ++ defs);
         }).config.aspects.x;
       fired = defs: vocab.applyGuard { host = "h"; } (carrier defs);
+      plain =
+        defs:
+        (aspects.graphFacts cnf
+          (mkSchemaEval {
+            inherit (cnf) keySemantics;
+            modules = map (x: { config.aspects = { inherit x; }; }) defs;
+          }).config.aspects
+        ).nodes;
+      guardReturned = exactly "gen-aspects: aspect `x`: a module function of this aspect returns a guard. A function of the module arguments is a definition that always holds, so it can't be one that a guard decides. Write the guard as a definition of its own, `guard <condition> { … }`, or write a context function, `{ host, ... }: { … }`.";
       content =
         path:
         exactly "gen-aspects: aspect `x`: a module function of this aspect reads the content of `${path}`, an aspect that carries a guard of its own. That guard fires on its own, so its content is not known where the function is applied. Read it from a context function, or give `${path}` a definition without a guard.";
@@ -4083,6 +4092,22 @@ in
           (
             exactly "gen-aspects: aspect `x`: a function at a class key or in the list that a module function of this aspect returns reads `config.description`. The aspect has definitions with a guard, and the closure is registered before any of them fires, so it would read a value that is no instance's. Write that function in a definition of its own, or read the value in the module function's own content."
           );
+      # a guard that a module function returns: beside a guard, beside a set, and alone
+      test-a-function-returns-a-guard-beside-a-guard =
+        thrown (fired [ ({ lib, ... }: has { description = "R"; }) ]).description
+          guardReturned;
+      test-a-function-returns-a-guard-beside-a-set = thrown (plain [
+        { nixos.marks = [ "p" ]; }
+        ({ lib, ... }: has { description = "R"; })
+      ]) guardReturned;
+      # alone it is fired as the guard record that its keys make, and the condition of that is refused
+      test-a-function-alone-returns-a-guard =
+        thrown
+          (mkSchemaEval {
+            inherit (cnf) keySemantics;
+            modules = [ { config.aspects.x = { lib, ... }: has { description = "R"; }; } ];
+          }).config.aspects.x.condition.__bodyTerm
+          guardReturned;
       # two users who differ, and a function at the host that asks
       test-what-differs-between-two-users =
         let
