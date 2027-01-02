@@ -110,8 +110,8 @@ let
         if prefix == [ ] then
           builtins.attrNames aspect
         else
-          # The description of an aspect is text, never a nested aspect, so it is read by nobody here: two definitions
-          # that give it two values refuse who reads it, not the graph.
+          # An aspect's description is walked where it is a set, as any key is: a node may stand there. Any other is
+          # read by nobody here, so two definitions that give it two values refuse who reads it, not the graph.
           builtins.filter (k: !(skip k)) (
             builtins.attrNames (
               if
