@@ -622,25 +622,7 @@ let
         let
           r = dispatch loc defs;
         in
-        if r ? settle then
-          (
-            let
-              m = foldMember r.member loc defs;
-            in
-            # A module function returned a guard if the tag of one is among the keys. An order around it hides the tag, and
-            # leaves its own.
-            if m ? __guard || m ? _type then
-              r.settle {
-                ask = "settle";
-                merged = m;
-              } loc defs
-            else
-              m
-          )
-        else if r ? member then
-          foldMember r.member loc defs
-        else
-          r.value;
+        if r ? member then foldMember r.member loc defs else r.value;
       self = merge.types.defineType {
         inherit name recarry choose;
         inherit (rel) typeMergeRel retainedRelation;
@@ -949,7 +931,7 @@ let
                     config._module.args.name = prelude.last at;
                     imports = [
                       (moduleAccount.applied {
-                        guarded = null;
+                        loc = at;
                         visible = builtins.mapAttrs (
                           k: v:
                           if k == "name" then
@@ -1292,93 +1274,43 @@ let
       # when there is a position; each plain definition also keeps its
       # remainder as an unconditional fragment, minted over the definition as written (`decl`). A carrier
       # carried by value splices its own fragments.
-      #
-      #
-      # `fold` folds a member over the definitions. Where a module function may have returned a guard it is a record instead:
-      # `{ ask; … }` is a question to lib/returned-guards.nix, and `{ fold; returned; }` knows the answer, the definitions with the
-      # guards that the functions returned (`standing`). Neither is a binding of its own, which each position of every
-      # aspect would hold.
       mkGuardCarrier =
         fold: loc: defs:
-        if fold ? ask then
-          (
-            (import ./returned-guards.nix {
-              inherit prelude merge;
-              inherit (moduleAccount) isFunctionModule;
-            }).declaring
-              {
-                inherit
-                  GT
-                  mkUnion
-                  entryCoerced
-                  undeclaredRefusal
-                  refusalShapeOf
-                  refusalReachedText
-                  cnf
-                  keyLaws
-                  guardVocab
-                  alternatives
-                  carrierType
-                  mkGuardCarrier
-                  ;
-                inherit (moduleAccount) applied;
-              }
-          ).${fold.ask}
-            fold
-            loc
-            defs
-        else
-          let
-            split =
-              if fold ? returned then carrierFragments fold.fold loc defs else carrierFragments fold loc defs;
+        let
+          split = carrierFragments fold loc defs;
+          built = split.fs;
+        in
+        {
+          __guard = true;
+          # only where a plain definition that holds an undeclared key stands beside the guards, here or in a
+          # carrier carried by value
+          ${if split ? open || split ? carried then "__judged" else null} = judgePlain loc (
+            split.carried or [ ] ++ split.plain or [ ]
+          );
+          fragments = map (p: p.f) built;
+          meta = {
+            inherit loc;
+            file = (builtins.head defs).file or "<unknown>";
+            # the position's declared class keys, first-order: the carrier's content law folds a class
+            # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
+            inherit (guardVocab) classKeys;
+            inherit keyLaws;
             # the vocabulary of the position, with the type's account of its modules
             vocab =
               if split ? functions then
                 guardVocab // { modules = moduleAccount.withFunctions cnf guardVocab split.functions; }
               else
                 guardVocab;
-            # A guard that a module function returned is a definition of its own. The typed positions are those of the
-            # definitions as written: one evaluation is made of them.
-            built =
-              if split ? functions && (fold ? returned || vocab.modules.returns) then
-                (carrierFragments (member: _: (fold.fold or fold) member defs) loc (
-                  if fold ? returned then fold.returned.defs else (mkGuardCarrier { ask = "standing"; } loc defs).defs
-                )).fs
-              else
-                split.fs;
-          in
-          {
-            __guard = true;
-            # only where a plain definition that holds an undeclared key stands beside the guards, here or in a
-            # carrier carried by value
-            ${if split ? open || split ? carried then "__judged" else null} = judgePlain loc (
-              split.carried or [ ] ++ split.plain or [ ]
-            );
-            fragments = map (p: p.f) built;
-            meta = {
-              inherit loc;
-              file = (builtins.head defs).file or "<unknown>";
-              # the position's declared class keys, first-order: the carrier's content law folds a class
-              # key's survivors by the class's DECLARED type (ADR-0039, Artemis 01MAGVJFBS)
-              inherit (guardVocab) classKeys;
-              inherit keyLaws;
-              inherit vocab;
-              # The module functions among the definitions, as written. The firing mounts them in the aspect's fold beside its
-              # modules (lib/module-fold.nix), so each reads the aspect as one instance has it, guards that fired included.
-              ${if split ? functions then "moduleFunctions" else null} =
-                fold.returned.functions or split.functions;
-              # and the guards they returned, by name, where one of them may return one
-              ${if split ? functions && (fold ? returned || vocab.modules.returns) then "returned" else null} =
-                prelude.genAttrs
-                  (builtins.filter (n: n != null) (map (p: p.f.returnedAs or p.f.guard.__returned.id or null) built))
-                  (_: null);
-              # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
-              ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
-              # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
-              files = map (p: p.file) built;
-            };
-            name = prelude.last loc;
+            # The module functions among the definitions, as written. The firing mounts them in the aspect's fold beside its
+            # modules (lib/module-fold.nix), so each reads the aspect as one instance has it, guards that fired included.
+            ${if split ? functions then "moduleFunctions" else null} = split.functions;
+            # the tree's `providerPrefix`, where it has one: the content law mints `id_hash` under it
+            ${if cnf.providerPrefix == [ ] then null else "origin"} = cnf.providerPrefix;
+            # each fragment's defining file, aligned with `fragments` (provenance of the class definitions)
+            files = map (p: p.file) built;
           };
+          name = prelude.last loc;
+        };
       carrierFragments =
         fold: loc: defs:
         builtins.foldl'
@@ -1560,7 +1492,7 @@ let
                         {
                           imports = [
                             (moduleAccount.applied {
-                              guarded = null;
+                              inherit loc;
                               # its list as it is written: such a function is no part of it
                               visible = config: config // { includes = builtins.filter (e: classOf e == null) config.includes; };
                               returned = keeping;
@@ -1571,7 +1503,6 @@ let
                         keeping d.value;
                   }
                 );
-              settle = mkGuardCarrier;
             }
           else
             { member = sub; }
@@ -1633,10 +1564,7 @@ let
           else if isTypedAspect v then
             { value = v; }
           else if builtins.isFunction v then
-            {
-              member = sub;
-              settle = mkGuardCarrier;
-            }
+            { member = sub; }
           else if v ? _type && isSwitchedOff v && !(sub.nests.declAt or false) then
             {
               member = aspectSubmoduleAt keyLaws cnf (
@@ -1659,7 +1587,7 @@ let
             let
               above = prelude.init loc;
             in
-            # the condition of a guard, read as a nested aspect: a module of every aspect returned it
+            # the condition of a guard, read as a nested aspect: a module function returned it
             if prelude.last loc == "__bodyTerm" && prelude.last above == "condition" then
               moduleAccount.guardReturned (prelude.init above)
             else

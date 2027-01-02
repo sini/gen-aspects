@@ -3159,9 +3159,10 @@ in
         ];
       };
     };
-    # A guard that a module function returns is a definition of the aspect (returned-guards.nix), so a forced class outranks
-    # it as it does the guard as a definition of its own, and a context function.
-    test-a-module-function-returns-a-guard-beside-a-forced-class =
+    # A PRESENT LIMIT, not a rule: a module function that returns a guard beside a forced class is refused, where the
+    # forced class outranks the guard anyway and the earlier main serves it. Served, and to stay so: the guard as a
+    # definition of its own, and a context function.
+    test-present-limit-a-module-function-returns-a-guard-beside-a-forced-class =
       let
         forced.T = mkForce { marks = [ "F" ]; };
         with' =
@@ -3180,7 +3181,7 @@ in
           contextFunction = with' (perDesk (m "g"));
         };
         expected = {
-          returned = [ "F" ];
+          returned = "refused";
           ownDefinition = [ "F" ];
           contextFunction = [ "F" ];
         };

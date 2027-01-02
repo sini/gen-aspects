@@ -71,7 +71,7 @@ let
 
   moduleFold = import ./module-fold.nix {
     inherit prelude merge;
-    inherit (moduleAccount) hasClassContent applied isFunctionModule;
+    inherit (moduleAccount) hasClassContent applied;
   };
 
   # The vocabulary over a CONSTRUCTED `cnf`, unchecked: `mkGuardVocab` is it behind the `cnf` door,
@@ -90,25 +90,7 @@ let
       dischargeFragment =
         takes: args: loc: f:
         if f.kind == "record" then
-          if f.guard ? __returned then
-            # One that a module function returned tells its body again in the fold (lib/returned-guards.nix). `apart`: the body
-            # where there is no one fold to tell it.
-            (
-              let
-                fire = g: GT.fireScopedTaking cnf (at loc) takes args (checked loc g);
-                r = fire f.guard;
-              in
-              if r.value == null then
-                r
-              else
-                r
-                // {
-                  live = f.guard.__returned.live r.value (g: (fire g).value);
-                  apart = f.guard.__apart or r.value;
-                }
-            )
-          else
-            GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
+          GT.fireScopedTaking cnf (at loc) takes args (checked loc f.guard)
         else
           {
             # the module functions of the aspect say nothing here: they are mounted in its fold (lib/types.nix `standingFor`)
@@ -184,19 +166,10 @@ let
                 # a sibling that throws at WHNF at ANY key (a known gap, unmoved from main).
                 (args.law or contentLaw) (g.meta or { }) loc (
                   prelude.reverseList (
-                    map (
-                      x:
-                      if x.r ? live then
-                        {
-                          file = if x.file != null then x.file else g.meta.file or "<unknown>";
-                          inherit (x.r) value live apart;
-                        }
-                      else
-                        {
-                          file = if x.file != null then x.file else g.meta.file or "<unknown>";
-                          value = x.r.value;
-                        }
-                    ) kept
+                    map (x: {
+                      file = if x.file != null then x.file else g.meta.file or "<unknown>";
+                      value = x.r.value;
+                    }) kept
                   )
                 );
             scope = builtins.foldl' (acc: x: acc // x.r.scope) args.scope kept;
@@ -286,7 +259,7 @@ let
           at' = g.meta.loc or [ "<guard>" ];
           foldOf =
             loc:
-            moduleFold.${if g.meta.returned or null == null then "fold" else "foldTold"} {
+            moduleFold.fold {
               modules = moduleAccount.accountOf g;
               vocab = moduleAccount.vocabOf g;
               meta = g.meta or { };
@@ -382,10 +355,6 @@ let
                 whole.lifted;
           };
       plainly = applyGuardIn false;
-      writtenBy = meta: loc: defs: {
-        entry = contentLaw meta loc defs;
-        written = prelude.reverseList defs;
-      };
       # The same record by the position's own law, with its definitions as written kept beside (`written`): what an
       # aspect's modules are held against, where its parts stand below a part of its own (`foldedIn`, `beside`).
       writtenIn =
@@ -404,13 +373,10 @@ let
               applyGuardIn true (
                 args
                 // {
-                  law =
-                    if g.meta.returned or null == null then
-                      writtenBy
-                    else
-                      # the bodies of guards that a module function returned, as they are for no one fold
-                      meta: loc: defs:
-                      writtenBy meta loc (map (d: if d ? live then d // { value = d.apart; } else d) defs);
+                  law = meta: loc: defs: {
+                    entry = contentLaw meta loc defs;
+                    written = prelude.reverseList defs;
+                  };
                 }
               ) g
             else
