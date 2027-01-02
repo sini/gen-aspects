@@ -130,6 +130,7 @@ let
           );
     in
     rec {
+      inherit tree;
       at =
         n:
         tried (
@@ -711,6 +712,55 @@ in
         onInTheCopy = "refused";
         offInTheCopy = [ "q" ];
       };
+    };
+    # A module function that throws, or whose form hangs on the aspect, can't say where nobody reads the aspect whether it returns a guard. The
+    # graph and the other definitions are there without it, and who reads the aspect is refused: no guard is left out.
+    test-a-function-that-cannot-be-told-leaves-the-graph = {
+      expr =
+        let
+          said =
+            x:
+            let
+              r = run { inherit x; };
+            in
+            {
+              nodes = builtins.elem "x" r.graph.nodes;
+              # the condition of the guard beside it
+              beside = tried (builtins.any (p: p.kind == "record" && p.guard ? condition) r.tree.x.fragments);
+              read = r.at "h";
+            };
+        in
+        builtins.mapAttrs
+          (
+            _: f:
+            said [
+              (on (m "g"))
+              f
+            ]
+          )
+          {
+            throws = { lib, ... }: throw "applied";
+            throwsBesideAGuard =
+              { lib, ... }:
+              mkMerge [
+                (throw "applied")
+                (on (m "r"))
+              ];
+            hangsOnTheAspect = { config, ... }: if config.description == "D" then on (m "r") else { };
+          };
+      expected =
+        let
+          v = {
+            nodes = true;
+            beside = true;
+            read = "refused";
+          };
+        in
+        {
+          throws = v;
+          throwsBesideAGuard = v;
+          hangsOnTheAspect = v;
+        };
     };
     # A PRESENT LIMIT: in a list, where the function's own definition and its guard would be one element. The guard
     # itself stands there.

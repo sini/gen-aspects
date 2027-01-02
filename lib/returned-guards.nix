@@ -586,7 +586,7 @@ in
                 };
                 __apart = throw together;
               };
-          guards = map (
+          listed = map (
             t:
             t
             // {
@@ -594,6 +594,12 @@ in
               guards = guardsIn loc t.says;
             }
           ) told;
+          # A function that says nothing where nobody reads the aspect, since it throws or asks for what is not there yet, is known to
+          # return no guard here. Who folds the aspect applies it with all others, and is refused by it, or by a guard that is
+          # there then (`complete`). The graph, and who reads another definition alone, are not.
+          spine = builtins.foldl' (acc: t: builtins.seq (builtins.length t.guards) acc) null listed;
+          tellable = (builtins.tryEval spine).success;
+          guards = if tellable then listed else [ ];
           by = builtins.groupBy (t: t.of) guards;
           # a carrier without the guards that its own functions returned: they are returned again here
           bare =
@@ -618,6 +624,8 @@ in
         {
           # the functions as they are numbered here
           functions = builtins.concatMap functionsOf defs;
+          # throws what hides the guards, if anything does
+          inherit spine;
           # whether one returned a guard
           found = builtins.any (t: t.guards != [ ]) guards;
           defs = builtins.concatLists (
@@ -705,12 +713,14 @@ in
         else if known.found && builtins.length loc > 2 && prelude.last (prelude.init loc) == "includes" then
           throw "gen-aspects: ${aspectAt (prelude.init (prelude.init loc))}: a module function that stands in this list returns a guard. Write the guard into the list, or a context function, `{ host, ... }: { … }`."
         else
-          (merge.evalModuleTree { prefix = prelude.init loc; } (
-            [ { options.${name} = merge.mkOption { inherit type; }; } ]
-            ++ map (d: {
-              _file = d.file or "<unknown-file>";
-              config.${name} = d.value;
-            }) defs
-          )).config.${name};
+          # a guard is there: either it is known, or the reason why it is not is the answer
+          builtins.seq (if known.found then null else known.spine)
+            (merge.evalModuleTree { prefix = prelude.init loc; } (
+              [ { options.${name} = merge.mkOption { inherit type; }; } ]
+              ++ map (d: {
+                _file = d.file or "<unknown-file>";
+                config.${name} = d.value;
+              }) defs
+            )).config.${name};
     };
 }
