@@ -398,6 +398,12 @@ in
               key = "zz";
             };
           } { };
+          writtenKeyBesideAThrow = ed {
+            kid = m "k" // {
+              aaa = boom;
+              key = "zz";
+            };
+          } { };
           identityClash = ed { kid.meta.loc = [ "elsewhere" ]; } { };
           misplacedGuard = ed ({ lib, ... }: guard (pred.has "host") (m "g")) { };
           none = ed { } { };
@@ -408,6 +414,7 @@ in
         writtenKey = "refused";
         writtenIdHash = "refused";
         writtenKeyBelow = "refused";
+        writtenKeyBesideAThrow = "refused";
         identityClash = "refused";
         misplacedGuard = "refused";
         none = [

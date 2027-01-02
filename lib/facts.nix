@@ -2117,23 +2117,17 @@ rec {
         isGuardLeaf v
         || (v.includes or includesDefault) != [ ]
         || builtins.any (k: catOf k == "class" && hasClassContent v.${k}) (builtins.attrNames v);
-      # What stands at a key that did not open may deliver: who asks whether its owner delivers gets the key's own
-      # error, and the lint, which says what is known to deliver nothing, does not say that owner.
+      # What stands at a key that did not open may deliver: who asks whether its owner delivers gets the key's own error.
+      # The owner is a top-level aspect (`walk.nix`), so the lint over the nested ones never asks it.
       deliversOf = builtins.mapAttrs (
         id: v:
         ownDelivers v
         || builtins.any (c: deliversOf.${c}) (childrenOf.${id} or [ ])
         || faultAt ? ${id} && builtins.seq faultAt.${id} true
       ) nodeData;
-      # An unknown key below makes its owner's answer unknown, and that is an error only for who asks for it.
-      deliversNothing = if faulty then id: silent.${id} else id: !deliversOf.${id};
-      silent = builtins.mapAttrs (
-        id: v:
-        !(faultAt ? ${id}) && !(ownDelivers v) && builtins.all (c: silent.${c}) (childrenOf.${id} or [ ])
-      ) nodeData;
       # The dead-nested view (ADR-0012 clause 2: a view has a name and a defining query): the nested
       # aspects whose subtree delivers nothing.
-      deadNested = builtins.filter (id: parentOf.${id} != null && deliversNothing id) walkNodes;
+      deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
       # The placed guards' ids, as a set.
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
       # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
