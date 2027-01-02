@@ -881,6 +881,12 @@ let
       walkIds = builtins.mapAttrs (_: types.aspectId origin) core.walkNodeData;
       aspectIdOf = builtins.mapAttrs (_: types.aspectId origin) nodeData;
 
+      # what the site of an include by value says of the copy
+      ofCopy = {
+        given = null;
+        sites = null;
+        edited = null;
+      };
       localsWith =
         keyed:
         let
@@ -900,14 +906,7 @@ let
                           key = s.target;
                           pos = at;
                         }
-                        // (
-                          if s ? given then
-                            { inherit (s) given sites; }
-                          else if s ? edited then
-                            { inherit (s) edited; }
-                          else
-                            { }
-                        )
+                        // (if s ? given || s ? edited then builtins.intersectAttrs ofCopy s else { })
                       else
                         s.target
                     )
@@ -1008,7 +1007,13 @@ let
               localsWith true x.sites;
           isParam =
             x:
-            x ? guard || mintable (core.walkNodeData.${x.key} or (nodeData.${x.key} or (missingTarget x.key)));
+            x ? guard
+            || (
+              if core.walkNodeData ? ${x.key} then
+                (core.walkNodeData.${x.key}.__guard or false) == true
+              else
+                mintable (nodeData.${x.key} or (missingTarget x.key))
+            );
           entry = x: x.given or (core.walkNodeData.${x.key} or nodeData.${x.key});
           shape = x: core.lookOf (entry x) (x.sites or (core.localSites.${x.key} or includeSitesOf.${x.key}));
           # What stands below a body of an earlier round was compared there. It is walked again for its functions alone.
@@ -1084,7 +1089,7 @@ let
                   else
                     null;
               in
-              (first.n == e.n && !(decidedIn before x))
+              (first.key == e.key && !(decidedIn before x))
               || !(first.x ? given || x ? given)
               || field == null
               || throw (
@@ -1108,9 +1113,9 @@ let
             {
               params = map (i: if i.value.x ? guard then i.value.x else i.key) ps;
               asked = builtins.listToAttrs (
-                map (i: {
+                prelude.imap0 (n: i: {
                   name = i.key;
-                  value = (i.value.list.top or i.value.x.pos) ++ [ i.value.n ];
+                  value = (i.value.list.top or i.value.x.pos) ++ [ n ];
                 }) ps
               );
             };
@@ -3942,12 +3947,27 @@ let
       );
       # where each copy among the decided bodies was written, with its sites
       copiesOf =
-        winners:
-        builtins.mapAttrs (_: e: {
-          holder = holderOf e;
-          inherit (e.x) pos;
-          sites = inertSites e.x.sites;
-        }) (prelude.filterAttrs (_: e: e.x ? given) (builtins.foldl' (all: w: all // w.set) { } winners));
+        winners: builtins.mapAttrs (_: copyOf) (builtins.foldl' (all: w: all // givenIn w.set) { } winners);
+      copyOf = { x, list, ... }@e: copyAt e list x;
+      copyAt =
+        e:
+        {
+          holder ? holderOf e,
+          ...
+        }:
+        { pos, sites, ... }:
+        if sites == [ ] then
+          {
+            inherit holder pos sites;
+          }
+        else
+          {
+            inherit holder;
+            inherit pos;
+            sites = inertSites sites;
+          };
+      givenIn =
+        set: removeAttrs set (builtins.filter (key: !(set.${key}.x ? given)) (builtins.attrNames set));
       byNode = builtins.mapAttrs (
         n: coordinate:
         let
