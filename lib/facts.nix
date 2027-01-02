@@ -853,20 +853,33 @@ rec {
             && elem ? __mint
             && builtins.isList (elem.meta.loc or null)
             && !(builtins.elem "includes" (builtins.tail elem.meta.loc));
+          # content that the original's list does not hold
+          isNew =
+            i: elem:
+            builtins.isAttrs elem
+            && (
+              (!(elem ? key) && (elem.__keyRef or false) != true && !declaredGuard elem)
+              || (elem ? key && isIncludeContent (includesDoor target i) elem)
+            )
+            && !writtenIn ((elem.meta or { }).loc or null);
+          # and the same in the list of an element
+          newBelow =
+            elem:
+            builtins.isAttrs elem
+            && elem ? key
+            && !isGuardLeaf elem
+            && isIncludeContent "" elem
+            && builtins.isList (elem.includes or null)
+            && builtins.any (x: x) (
+              prelude.imap0 (i: e: builtins.isFunction e || isNew i e || newBelow e) elem.includes
+            );
           unsupported =
             i: elem:
             if builtins.isFunction elem then
               editedRefusal holder at target "a function in its supplied includes list"
             else if guardEditedIn elem then
               editedRefusal holder at target "an edit of a function or a guard in its supplied includes list"
-            else if
-              builtins.isAttrs elem
-              && (
-                (!(elem ? key) && (elem.__keyRef or false) != true && !declaredGuard elem)
-                || (elem ? key && isIncludeContent (includesDoor target i) elem)
-              )
-              && !writtenIn ((elem.meta or { }).loc or null)
-            then
+            else if isNew i elem || newBelow elem then
               editedRefusal holder at target "an inline aspect or function in its supplied includes list"
             else
               elem;
@@ -878,11 +891,8 @@ rec {
           let
             listed = prelude.imap0 unsupported elems;
           in
-          sitesOf (copiedIndex target (recordsOf target (given // { includes = listed; }))) false target true
-            target
-            [
-            ]
-            listed;
+          sitesOf (copiedIndex target listed) false target true target [
+          ] listed;
       # Whether a function or a guard in a copy's list, or in content there, was given fields: it has none to change, so they
       # would be lost.
       guardEditedIn =
@@ -901,14 +911,18 @@ rec {
       # found by the site it was written at: a copy can hold it at another place, twice, or without what stood before it.
       # Only a named value and what stands in one ask.
       copiedIndex =
-        target: recs:
+        target: elems:
+        let
+          written = writtenRecs.${target};
+          # Whether the original has this element inside itself. An edit does not change what a value says it is, so here no
+          # comparison can tell: the copy of a value can hold its original.
+          back = elem: (written.${siteOf elem} or { back = true; }).back;
+        in
         builtins.listToAttrs (
           map (r: {
             name = r.addr;
-            value.id = idOfRec (
-              if r.named || r.encl != null then writtenRecs.${target}.${siteOf r.elem} else r
-            );
-          }) recs
+            value.id = idOfRec (if r.named || r.encl != null then written.${siteOf r.elem} else r);
+          }) (recsFromWith staticNamed back target null null [ ] [ ] [ ] elems)
         );
       # the site that the type wrote of an element
       siteOf = elem: elem.meta.sighting.site or elem.key;
@@ -1287,7 +1301,7 @@ rec {
       # `structural`: the spine is decided by structure alone, never by the rung, so enumerating it
       # compares nothing (identity design §4 row 4's abort stays with the readers of its key). A back
       # edge is a value reached again inside itself, so its spine is infinite and meets the depth
-      # budget, which then refuses by name; no back edge is left to decide.
+      # budget, which then refuses by name; no back edge is left to decide. A function says it of the elements of a copy's list.
       recsFromWith =
         namedOf: structural: host: parentRec: encl: rel: ancestors: p: elems:
         builtins.concatLists (
@@ -1314,14 +1328,23 @@ rec {
                   q
                 ];
                 s2 = if named then nm.s2 else null;
-                back = !structural && named && builtins.any (a: a.s2 == r.s2 && same a r) ancestors;
+                back =
+                  named
+                  && (
+                    if structural == true then
+                      false
+                    else if structural == false then
+                      builtins.any (a: a.s2 == r.s2 && same a r) ancestors
+                    else
+                      structural elem
+                  );
               };
             in
             if !(isContentElem elem) then
               [ ]
             else if builtins.length q >= includeSitesMaxDepth then
               (
-                if structural then
+                if structural == true then
                   throw (includeSitesDepthRefusal host (prelude.concatStringsSep "." (map toString q)))
                 else
                   [ ]
@@ -1355,7 +1378,7 @@ rec {
       ) walkNodeData;
       # The position and digest are local. Only target asks for the fleet's class representative.
       declarationSites =
-        id: entry:
+        supplied: id: entry:
         let
           decorate =
             elems: sites:
@@ -1387,7 +1410,12 @@ rec {
           (declInfo id entry).sites
         else
           decorate (includesOfValue id entry) (
-            sitesOf (static.recIndex (recordsOf id entry)) false id true id [ ] (includesOfValue id entry)
+            sitesOf (
+              if supplied then
+                copiedIndex id (listOr (entry.includes or includesDefault))
+              else
+                static.recIndex (recordsOf id entry)
+            ) false id true id [ ] (includesOfValue id entry)
           );
       # Carry a placed guard from the list that supplied its target, at the original ordinal.
       targetsIn =
@@ -2167,7 +2195,8 @@ rec {
         && core.walkNodeData ? ${iid}
         && (e ? meta.loc || e ? key)
       then
-        core.declarationSites iid e
+        # `supplied`: gen-delivery says of a vertex that it is a copy of this aspect, not its own value
+        core.declarationSites (instances.vertices.${iid}.supplied or false) iid e
       else
         at iid e
   );

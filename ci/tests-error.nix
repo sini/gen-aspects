@@ -121,6 +121,18 @@ in
       test-function-in-supplied-list =
         refusal "function" false
           "a function in its supplied includes list";
+      test-inline-in-a-named-element-of-the-supplied-list =
+        refusal "inline-in-named" false
+          "an inline aspect or function in its supplied includes list";
+      test-inline-in-an-unnamed-element-of-the-supplied-list =
+        refusal "inline-in-unnamed" false
+          "an inline aspect or function in its supplied includes list";
+      test-function-in-a-named-element-of-the-supplied-list =
+        refusal "function-in-named" false
+          "an inline aspect or function in its supplied includes list";
+      test-function-in-an-unnamed-element-of-the-supplied-list =
+        refusal "function-in-unnamed" false
+          "an inline aspect or function in its supplied includes list";
       test-list-edit-where-a-peer-scope-cuts =
         thrown
           (run {
