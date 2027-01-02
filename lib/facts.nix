@@ -51,6 +51,7 @@
   hasClassContent,
   algebra,
   hashIdentity,
+  declaredOptions,
   # A list of references whose value a function's result wrote under a priority or a condition: the
   # list the module system makes of it (`cutsOf`).
   mergedList,
@@ -58,7 +59,7 @@
   walker,
 }:
 let
-  inherit (walker) walkSkipping;
+  inherit (walker) walkSkipping faultIn;
   isGuardLeaf = (import ./walk.nix).isGuardLeaf;
   # A module-system wrapper (`mkIf`, `mkMerge`, `mkOverride`, `mkOrder`) listed as an include element.
   # The aspect type discharges one in a plain aspect's `includes` (its element merge); a guard's or a
@@ -261,7 +262,13 @@ rec {
       # content, never a nested aspect, and reading it would merge (force) its definitions. `catOf k`
       # still refuses a malformed entry by name. `includes` is skipped too: it is a list, so it holds no
       # nested aspect, and opening it here would let one aspect's throwing list refuse every name lookup.
-      walked = walkSkipping (k: k == "includes" || cnf.keySemantics ? ${k} && catOf k != null) aspects;
+      skipped = k: k == "includes" || cnf.keySemantics ? ${k} && catOf k != null;
+      # The options an aspect of this cnf declares, by name; asked only in a tree that does not open.
+      declared = declaredOptions cnf;
+      # A key that does not open is unknown. Of a declared option that is its reader's affair alone, the identity aside.
+      # Under the closed-key gate no other key may fail: its refusal may say that its NAME is none.
+      mayFail = _: k: k != "key" && k != "id_hash" && declared ? ${k};
+      walked = walkSkipping cnf.closedKeys mayFail skipped aspects;
       # The walk's NODE entries; its edge entries are positions, never nodes (`walk.nix`).
       entries = builtins.filter (e: !(e ? edge)) walked;
       edgeEntries = builtins.filter (e: e ? edge) walked;
@@ -287,6 +294,45 @@ rec {
       edgesByHolder = builtins.groupBy (e: idOf (prelude.init e.path)) edgeEntries;
       treeEdgesOf = builtins.mapAttrs (id: _: map treeEdgeOf (edgesByHolder.${id} or [ ])) nodeData;
 
+      unknownEdges = builtins.filter (e: e.edge.kind == "unknown") edgeEntries;
+      unknownIds = map (e: idOf e.path) unknownEdges;
+      unknownAt = builtins.listToAttrs (
+        map (e: {
+          name = render e.path;
+          value = e.edge.target;
+        }) unknownEdges
+      );
+      # WHO USES AN ASPECT IS REFUSED FOR WHAT IT MAY LACK. An undeclared key that did not open may be a nested aspect or
+      # a misspelt class, so the aspect's include sites, which every way to it reads, carry that key's own error.
+      # Who does not come by the aspect never reads them.
+      mayBeNode = e: !(declared ? ${prelude.last e.path});
+      faultAt = builtins.listToAttrs (
+        map (e: {
+          name = idOf (prelude.init e.path);
+          value = e.edge.target;
+        }) (builtins.filter mayBeNode unknownEdges)
+      );
+      faulty = faultAt != { };
+      forWhoUses = builtins.mapAttrs (id: v: if faultAt ? ${id} then builtins.seq faultAt.${id} v else v);
+      # A copy of such an aspect, or of one below it, is no reference to it, and nothing says what it is a copy of. So in
+      # a tree with such a fault each include element is asked for its own undeclared keys, whatever they are called.
+      elementFault =
+        elem:
+        let
+          fault = faultIn mayFail skipped (k: k == "meta" || declared ? ${k}) elem;
+        in
+        if fault == null then null else builtins.seq (isGuardLeaf (builtins.head fault)) null;
+      # A name below a key that did not open is not known to be absent: that key's own error, else `v`.
+      belowUnknown =
+        key: v:
+        let
+          parts = builtins.filter builtins.isString (builtins.split "/" key);
+          above = builtins.genList (
+            n: prelude.concatStringsSep "/" (builtins.genList (builtins.elemAt parts) (n + 1))
+          ) (builtins.length parts - 1);
+          hits = builtins.filter (k: unknownAt ? ${k}) above;
+        in
+        if hits == [ ] then v else builtins.seq unknownAt.${builtins.head hits} v;
       walkNodes = map (e: idOf e.path) entries;
       nodes = builtins.attrNames nodeData;
       # The registry the include references resolve against: the tree's own nodes by their
@@ -308,7 +354,7 @@ rec {
       isCanonical =
         v: k:
         let
-          c = localNodes.${k};
+          c = references.registry.entries.${k};
         in
         c ? id_hash && (v.id_hash or null) == c.id_hash && (v.key or null) == c.key;
 
@@ -325,7 +371,8 @@ rec {
           form = "an aspect value carrying its string 'key'";
         };
         registry = {
-          entries = localNodes;
+          # a key that did not open resolves by its name, unopened, and gives its own error to who opens it
+          entries = if unknownEdges == [ ] then localNodes else localNodes // unknownAt;
           inherit isCanonical;
         };
       };
@@ -339,7 +386,12 @@ rec {
         door: ref:
         let
           k = resolveRef door (
-            if builtins.isString ref && edgeTargetOf ? ${ref} then render edgeTargetOf.${ref} else ref
+            if builtins.isString ref && edgeTargetOf ? ${ref} then
+              render edgeTargetOf.${ref}
+            else if unknownEdges != [ ] && builtins.isString ref then
+              belowUnknown ref ref
+            else
+              ref
           );
         in
         builtins.seq k {
@@ -531,7 +583,7 @@ rec {
               target = idOf edgeTargetOf.${render elem.path};
             }
           else
-            throw (danglingIncludeRefusal id i target)
+            belowUnknown (render elem.path) (throw (danglingIncludeRefusal id i target))
         else if builtins.isAttrs elem && elem ? key then
           if isIncludeContent (includesDoor id i) elem then
             { kind = "content"; }
@@ -642,7 +694,7 @@ rec {
           else if localNodes ? ${k} || edgeTargetOf ? ${k} then
             (local door k).target
           else
-            no "no aspect is declared at '${k}'"
+            belowUnknown k (no "no aspect is declared at '${k}'")
         else if (ref.__guard or false) == true then
           if
             builtins.isList ((ref.meta or { }).loc or null)
@@ -755,6 +807,8 @@ rec {
             kind = "local";
             target = placedGuardId elem;
           }
+        else if faulty && (r.kind == "content" || r ? given) && elementFault elem != null then
+          null
         else if r.kind == "content" then
           # On the applied stratum, a named sighting's record (`info`: its id, its §2 key `k2`, whether it
           # joins a static class), so a reader that needs no id (no second sighting at its key) never forces
@@ -1436,6 +1490,9 @@ rec {
         in
         if isGuardLeaf entry then
           (declInfo id entry).sites
+        # a copy is asked for its own keys where it stands
+        else if !supplied && faultAt ? ${id} then
+          builtins.seq faultAt.${id} null
         else
           decorate (includesOfValue id entry) (
             sitesOf (
@@ -2060,12 +2117,23 @@ rec {
         isGuardLeaf v
         || (v.includes or includesDefault) != [ ]
         || builtins.any (k: catOf k == "class" && hasClassContent v.${k}) (builtins.attrNames v);
+      # What stands at a key that did not open may deliver: who asks whether its owner delivers gets the key's own
+      # error, and the lint, which says what is known to deliver nothing, does not say that owner.
       deliversOf = builtins.mapAttrs (
-        id: v: ownDelivers v || builtins.any (c: deliversOf.${c}) (childrenOf.${id} or [ ])
+        id: v:
+        ownDelivers v
+        || builtins.any (c: deliversOf.${c}) (childrenOf.${id} or [ ])
+        || faultAt ? ${id} && builtins.seq faultAt.${id} true
+      ) nodeData;
+      # An unknown key below makes its owner's answer unknown, and that is an error only for who asks for it.
+      deliversNothing = if faulty then id: silent.${id} else id: !deliversOf.${id};
+      silent = builtins.mapAttrs (
+        id: v:
+        !(faultAt ? ${id}) && !(ownDelivers v) && builtins.all (c: silent.${c}) (childrenOf.${id} or [ ])
       ) nodeData;
       # The dead-nested view (ADR-0012 clause 2: a view has a name and a defining query): the nested
       # aspects whose subtree delivers nothing.
-      deadNested = builtins.filter (id: parentOf.${id} != null && !deliversOf.${id}) walkNodes;
+      deadNested = builtins.filter (id: parentOf.${id} != null && deliversNothing id) walkNodes;
       # The placed guards' ids, as a set.
       placedGuards = builtins.mapAttrs (_: _: true) anonGuards;
       # THE REGISTRY VIEW (G6): the walk's node entries keyed by their container-relative walk key, over
@@ -2075,9 +2143,8 @@ rec {
       # two ways (here, and `references` above). Its spine forces the walk only; no entry value is
       # forced. An attrset, so it carries no walk order.
       registry = localNodes;
-    in
-    {
-      facts = {
+      used = sitesOf: if faulty then forWhoUses sitesOf else sitesOf;
+      inspected = {
         inherit
           registry
           references
@@ -2096,7 +2163,13 @@ rec {
           treeEdgesOf
           ;
       };
+    in
+    {
+      inherit inspected;
+      # What delivery and the instance relation read: `inspected`, with the demand of who uses an aspect.
+      facts = if faulty then inspected // { includeSitesOf = forWhoUses includeSitesOf; } else inspected;
       inherit
+        unknownIds
         walkNodeData
         declarationSites
         suppliedSites
@@ -2105,10 +2178,7 @@ rec {
         writtenElem
         copiedElem
         lookOf
-        localSites
-        localTargets
         targetsIn
-        walkSitesOf
         sitesOfEntry
         sitesOfEntryAt
         instanceSites
@@ -2118,6 +2188,9 @@ rec {
         cutKeys
         cutsOf
         ;
+      localSites = used localSites;
+      localTargets = used localTargets;
+      walkSitesOf = used walkSitesOf;
     };
 
   # THE DEAD NESTED ASPECTS THE WARNING SAYS: the view less the nodes the caller DECLARED intended
@@ -2154,8 +2227,23 @@ rec {
     in
     if said == [ ] then facts else warn' (deadNestedWarning said) facts;
 
+  # A key that did not open is SAID (ADR-0025 item 1): the graph lacks it without claiming that no aspect stands there.
+  unknownWarning =
+    ids:
+    "gen-aspects: ${
+      prelude.concatStringsSep ", " (map (id: "`${id}`") ids)
+    } can't be evaluated, so it is unknown whether a nested aspect stands there. The graph goes on without it, and "
+    + "`treeEdgesOf` of its owner lists it as `unknown`. Reading the key gives its own error.";
+
+  # The explicit read of the whole graph says it. Delivery says nothing: who uses the aspect is refused, and for who does
+  # not there is nothing to say.
   graphFacts = cnfDoor prelude "gen-aspects.graphFacts" (
-    cnf: aspects: sayDeadNested warn cnf (graphCore false cnf aspects).facts
+    cnf: aspects:
+    let
+      core = graphCore false cnf aspects;
+      facts = sayDeadNested warn cnf core.inspected;
+    in
+    if core.unknownIds == [ ] then facts else warn (unknownWarning core.unknownIds) facts
   );
 
   # `sameCopy a b`: are two sightings of one named value the same, by the comparison its classes

@@ -2,7 +2,8 @@
 # `judgePlain`). Each row reads the same definitions three ways: with no guard, beside a guard that fires, and
 # beside one that does not. What reads the content of the aspect (`instancesFor`, a direct read) refuses what
 # it refuses with no guard there, and a direct read serves a good key. What only lists the parts (`nodes`,
-# `includeSitesOf`, `flatten`'s keys) judges nothing beside a guard. The row's three columns are one expected
+# `includeSitesOf`, `flatten`'s keys) judges nothing beside a guard, and alone it says of a key that does not open that
+# it is unknown. The row's three columns are one expected
 # record, so no column can pass by itself. The messages are pinned on the error plane (`ci/tests-error.nix`,
 # `guard-plain-part`).
 {
@@ -116,6 +117,14 @@ let
     alone = all "refused" "refused";
     fires = beside "refused" "refused";
     never = beside "refused" "refused";
+  };
+  # a key that does not open by itself is unknown to the graph, which lists what it knows: refused is who reads the key or
+  # uses the aspect (a-key-that-does-not-open.nix)
+  refusedWhereUsed = refused // {
+    alone = refused.alone // {
+      nodes = "served";
+      sites = "served";
+    };
   };
   served = same (all "served" "served");
 
@@ -558,19 +567,19 @@ in
     };
     test-open-orphan-leaf = {
       expr = row { } deepTypo [ (good // { deep.typo = "v"; }) ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     test-open-orphan-leaf-at-a-nested-aspect = {
       expr = rowAt { } "x/sub" typo [ (good // { typo = "v"; }) ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     test-open-orphan-leaf-under-a-property = {
       expr = row { } deepTypo [ (good // { deep.typo = genMerge.mkForce "v"; }) ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     test-open-guard-below-an-undeclared-key = {
       expr = row { } [ "deep" ] [ (good // { deep = a.guard has { typo = "v"; }; }) ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     # Alone the freeform slot reads a derivation as an aspect, so its leaves are refused. Beside a guard it is
     # carried whole: firing the aspect the walk hands out refuses it, and a direct read still gives it.
@@ -587,7 +596,7 @@ in
           }
         )
       ];
-      expected = refused // {
+      expected = refusedWhereUsed // {
         fires = beside "refused" "served";
         never = beside "refused" "served";
       };
@@ -605,7 +614,7 @@ in
     };
     test-open-context-closure-below-an-undeclared-key = {
       expr = row { } [ "deep" ] [ (good // { deep = { host, ... }: { nixos = { }; }; }) ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     # ── what is served alone is served beside a guard ──
     test-open-first-level-scalar = {
@@ -693,7 +702,7 @@ in
         (good // { typo = 1; })
         { typo = 2; }
       ];
-      expected = refused;
+      expected = refusedWhereUsed;
     };
     # A typed aspect holding itself ends the judgement where it ends the walk.
     test-an-alias-holding-itself-is-a-node = {

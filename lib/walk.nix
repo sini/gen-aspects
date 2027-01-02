@@ -110,27 +110,34 @@ let
         if prefix == [ ] then
           builtins.attrNames aspect
         else
-          # An aspect's description is walked where it is a set, as any key is: a node may stand there. Any other is
-          # read by nobody here, so two definitions that give it two values refuse who reads it, not the graph.
-          builtins.filter (k: !(skip k)) (
-            builtins.attrNames (
-              if
-                isTypedAspect aspect
-                && (
-                  let
-                    r = builtins.tryEval (builtins.isAttrs (aspect.description or null));
-                  in
-                  !(r.success && r.value)
-                )
-              then
-                removeAttrs aspect [ "description" ]
-              else
-                aspect
-            )
-          );
+          builtins.filter (k: !(skip k)) (builtins.attrNames aspect);
 
+      # `mayFail aspect k`: a key that may fail to open. Such a key is an edge whose end is unknown, no node and no
+      # absence: who reads its target gets the key's own error. Any other key that does not open refuses the walk.
       collectEntries =
-        skip: prefix: ancestors: aspect:
+        mayFail: skip: prefix: ancestors: aspect:
+        if mayFail == null && prefix != [ ] && isTypedAspect aspect then
+          let
+            # An aspect's name and description are walked where one of them is a set, as any key is: a node may stand
+            # there. Any other is read by nobody here, so two definitions that give it two values refuse who reads it.
+            said = builtins.tryEval (
+              builtins.isAttrs (aspect.description or null) || builtins.isAttrs (aspect.name or null)
+            );
+          in
+          if said.success && !said.value then
+            entriesAt null skip prefix ancestors (
+              removeAttrs aspect [
+                "description"
+                "name"
+              ]
+            )
+          else
+            entriesAt (if said.success then null else isSaid) skip prefix ancestors aspect
+        else
+          entriesAt mayFail skip prefix ancestors aspect;
+      isSaid = aspect: k: (k == "description" || k == "name") && isTypedAspect aspect;
+      entriesAt =
+        mayFail: skip: prefix: ancestors: aspect:
         builtins.concatMap (
           k:
           let
@@ -141,7 +148,9 @@ let
               value = v;
             };
           in
-          if isGuardLeaf v then
+          if mayFail != null && prefix != [ ] && mayFail aspect k && !(opens v) then
+            [ (unknownAt path v) ]
+          else if isGuardLeaf v then
             # No guard leaf is entered, and listing one judges nothing: a fault stops only what asks for it. A
             # carrier with a plain definition is handed out marked, so that firing the value the walk hands out
             # (`guard.nix` `applyGuardIn`) judges those definitions (lib/types.nix `judgePlain`). The value in the
@@ -180,7 +189,7 @@ let
               ]
             else
               [ node ]
-              ++ collectEntries skip path (
+              ++ collectEntries mayFail skip path (
                 if typed then
                   ancestors
                   ++ [
@@ -193,12 +202,113 @@ let
                   ancestors
               ) v
         ) (keysOf skip prefix aspect);
+      opens = v: (builtins.tryEval (isGuardLeaf v)).success;
+      unknownAt = path: v: {
+        inherit path;
+        edge = {
+          kind = "unknown";
+          target = builtins.seq (isGuardLeaf v) path;
+        };
+      };
+
+      # What the graph itself stands on is asked as ever: an identity, and a guard that a module function returned.
+      isPremise = k: k == "key" || k == "id_hash" || k == "__bodyTerm";
+      descends = ancestors: v: isNestedAspect v && !(isTypedAspect v && revisitOf ancestors v != null);
+      pushed =
+        ancestors: path: v:
+        if isTypedAspect v then
+          ancestors
+          ++ [
+            {
+              inherit path;
+              value = v;
+            }
+          ]
+        else
+          ancestors;
+
+      # `[ v ]`, `v` the value at the first of `keys`, or below it, that does not open, in the walk's own order; else null.
+      # It never goes past that one: beside a leaf that the type refuses may stand a value without an end (a derivation's
+      # `out`, an option's type), which the walk has never entered.
+      firstFault =
+        mayFail: skip: prefix: ancestors: aspect:
+        builtins.foldl' (
+          found: k:
+          let
+            v = aspect.${k};
+            path = prefix ++ [ k ];
+          in
+          if found != null then
+            found
+          else if !(isPremise k) && !(opens v) then
+            if mayFail aspect k then null else [ v ]
+          else if descends ancestors v then
+            builtins.seq (if isTypedAspect v then builtins.seq v.id_hash v.key else null) (
+              firstFault mayFail skip path (pushed ancestors path v) v (keysOf skip path v)
+            )
+          else
+            null
+        ) null;
+
+      # The walk of a tree that does not open whole: a key of a top-level aspect is unknown where it, or a key below it,
+      # does not open. The aspect and its other keys are walked as ever.
+      collectKnown =
+        mayFail: skip: aspects:
+        builtins.concatMap (
+          name:
+          let
+            aspect = aspects.${name};
+            ancestors = pushed [ ] [ name ] aspect;
+          in
+          if !(descends [ ] aspect) then
+            collectEntries null skip [ ] [ ] { ${name} = aspect; }
+          else
+            [
+              {
+                path = [ name ];
+                value = aspect;
+              }
+            ]
+            ++ builtins.concatMap (
+              k:
+              let
+                v = aspect.${k};
+                path = [
+                  name
+                  k
+                ];
+                alone = entriesAt null skip [ name ] ancestors { ${k} = v; };
+                below = collectEntries mayFail skip path (pushed ancestors path v) v;
+                fault = firstFault mayFail skip path (pushed ancestors path v) v (keysOf skip path v);
+              in
+              if !(isPremise k) && !(opens v) then
+                [ (unknownAt path v) ]
+              else if !(descends ancestors v) then
+                alone
+              else if (builtins.tryEval (builtins.seq below null)).success then
+                [
+                  {
+                    inherit path;
+                    value = v;
+                  }
+                ]
+                ++ below
+              # An identity below it that refuses is no key that failed: it refuses the graph.
+              else if
+                builtins.seq (if isTypedAspect v then builtins.seq v.id_hash v.key else null) fault == null
+              then
+                below
+              else
+                [ (unknownAt path (builtins.head fault)) ]
+            ) (keysOf skip [ name ] aspect)
+        ) (builtins.attrNames aspects);
     in
     {
       # `walk aspects` → [ { path = [ seg … ]; value = <the aspect value>; }
-      #                  | { path = [ seg … ]; edge = { kind = "alias"; target = [ seg … ]; }; } … ],
+      #                  | { path = [ seg … ]; edge = { kind = "alias"; target = [ seg … ]; }; }
+      #                  | { path = [ seg … ]; edge = { kind = "unknown"; target = <the key's own error>; }; } … ],
       # parent before children. An edge entry is a position, never a node.
-      walk = collectEntries (_: false) [ ] [ ];
+      walk = collectEntries null (_: false) [ ] [ ];
       # `walkSkipping skip aspects`: the same walk, never reading a key `skip` names inside an
       # aspect. `graphCore` skips `includes`, a list and so never a nested aspect, and every declared
       # key (class, channel, facet). A declared key's value is content and never a nested aspect, so
@@ -207,7 +317,30 @@ let
       # NixOS evaluation imports it"). Second, a channel or facet value that carries a `name`
       # attribute is never read as a nested aspect. `walk` (and so `flatten`) takes no cnf and skips
       # nothing, so it still reads such a value as a node (den-hoag-f4yqv).
-      walkSkipping = skip: collectEntries skip [ ] [ ];
+      #
+      # The tree is walked as it is. Only where that is refused is it walked again, and a key that does not open is an
+      # edge of kind `unknown`. With `whole`, the keys `mayFail` names alone are let be, and any other refuses.
+      walkSkipping =
+        whole: mayFail: skip: aspects:
+        let
+          walked = collectEntries null skip [ ] [ ] aspects;
+        in
+        if (builtins.tryEval (builtins.seq walked null)).success then
+          walked
+        else if whole then
+          collectEntries mayFail skip [ ] [ ] aspects
+        else
+          collectKnown mayFail skip aspects;
+      # `faultIn mayFail skip own elem`: the same of one value that stands at no place of the tree, an include element;
+      # its keys that `own` names are not asked.
+      faultIn =
+        mayFail: skip: own: elem:
+        if isGuardLeaf elem then
+          null
+        else
+          firstFault mayFail skip [ "elem" ] (pushed [ ] [ "elem" ] elem) elem (
+            builtins.filter (k: !(own k)) (keysOf skip [ "elem" ] elem)
+          );
     };
 in
 {

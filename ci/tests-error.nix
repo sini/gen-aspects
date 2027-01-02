@@ -83,6 +83,58 @@ let
   };
 in
 {
+  flake.testsError.a-key-that-does-not-open =
+    let
+      inherit
+        (import ./fixtures/unopened-keys.nix {
+          inherit aspects genMerge mkSchemaEval;
+        })
+        bare
+        breaks
+        fleet
+        m
+        ;
+      mine = exactly "MINE";
+      orphan = "^gen-aspects: aspect `ed`: orphan leaf at `ed[.]Tt[.]marks` [(]a value of type list below the undeclared key path `Tt` ";
+      # who does not use the aspect is served, in the same tree
+      besideServed =
+        o: v:
+        if o.answers.h2 == [ "other" ] then v o else throw "h2, which does not use the aspect, is refused";
+      h1 =
+        bad: include:
+        besideServed (fleet {
+          inherit bad;
+          beside = a: {
+            us = m "us" // {
+              includes = [ (include a) ];
+            };
+          };
+        }) (o: o.reached "h1");
+      facts = besideServed (fleet { bad = breaks.throws; }) (o: aspects.projectionFacts o.cnf o.values);
+    in
+    {
+      # h1 uses the aspect: the key's own error, in each of its forms
+      test-a-misspelt-class = thrown (h1 breaks.typo (_: "ed")) orphan;
+      test-a-throw = thrown (h1 breaks.throws (_: "ed")) mine;
+      test-a-throw-one-level-lower = thrown (h1 breaks.throwsLower (_: "ed")) mine;
+      test-a-condition = thrown (h1 breaks.condition (_: "ed")) mine;
+      test-by-a-copy = thrown (h1 breaks.typo (a: bare a.ed)) orphan;
+      test-of-two-the-first-by-name = thrown (h1 (breaks.typo // breaks.throws) (_: "ed")) (orphan);
+      # the key asked for by name, and a name below it
+      test-by-name = thrown (h1 breaks.throws (_: "ed/kid")) mine;
+      test-by-a-name-below = thrown (h1 breaks.throws (_: "ed/kid/low")) mine;
+      test-by-a-reference-below = thrown (h1 breaks.throws (
+        _: aspects.keyRef { path = "ed/kid/low"; }
+      )) mine;
+      test-its-edge = thrown (builtins.head facts.treeEdgesOf.ed).target mine;
+      test-its-id = thrown facts.nodeIdOf."ed/kid" mine;
+      test-its-entry = thrown facts.references.registry.entries."ed/kid" mine;
+      # an element written in place beside a fault elsewhere: its own error, not the other's
+      test-an-element-in-place = thrown (h1 breaks.throws (
+        _: m "in" // { Tz.marks = [ "x" ]; }
+      )) "orphan leaf at `.*[.]Tz[.]marks`";
+    };
+
   flake.testsError.edited-copies =
     let
       inherit (import ./fixtures/edited-copies.nix { inherit aspects mkSchemaEval; }) run;

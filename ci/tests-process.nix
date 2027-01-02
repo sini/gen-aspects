@@ -1058,8 +1058,8 @@
             [ -n "$thunks" ] || die namespace "missing statistics at depth $depth"
             echo "namespace: $depth re-exports, $thunks thunks"
             case "$depth" in
-              # The walk asks each typed aspect whether its `description` is a set: a node may stand there.
-              2) first=$thunks; [ "$first" = 185918 ] || die namespace "expected 185918 thunks" ;;
+              # The walk asks each typed aspect whether its `description` or its `name` is a set: a node may stand there.
+              2) first=$thunks; [ "$first" = 185736 ] || die namespace "expected 185736 thunks" ;;
               4) step=$((thunks - first)); [ "$step" = 9120 ] || die namespace "expected 9120 more thunks" ;;
               6) [ "$((thunks - first))" = "$((2 * step))" ] || die namespace "nonlinear re-export cost" ;;
             esac
@@ -1090,15 +1090,67 @@
               || die "$arm" "the cost of a part grows with the parts: $((ip16 - ip8)) thunks for 8 more at 8, $((ip128 - ip64)) for 64 more at 64"
           done
 
+          # A key of an aspect that does not open. Who does not use the aspect is served without a word, also where a warning
+          # aborts; the explicit read of the graph says the key once.
+          export unopenedCells=${./.}/fixtures/process-unopened-keys.nix
+          unopenedAt() { cellsFile=$unopenedCells evalArm "$1" "''${2:-0}"; }
+          warned() { grep -c 'warning: gen-aspects' "$TMPDIR/err" || true; }
+          # with a warning made an abort
+          strictly() {
+            NIX_CONFIG="''${NIX_CONFIG:-}"$'\nabort-on-warn = true' "$@"
+          }
+          served4='[ [ "other" ] [ "other" ] [ "other" ] [ "other" ] ]'
+          unopenedAt unopened-served
+          [ "$rc" = 0 ] && [ "$val" = "$served4" ] || die unopened-served "exit $rc, value '$val', $(cat "$TMPDIR/err")"
+          w=$(warned); [ "$w" = 0 ] || die unopened-served "expected no warning, counted $w"
+          strictly unopenedAt unopened-served
+          [ "$rc" = 0 ] && [ "$val" = "$served4" ] || die unopened-served "under abort-on-warn: exit $rc, value '$val'"
+          unopenedAt unopened-said
+          [ "$rc" = 0 ] && [ "$val" = 3 ] || die unopened-said "exit $rc, value '$val'"
+          w=$(warned); [ "$w" = 1 ] || die unopened-said "expected one warning, counted $w"
+          strictly unopenedAt unopened-said
+          [ "$rc" != 0 ] || die unopened-said "abort-on-warn did not reach the cell, so it proves nothing above"
+          echo "unopened: who does not use the aspect is served with no warning, also under abort-on-warn; graphFacts warns once"
+
+          # LIMIT. Of two faults of one aspect the second may be one that nothing catches. Alone the first is refused to who
+          # uses the aspect; to know what else stands there the walk goes on, and meets the second.
+          unopenedAt unopened-alone
+          [ "$rc" = 0 ] && [ "$val" = '[ "other" ]' ] || die unopened-alone "exit $rc, value '$val'"
+          unopenedAt unopened-then-abort
+          [ "$rc" != 0 ] || die unopened-then-abort "expected the abort, got '$val': lift the limit, and the README's sentence"
+          grep -q 'the later key' "$TMPDIR/err" || die unopened-then-abort "expected the author's abort, got: $(grep error "$TMPDIR/err" | head -2)"
+          echo "unopened: a later key that aborts ends the process (a limit)"
+
+          # A description with two values that nobody reads is no reason to walk the tree again: what it costs is the same
+          # beside 50 aspects and beside 200.
+          describedAt() {
+            rm -f "$TMPDIR/stats"
+            export NIX_SHOW_STATS=1 NIX_SHOW_STATS_PATH="$TMPDIR/stats"
+            unopenedAt "$1" "$2"
+            unset NIX_SHOW_STATS NIX_SHOW_STATS_PATH
+            [ "$rc" = 0 ] && [ "$val" = '[ "ed" ]' ] || die "$1" "$2 aspects: exit $rc, value '$val'"
+            thunks=$(sed -n 's/.*"nrThunks": *\([0-9][0-9]*\).*/\1/p' "$TMPDIR/stats")
+            [ -n "$thunks" ] || die "$1" "$2 aspects: could not measure, no nrThunks in the statistics"
+          }
+          for k in 50 200; do
+            describedAt description-once "$k"; o=$thunks
+            describedAt description-twice "$k"; eval "twice_$k=$((thunks - o))"
+          done
+          # shellcheck disable=SC2154
+          echo "unread description: $twice_50 thunks beside 50 aspects, $twice_200 beside 200"
+          # shellcheck disable=SC2154
+          [ "$twice_50" -gt 0 ] || die description-twice "could not measure: a second value costs nothing"
+          [ "$twice_50" = "$twice_200" ] || die description-twice "the tree is walked again: $twice_50 thunks beside 50 aspects, $twice_200 beside 200"
+
           # The judgement of a plain definition beside a guard is paid by such an aspect alone, and there only
           # for an undeclared key. Thunks over 8 more aspects, twice that over 16, pinned exactly. The last
           # shape read 11664 before the judgement existed.
           # Of these, 1 for each aspect asks whether any has several definitions, and 11 for an aspect that has are the
           # question which of them stand for whom (`partsAt`). A further 10 for each aspect, and 27 for one with a guard,
           # are the walk that keeps for each receiver which copy of an aspect it took first, and where it stands.
-          # `no-guard` includes the walk's question whether a typed node's `description` is a set, for the aspect and for
-          # its `ns`. main 45bed848 pins 28288.
-          for pin in no-guard:28016 one-guard:9568 two-guards:17896 beside:11376 beside-nested:12048; do
+          # `no-guard` includes the walk's question whether a typed node's `description` or its `name` is a set, for the
+          # aspect and for its `ns`. main 45bed848 pins 28288.
+          for pin in no-guard:27952 one-guard:9568 two-guards:17896 beside:11376 beside-nested:12048; do
             shape=''${pin%:*} p=''${pin#*:}
             for k in 8 16 32; do
               rm -f "$TMPDIR/stats"
@@ -1168,7 +1220,7 @@
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`.
-          [ "$ran" = "423" ] || die runner "expected 423 evaluations, ran $ran"
+          [ "$ran" = "433" ] || die runner "expected 433 evaluations, ran $ran"
           echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''
