@@ -1340,7 +1340,7 @@ let
             # A guard that a module function returned is a definition of its own. The typed positions are those of the
             # definitions as written: one evaluation is made of them.
             built =
-              if split ? functions && (fold ? returned || vocab.modules.returns) then
+              if split ? functions && (fold ? returned || vocab.modules ? returns) then
                 (carrierFragments (member: _: (fold.fold or fold) member defs) loc (
                   if fold ? returned then fold.returned.defs else (mkGuardCarrier { ask = "standing"; } loc defs).defs
                 )).fs
@@ -1368,7 +1368,7 @@ let
               ${if split ? functions then "moduleFunctions" else null} =
                 fold.returned.functions or split.functions;
               # and the guards they returned, by name, where one of them may return one
-              ${if split ? functions && (fold ? returned || vocab.modules.returns) then "returned" else null} =
+              ${if split ? functions && (fold ? returned || vocab.modules ? returns) then "returned" else null} =
                 prelude.genAttrs
                   (builtins.filter (n: n != null) (map (p: p.f.returnedAs or p.f.guard.__returned.id or null) built))
                   (_: null);

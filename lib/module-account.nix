@@ -19,6 +19,9 @@ let
   guardReturned =
     loc:
     "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module that is mounted into every aspect returns a guard. Such a module writes into an aspect that is there, and a guard says whether one of its definitions is. Write the guard as a definition of the aspect, or a guard into the list that the module writes, `includes = [ (guard <condition> { … }) ]`.";
+  returnedLate =
+    loc:
+    "gen-aspects: aspect `${prelude.concatStringsSep "." loc}`: a module function of this aspect returns a guard to who reads it and returned none where the aspect was declared. Write the guard as a definition of its own.";
   # The module function `f` as it is mounted for an aspect: `visible` is what it reads of its aspect, `returned` what becomes
   # of each set of definitions it returns. The loader hands a function on as an import of its own (gen-rules), so what it
   # imports in place is taken alike.
@@ -26,14 +29,19 @@ let
     {
       visible,
       returned,
-      # what becomes of a guard among them, null where it is handed on
+      # what becomes of a guard among them: null where it is handed on, the place of the aspect where it is refused
       guarded,
     }:
     let
       definition =
         v:
         if builtins.isAttrs v && (v.__guard or false) == true then
-          if guarded == null then v else guarded v
+          if guarded == null then
+            v
+          else if builtins.isList guarded then
+            throw (returnedLate guarded)
+          else
+            guarded v
         else if typeOf v == "merge" then
           v // { contents = map definition v.contents; }
         else if typeOf v == "if" || typeOf v == "override" || typeOf v == "order" then
@@ -161,8 +169,8 @@ let
     // {
       active = true;
       listens = true;
-      # whether one of them may return a guard. One whose form is not known without its arguments may.
-      returns = !keys.success || builtins.elem "__guard" keys.value.touched;
+      # there where one of them may return a guard. One whose form is not known without its arguments may.
+      ${if !keys.success || builtins.elem "__guard" keys.value.touched then "returns" else null} = true;
       writes = k: !keys.success || builtins.elem k keys.value.touched || base.writes k;
       places = !keys.success || keys.value.places || base.places;
     };

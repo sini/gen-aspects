@@ -423,9 +423,7 @@ let
     if meta.returned or null == null then
       applied {
         inherit visible returned;
-        guarded =
-          _:
-          throw "gen-aspects: aspect `${at}`: a module function of this aspect returns a guard to who reads it and returned none where the aspect was declared. Write the guard as a definition of its own.";
+        guarded = loc;
       }
     else
       returnedGuards.telling {
