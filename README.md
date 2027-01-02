@@ -558,7 +558,8 @@ inside a losing copy with the same include targets. The copy's list can hold the
 its source's list in any arrangement: moved, left out, repeated, or changed themselves, as in
 `map (e: e // { nixos.marks = [ "new" ]; }) role.includes`. A value with a `name` that the copy changed is another value
 than the one its source has. A new inline aspect or function there, or in the list of an element there, needs its own
-declaration, and an edit of a function or a guard in the list is refused.
+declaration. What the list of another aspect holds is written already, so it can stand there. An edit of a function or a
+guard in the list is refused, unless it only adds an empty field.
 
 A function at a class key, which gen-rules moves into the list, is part of its class. A copy that keeps both has both.
 One that writes that class anew or takes it away and keeps the list, or writes the list anew and keeps the class, is refused by name

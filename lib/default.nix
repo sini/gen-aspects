@@ -217,6 +217,7 @@ in
       if withSupplied != false then
         {
           inherit (import ./supplied-class.nix) suppliedClass;
+          preorder = import ./preorder.nix;
           inherit (core) writtenElem copiedElem;
           inherit (instanceModule.classValues) optionValue;
         }
