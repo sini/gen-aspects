@@ -853,36 +853,44 @@ rec {
             && elem ? __mint
             && builtins.isList (elem.meta.loc or null)
             && !(builtins.elem "includes" (builtins.tail elem.meta.loc));
-          # content that the original's list does not hold
-          isNew =
-            i: elem:
-            builtins.isAttrs elem
-            && (
-              (!(elem ? key) && (elem.__keyRef or false) != true && !declaredGuard elem)
-              || (elem ? key && isIncludeContent (includesDoor target i) elem)
-            )
-            && !writtenIn ((elem.meta or { }).loc or null);
-          # and the same in the list of an element
-          newBelow =
-            elem:
-            builtins.isAttrs elem
-            && elem ? key
-            && !isGuardLeaf elem
-            && isIncludeContent "" elem
-            && builtins.isList (elem.includes or null)
-            && builtins.any (x: x) (
-              prelude.imap0 (i: e: builtins.isFunction e || isNew i e || newBelow e) elem.includes
-            );
+          # Why an element cannot stand in a copy's list, or null. What the original's list does not hold needs its own
+          # declaration, and a function or a guard has no fields to change, so they would be lost. The same holds in the list
+          # of an element. A reference has nothing to say, and its list is not read.
+          inline = "an inline aspect or function in its supplied includes list";
+          written = elem: writtenIn ((elem.meta or { }).loc or null);
+          refused =
+            at: elem:
+            if builtins.isFunction elem then
+              inline
+            else if !(builtins.isAttrs elem) then
+              null
+            else if isGuardLeaf elem then
+              if elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { } then
+                "an edit of a function or a guard in its supplied includes list"
+              else if (if elem ? key then isIncludeContent at elem else !declaredGuard elem) && !written elem then
+                inline
+              else
+                null
+            else if !(elem ? key) then
+              if (elem.__keyRef or false) == true || written elem then null else inline
+            else if !(isIncludeContent at elem) then
+              null
+            else if !written elem then
+              inline
+            else if builtins.isList (elem.includes or null) then
+              builtins.foldl' (why: e: if why == null then refused at e else why) null elem.includes
+            else
+              null;
           unsupported =
             i: elem:
-            if builtins.isFunction elem then
-              editedRefusal holder at target "a function in its supplied includes list"
-            else if guardEditedIn elem then
-              editedRefusal holder at target "an edit of a function or a guard in its supplied includes list"
-            else if isNew i elem || newBelow elem then
-              editedRefusal holder at target "an inline aspect or function in its supplied includes list"
-            else
-              elem;
+            let
+              why =
+                if builtins.isFunction elem then
+                  "a function in its supplied includes list"
+                else
+                  refused (includesDoor target i) elem;
+            in
+            if why == null then elem else editedRefusal holder at target why;
         in
         # Classified by its own records, as a declaration's list is: the index of every list would open them all.
         if isGuardLeaf given then
@@ -893,20 +901,6 @@ rec {
           in
           sitesOf (copiedIndex target listed) false target true target [
           ] listed;
-      # Whether a function or a guard in a copy's list, or in content there, was given fields: it has none to change, so they
-      # would be lost.
-      guardEditedIn =
-        elem:
-        builtins.isAttrs elem
-        && (
-          if isGuardLeaf elem then
-            elem ? includes || builtins.intersectAttrs cnf.keySemantics elem != { }
-          else
-            elem ? key
-            && isIncludeContent "" elem
-            && builtins.isList (elem.includes or null)
-            && builtins.any guardEditedIn elem.includes
-        );
       # The records of a copy's list by where they stand in it, each with the id of the element it is a copy of. That one is
       # found by the site it was written at: a copy can hold it at another place, twice, or without what stood before it.
       # Only a named value and what stands in one ask.
