@@ -71,10 +71,10 @@ let
     # is not all lists is `anything`'s to merge or to refuse.
     leaf =
       let
-        isListDef = d: builtins.isList d.value;
+        isList = d: builtins.isList d.value;
       in
       loc: defs:
-      if builtins.all isListDef defs then
+      if builtins.all isList defs then
         builtins.concatMap (d: d.value) defs
       else
         merge.types.anything.merge loc defs;
