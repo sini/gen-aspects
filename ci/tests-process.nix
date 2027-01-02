@@ -1141,6 +1141,14 @@
           unopenedAt option-endless
           [ "$rc" != 0 ] || die option-endless "expected the overflow, got '$val': lift the limit, and the README's sentence"
           grep -q 'stack overflow' "$TMPDIR/err" || die option-endless "expected a stack overflow, got: $(grep error "$TMPDIR/err" | head -2)"
+          # An option's value is its reader's alone: a package whose build data aborts is served unread, and ends who reads it.
+          unopenedAt option-aborts-unread
+          [ "$rc" = 0 ] && [ "$val" = '{ h1 = [ "us" ]; h2 = [ "other" ]; h3 = [ "ed/good" ]; }' ] \
+            || die option-aborts-unread "exit $rc, value '$val', $(grep error "$TMPDIR/err" | head -2)"
+          unopenedAt option-aborts-read
+          [ "$rc" != 0 ] || die option-aborts-read "expected the abort, got '$val'"
+          grep -q "the package's own" "$TMPDIR/err" || die option-aborts-read "expected the author's abort, got: $(grep error "$TMPDIR/err" | head -2)"
+          echo "option: a package that aborts is served unread, and ends who reads it with its own error"
           echo "option: a package is served to every host; another named set that holds itself overflows (a limit)"
 
           # A description with two values that nobody reads is no reason to walk the tree again: what it costs is the same
@@ -1245,8 +1253,8 @@
           # 8 for `inner-parts-list` and `-inline` and 15 for `guard-plain`, plus 48 for the cuts at places
           # (8 shapes at 4 sizes, 2 of them against a twin) and 1 for `twice`,
           # and 10 for the ways to one function (2 chains at 5 counts of ways), and 6 for `definitions-for-whom`,
-          # and 2 for what a declared option is set to (`option-package`, `option-endless`).
-          [ "$ran" = "436" ] || die runner "expected 436 evaluations, ran $ran"
+          # and 4 for what a declared option is set to (`option-package`, `option-endless`, and 2 for a package that aborts).
+          [ "$ran" = "438" ] || die runner "expected 438 evaluations, ran $ran"
           echo "tests-process: 65 cells, every exit read unpiped, every death on its named channel, every count read" > $out
         ''
         + ''

@@ -90,6 +90,7 @@ in
           inherit aspects genMerge mkSchemaEval;
         })
         bare
+        boom
         breaks
         fleet
         m
@@ -145,6 +146,36 @@ in
       test-its-edge = thrown (builtins.head facts.treeEdgesOf.ed).target mine;
       test-its-id = thrown facts.nodeIdOf."ed/kid" mine;
       test-its-entry = thrown facts.references.registry.entries."ed/kid" mine;
+      # a package that can't be built, at a declared option: unread it refuses nobody, and who reads it gets its own error
+      test-a-package-that-throws-read = thrown (besideServed
+        (fleet {
+          over.aspectModules = [
+            {
+              options.tool = genMerge.mkOption {
+                type = genMerge.types.raw;
+                default = null;
+              };
+            }
+          ];
+          beside = _: {
+            us = m "us" // {
+              tool = {
+                type = "derivation";
+                name = "unbuildable";
+                outPath = boom;
+                out = boom;
+              };
+            };
+          };
+        })
+        (
+          o:
+          if o.answers.h1 == [ "us" ] then
+            o.values.us.tool.outPath
+          else
+            throw "h1, which reads no option, is refused"
+        )
+      ) mine;
       # an element written in place beside a fault elsewhere: its own error, not the other's
       test-an-element-in-place = thrown (h1 breaks.throws (
         _: m "in" // { Tz.marks = [ "x" ]; }

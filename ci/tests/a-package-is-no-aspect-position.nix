@@ -16,7 +16,9 @@ let
     boom
     breaks
     fleet
+    guard
     m
+    pred
     ;
   t = genMerge.types;
   cnf.keySemantics.T.category = "class";
@@ -41,6 +43,20 @@ let
     outputs = [ "out" ];
     out = stored;
   };
+  # the shape of a package of nixpkgs: a `meta`, in `out` too
+  described = pkg // {
+    meta.description = "a package";
+    out = described;
+    all = [ described ];
+  };
+  # a package that can't be built: its name and its `type` are there, and the rest throws
+  unbuildable = {
+    type = "derivation";
+    name = "unbuildable";
+    outPath = boom;
+    drvPath = boom;
+    out = boom;
+  };
   # h1 lists `us`, h2 another aspect; `box` is the option
   treeOf =
     {
@@ -49,6 +65,8 @@ let
       us ? _: { },
       beside ? _: { },
       over ? { },
+      # `us` is the aspect as it stands, no part of one
+      whole ? false,
     }:
     fleet {
       over = {
@@ -67,7 +85,7 @@ let
         a:
         {
           part.inner = m "inner";
-          us = m "us" // us a;
+          us = if whole then us a else m "us" // us a;
         }
         // beside a;
     };
@@ -82,6 +100,7 @@ let
   values = {
     plain.box = pkg;
     fromAStorePath.box = stored;
+    withAMeta.box = described;
     whenTrue.box = genMerge.mkIf true pkg;
     forced.box = genMerge.mkForce pkg;
     byDefault.box = genMerge.mkDefault pkg;
@@ -216,12 +235,21 @@ in
       expr =
         let
           tree = treeOf { us = _: values.plain; };
+          # its `out` has no `meta`, so that who enters it comes to an end
+          described = treeOf {
+            us = _: {
+              box = pkg // {
+                meta.description = "a package";
+              };
+            };
+          };
           named = treeOf { us = _: values.inANamedSet; };
         in
         {
           inherit (tree.facts) nodes;
           flat = builtins.attrNames (aspects.flatten tree.values);
           children = aspects.childrenOf tree.cnf tree.values [ "us" ];
+          withAMeta = described.facts.nodes;
           inANamedSet = named.facts.nodes;
         };
       expected = rec {
@@ -235,6 +263,7 @@ in
         ];
         flat = nodes;
         children = [ ];
+        withAMeta = nodes;
         inANamedSet = nodes ++ [ "us/box" ];
       };
     };
@@ -313,7 +342,7 @@ in
     };
 
     # Only a derivation by ADR-0034's term is carried whole: with no `outPath`, a set that says `type = "derivation"` is
-    # searched. So is an option type that the aspect type stamped.
+    # searched. So is an option type that the aspect type stamped, and a set with any other `_type`.
     test-what-only-looks-like-one-is-searched =
       let
         box =
@@ -325,6 +354,11 @@ in
         forms = {
           noOutPath = inner: {
             type = "derivation";
+            name = "n";
+            inherit inner;
+          };
+          anotherTag = inner: {
+            _type = "other";
             name = "n";
             inherit inner;
           };
@@ -340,6 +374,104 @@ in
           broken = each (each refused forms) breaks;
           sound = each served forms;
         };
+      };
+
+    # The body of a guard takes no package; a definition of its own beside the guard does.
+    test-a-package-beside-a-guard-is-served = {
+      expr =
+        builtins.mapAttrs
+          (
+            _: us:
+            hosts {
+              whole = true;
+              us = _: us;
+            }
+          )
+          {
+            beside = genMerge.mkMerge [
+              (guard (pred.has "host") (m "guarded"))
+              { box = pkg; }
+            ];
+            inTheBody = guard (pred.has "host") { box = pkg; };
+          };
+      expected = {
+        beside = served;
+        inTheBody = {
+          h1 = "refused";
+          h2 = "refused";
+        };
+      };
+    };
+
+    # An option's value is its reader's alone, and a package that can't be built is such a value: unread it refuses nobody.
+    test-a-package-that-throws-is-its-readers-alone =
+      let
+        under =
+          over: us:
+          treeOf {
+            inherit over us;
+            beside = _: { part = m "part"; };
+          };
+        gates = {
+          open = { };
+          closed = {
+            closedKeys = true;
+            freeformKeys = [ "good" ];
+          };
+          recursive = {
+            closedKeys = true;
+            recursiveClosed = true;
+            freeformKeys = [ "good" ];
+          };
+        };
+        # what a host makes of the class of an aspect
+        marks =
+          tree: name:
+          let
+            r = builtins.tryEval (
+              let
+                c =
+                  (genMerge.evalModuleTree { } [
+                    { options.marks = option (t.listOf t.str); }
+                    tree.values.${name}.T
+                  ]).config.marks;
+              in
+              builtins.deepSeq c c
+            );
+          in
+          if r.success then r.value else "refused";
+        both = tree: {
+          answers = removeAttrs tree.answers [ "h3" ];
+          us = marks tree "us";
+          other = marks tree "other";
+        };
+      in
+      {
+        expr = builtins.mapAttrs (_: over: {
+          unread = both (
+            under over (_: {
+              box = unbuildable;
+            })
+          );
+          read = both (
+            under over (a: {
+              box = unbuildable;
+              T.marks = [ a.us.box.outPath ];
+            })
+          );
+        }) gates;
+        expected = each {
+          unread = {
+            answers = served;
+            us = [ "us" ];
+            other = [ "other" ];
+          };
+          read = {
+            answers = served;
+            us = "refused";
+            other = [ "other" ];
+          };
+        } gates;
       };
 
     # What an edit puts into a package is data of the package: nobody is told that an aspect there is broken, whether its

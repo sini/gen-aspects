@@ -124,7 +124,14 @@ let
           tool = value;
         };
       };
-    }).answers;
+    });
+  answersWith = value: (tooled value).answers;
+  aborting = {
+    type = "derivation";
+    name = "aborting";
+    outPath = builtins.abort "the package's own";
+    out = aborting;
+  };
   cells = {
     # every way a receiver is served beside an aspect with a broken key
     unopened-served = map (
@@ -157,12 +164,19 @@ let
           };
         };
       }).answers.h1;
-    option-package = tooled (derivation {
+    option-package = answersWith (derivation {
       name = "pkg";
       system = "x86_64-linux";
       builder = "/bin/sh";
     });
-    option-endless = (tooled endless).h1;
+    # a package whose build data aborts, which nothing catches: unread, and read
+    option-aborts-unread = answersWith aborting;
+    option-aborts-read =
+      let
+        o = tooled aborting;
+      in
+      builtins.deepSeq o.answers o.values.us.tool.outPath;
+    option-endless = (answersWith endless).h1;
     description-once = (many [ ]).h1;
     description-twice = (many [ { ed.description = "b"; } ]).h1;
   };
